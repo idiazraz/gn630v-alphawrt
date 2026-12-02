@@ -4,6 +4,7 @@
 #                width, the allowed channels, what the self-healing channel
 #                check did), band steering, the guest network and the Wi-Fi
 #                clients, in one call
+#                and up to 4 extra networks on the main LAN (extras)
 #   guest_setup  create the guest network (own subnet, firewall zone, one
 #                isolated AP per band, all off); combo/router mode only.
 #                Committed but not applied: the page's uci apply brings it up.
@@ -248,6 +249,34 @@ status() {
 	json_add_string security "$gsec"
 	json_add_int clients $guest_count
 	json_close_object
+
+	# extra networks on the main LAN: wifi-iface extra<N>_<band>, N = 1-4
+	json_add_array extras
+	for n in 1 2 3 4; do
+		local s= on=0 count=0 xbands=
+		for band in 2g 5g; do
+			uci -q get wireless.extra${n}_$band >/dev/null || continue
+			s=${s:-extra${n}_$band}
+			xbands="$xbands $band"
+			[ "$(uci -q get wireless.extra${n}_$band.disabled)" = 1 ] || on=1
+			ifn=$(ifname_of "$(radio_of $band)" extra${n}_$band)
+			count=$((count + $(stations "$ifn" | wc -l)))
+			aps="$aps $ifn:$band:0"
+		done
+		[ -n "$s" ] || continue
+		json_add_object ""
+		json_add_int id $n
+		json_add_string ssid "$(uci -q get wireless.$s.ssid)"
+		json_add_string key "$(uci -q get wireless.$s.key)"
+		json_add_string security "$(security_of "$(uci -q get wireless.$s.encryption)")"
+		json_add_boolean enabled $on
+		json_add_array bands
+		for band in $xbands; do json_add_string "" $band; done
+		json_close_array
+		json_add_int clients $count
+		json_close_object
+	done
+	json_close_array
 
 	json_add_array clients
 	for ifn in $aps; do
