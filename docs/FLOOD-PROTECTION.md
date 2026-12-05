@@ -30,11 +30,13 @@ A proxied connection reaches your device from the box itself, so the firewall's 
 
 If none of your forwards can be covered, the Network page says "Left to the firewall".
 
-## The 2-hour rule
+## The 24-hour rule
 
 To answer for your device, the box must drop packets for a connection it doesn't track. So whenever the table is loaded (Automatic or Always on, with at least one covered forward), the box sets `net.netfilter.nf_conntrack_tcp_loose` to 0, all the time and not only during a flood. It puts the old value back when it's turned off or has nothing to cover.
 
-The effect: a connection through the box that stays completely silent for more than 2 hours (no keepalives) ends and has to reconnect. This applies to every connection through the box, not only forwarded ones. SSH and most apps send keepalives; turn them on where they're off, or set flood protection to Off.
+With that, a connection whose tracking entry expires can't be picked up again. OpenWrt expires an idle TCP connection after 7440 s (about 2 hours), so for as long as `tcp_loose` is 0 the box also raises `net.netfilter.nf_conntrack_tcp_timeout_established` to 86400 (24 hours), unless it is already higher, and puts the old value back with `tcp_loose`. The cost is that entries for connections that vanished without closing (a device unplugged mid-session) stay in the conntrack table for up to a day instead of 2 hours.
+
+The effect: a connection through the box that stays completely silent for more than 24 hours (no keepalives) ends and has to reconnect. This applies to every connection through the box, not only forwarded ones. SSH and most apps send keepalives long before that; turn them on where they're off, or set flood protection to Off.
 
 ## Devices without window scaling
 
