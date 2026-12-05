@@ -491,6 +491,9 @@ function networkOps() {
 		for (const o of [ 'username', 'password', 'ipv6' ]) ops.push([ 'unset', 'network', 'wan', o ]);
 	setOrAdd('network', 'wan6', 'interface', { proto: 'dhcpv6', device: '@wan' });
 	ops.push([ 'unset', 'network', 'wan6', 'disabled' ]);
+	/* IPv6 is back on: AAAA answers again (the Network page's IPv6 card filters them when off) */
+	const dm = uci.get('dhcp', '@dnsmasq[0]');
+	if (dm?.filter_aaaa) ops.push([ 'unset', 'dhcp', dm['.name'], 'filter_aaaa' ]);
 
 	/* half-bridge: the router's port. 32-alphawrt-halfbridge gives it the PPPoE
 	 * address over DHCP and SNATs the box's own traffic, so the wan zone's

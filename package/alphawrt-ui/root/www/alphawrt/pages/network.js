@@ -135,7 +135,7 @@ export default {
 			if (await save(ops, { what: 'Saving DNS' }).catch(e => { toast('bad', e.message); return null; })) { toast('ok', 'DNS saved.'); redraw(); }
 		};
 		return card('globe', 'DNS', null, h('div', {},
-			h('p', { class: 'text-sm opacity-80' }, 'Turns names like google.com into addresses for every device here. Encrypted uses AdGuard and Cloudflare, which don’t block anything; ad blocking is Pi-hole’s job.'),
+			h('p', { class: 'text-sm opacity-80' }, 'Turns names like google.com into addresses for every device here. Encrypted uses Google, which points video and downloads at servers near you, with Cloudflare as backup; neither blocks anything, so ad blocking is Pi-hole’s job.'),
 			sel, own,
 			h('div', { class: 'card-actions justify-end mt-3' }, h('button', { class: 'btn btn-primary btn-sm', onclick: go }, 'Save'))));
 	},
@@ -172,6 +172,9 @@ export default {
 				ops.push([ 'set', 'dhcp', 'lan', { ra: 'server', dhcpv6: 'server' } ]);
 			}
 			else ops.push([ 'set', 'dhcp', 'lan', { ra: 'disabled', dhcpv6: 'disabled' } ]);
+			/* no IPv6 outside: AAAA answers only point devices at addresses they can't reach */
+			const dm = uci.get('dhcp', '@dnsmasq[0]');
+			if (dm) ops.push(wan.input.checked ? [ 'unset', 'dhcp', dm['.name'], 'filter_aaaa' ] : [ 'set', 'dhcp', dm['.name'], { filter_aaaa: '1' } ]);
 			await this.apply(ops, 'IPv6 saved.');
 		};
 		return card('globe', 'IPv6', null, h('div', {},
