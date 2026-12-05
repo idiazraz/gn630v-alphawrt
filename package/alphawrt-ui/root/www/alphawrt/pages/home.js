@@ -18,7 +18,7 @@ function dnsServers(wan) {
 	const port = uci.get('dnsproxy', 'global', 'listen_port');
 	if (uci.get('dnsproxy', 'global', 'enabled') == '1' && list(uci.get('dhcp', '@dnsmasq[0]', 'server')).includes(`127.0.0.1#${port}`))
 		return 'Encrypted: ' + list(uci.get('dnsproxy', 'servers', 'upstream')).map(u => u.replace(/^\w+:\/\/|\/.*$/g, '')
-			.replace(/^unfiltered\.adguard-dns\.com$/, 'AdGuard (no blocking)').replace(/^cloudflare-dns\.com$/, 'Cloudflare')).join(', ');
+			.replace(/^unfiltered\.adguard-dns\.com$/, 'AdGuard (no blocking)').replace(/^cloudflare-dns\.com$/, 'Cloudflare').replace(/^dns\.google$/, 'Google')).join(', ');
 	const own = list(uci.get('dhcp', '@dnsmasq[0]', 'server'));
 	return (own.length ? own : wan?.['dns-server'] || []).join(', ') || '—';
 }

@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 03:16:04 +0000
+Subject: [PATCH] airoha: en7523: gn630v: DNS that finds nearby CDN nodes, no
+ AAAA without IPv6
+
+Ask Google Public DNS over DoH by default, with Cloudflare and Quad9 as
+fallbacks. Google sends the client's /24 as EDNS Client Subnet, so CDNs
+answer with a node near the user. Cloudflare sends none, and AdGuard sends
+its own server's region, which from South Asia is far away: YouTube came
+back as a node with 436 ms RTT instead of 42 ms (issue #11).
+
+With IPv6 off on the internet side, have dnsmasq drop AAAA answers.
+---
+ .../etc/uci-defaults/95_alphawrt_dns          | 38 +++++++++++++++----
+ 1 file changed, 31 insertions(+), 7 deletions(-)
+
+diff --git a/target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns b/target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns
+index f43b426..70d0e0b 100755
+--- a/target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns
++++ b/target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns
+@@ -1,9 +1,19 @@
+ #!/bin/sh
+ # AlphaWRT: encrypted DNS by default. dnsmasq still serves the LAN, but
+-# forwards everything to dnsproxy (127.0.0.1#5353), which asks the upstreams
+-# over DNS-over-QUIC and DNS-over-HTTPS (HTTP/3 when the server offers it),
+-# with DNS-over-TLS as the fallback. The plain bootstrap servers only resolve
+-# the upstreams' own names.
++# forwards everything to dnsproxy (127.0.0.1#5353), which asks Google Public
++# DNS over DNS-over-HTTPS (HTTP/3 when the server offers it), with Cloudflare
++# and Quad9 as the fallbacks. The plain bootstrap servers only resolve the
++# upstreams' own names.
++#
++# Google, because it sends the authoritative servers the client's /24 (EDNS
++# Client Subnet): CDNs (YouTube, Netflix, ...) then answer with a node near
++# the user, wherever they are. Cloudflare sends no subnet, and AdGuard sends
++# one for its own server's region, which outside Europe and the US can be
++# thousands of km away (issue #11).
++#
++# With IPv6 off on the internet side, dnsmasq drops AAAA answers
++# (filter_aaaa): no device here can reach those addresses. The Network page
++# keeps it in step when IPv6 is switched on or off.
+ #
+ # dnsproxy's own log goes to /dev/null: without a WAN it logs every failed
+ # lookup and pushes everything else out of the system log, which is made
+@@ -22,11 +32,11 @@ set dnsproxy.global.http3=1
+ set dnsproxy.global.log_file=/dev/null
+ delete dnsproxy.servers.bootstrap
+ add_list dnsproxy.servers.bootstrap=1.1.1.1
+-add_list dnsproxy.servers.bootstrap=9.9.9.9
++add_list dnsproxy.servers.bootstrap=8.8.8.8
+ delete dnsproxy.servers.upstream
+-add_list dnsproxy.servers.upstream=quic://unfiltered.adguard-dns.com
+-add_list dnsproxy.servers.upstream=https://cloudflare-dns.com/dns-query
++add_list dnsproxy.servers.upstream=https://dns.google/dns-query
+ delete dnsproxy.servers.fallback
++add_list dnsproxy.servers.fallback=https://cloudflare-dns.com/dns-query
+ add_list dnsproxy.servers.fallback=tls://dns.quad9.net
+ commit dnsproxy
+ delete dhcp.@dnsmasq[0].server
+@@ -37,4 +47,18 @@ set system.@system[0].log_size=512
+ commit system
+ EOF
+ 
++# IPv6 is off on the internet side: PPPoE without IPv6CP, or no enabled
++# DHCPv6 client (wan6). Bridge mode has no wan and is left alone.
++wan6_off() {
++	[ "$(uci -q get network.wan.ipv6)" = 0 ] && return 0
++	[ "$(uci -q get network.wan.proto)" = pppoe ] && return 1
++	[ -n "$(uci -q get network.wan6)" ] && [ "$(uci -q get network.wan6.disabled)" != 1 ] && return 1
++	return 0
++}
++if [ -n "$(uci -q get network.wan)" ]; then
++	if wan6_off; then uci -q set dhcp.@dnsmasq[0].filter_aaaa=1
++	else uci -q delete dhcp.@dnsmasq[0].filter_aaaa; fi
++	uci commit dhcp
++fi
++
+ exit 0
+-- 
+2.43.0
+

@@ -17,6 +17,8 @@ How this file is kept:
 - **Half-bridge mode** in Quick Setup ("Fibre and your router"): the box does the internet login (PPPoE) and hands the public IP address to your own router (UniFi, MikroTik…) on the LAN port you pick, over DHCP. No double NAT, and you don't lose the box: IPTV, voice, Wi-Fi and its other ports keep working. Your router also gets an IPv6 prefix. When the provider gives a new address, the box restarts that port so your router picks it up.
 
 ### Changed
+- **Encrypted DNS now asks Google first, with Cloudflare and Quad9 as backup**, instead of AdGuard and Cloudflare. Google tells YouTube, Netflix and other video sites roughly where you are, so they send you to a server nearby; AdGuard's nearest server can be far away outside Europe and the US, and from Pakistan YouTube came back with a server ten times slower to reach. Still nothing is blocked; ad blocking stays Pi-hole's job. If you prefer your provider's DNS, pick "Internet provider's" under Network > DNS ([#11](https://github.com/idiazraz/gn630v-alphawrt/issues/11)).
+- **With IPv6 off on the internet connection, the box no longer hands out IPv6 addresses for names**, since no device here could reach them. Switching IPv6 on again (Network > IPv6 or Quick Setup) brings them back ([#11](https://github.com/idiazraz/gn630v-alphawrt/issues/11)).
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
