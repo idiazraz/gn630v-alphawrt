@@ -1,7 +1,8 @@
 /*
  * Wi-Fi: per band on/off, channel (Auto, self-healing, or a fixed channel
  * and width) and a join QR code; one name, password and security for both
- * bands or one each; band steering; the guest network. On WS3's
+ * bands or one each; band steering; the guest network; up to four extra
+ * names on the main network (multi-SSID). On WS3's
  * alphawrt.wifi backend (contract v2: side-session notes ws3-wifi-contract.md).
  */
 import { h, icon, badge, card, field, toggle, choice, modal, toast, redraw, fmtTime } from '../lib/ui.js';
@@ -17,6 +18,8 @@ const ENCRYPTION = { wpa2: 'psk2', 'wpa2-wpa3': 'sae-mixed', wpa3: 'sae' };
 const keyOk = (k, sec) => /^[\x20-\x7e]{8,63}$/.test(k) || (sec != 'wpa3' && /^[0-9a-fA-F]{64}$/.test(k));
 const ssidOk = s => s.length > 0 && new TextEncoder().encode(s).length <= 32;
 const secOf = s => SECURITY.some(x => x[0] == s) ? s : 'wpa2-wpa3';
+/* Note: four extra names; each takes one more AP per radio (mt76 allows 16, the guest network takes one) */
+const MAX_EXTRAS = 4;
 
 function showQr(ssid, key) {
 	modal(`Join ${ssid}`, h('div', { class: 'flex flex-col items-center gap-3' }, qrSvg(wifiQr(ssid, key)),
@@ -28,7 +31,7 @@ export default {
 	title: 'Wi-Fi',
 
 	async render(main) {
-		const [ st ] = await Promise.all([ maybe('alphawrt.wifi', 'status', {}, null), uci.load('usteer', 'firewall', 'network') ]);
+		const [ st ] = await Promise.all([ maybe('alphawrt.wifi', 'status', {}, null), uci.load('wireless', 'usteer', 'firewall', 'network') ]);
 		main.append(h('h1', { class: 'text-2xl font-bold' }, 'Wi-Fi'));
 		if (!st || !st.bands)
 			return main.append(card('wifi', 'Wi-Fi', badge('off', 'Unavailable'),
@@ -91,6 +94,23 @@ export default {
 			key: pw('Guest password', g.key), sec: choice('Security', SECURITY, secOf(g.security)) };
 		if (!g.available) for (const x of Object.values(guest)) x.input.disabled = true;
 
+		/* extra networks: same LAN as the main name, own name and password */
+		const bandChoices = [ ...(bands.length > 1 ? [ [ 'both', 'Both bands' ] ] : []), ...bands.map(b => [ b.band, `${BAND[b.band] || b.band} only` ]) ];
+		const extraRow = x => ({ x, on: toggle('On', x.enabled ?? true),
+			ssid: field('Network name', { value: x.ssid || '', maxlength: 32 }), key: pw('Password', x.key, secOf(x.security)),
+			sec: choice('Security', SECURITY, secOf(x.security)),
+			band: choice('Bands', bandChoices, x.bands?.length == 1 ? x.bands[0] : bandChoices[0][0]) });
+		const extras = (st.extras || []).map(extraRow);
+		const extrasCard = () => card('wifi', 'More Wi-Fi names', extras.length ? badge('ok', `${extras.reduce((n, r) => n + (r.x.clients || 0), 0)} connected`) : null,
+			h('div', { class: 'flex flex-col gap-4' },
+				h('p', { class: 'text-sm opacity-70' }, 'Extra names on your home network, each with its own password: one for the kids, one for smart-home gadgets. Devices on them see your other devices. For visitors, use Guest Wi-Fi.'),
+				extras.map((r, i) => h('div', { class: 'border border-base-300 rounded-box p-3' }, r.on, r.ssid, r.key, h('div', { class: 'grid grid-cols-2 gap-3' }, r.sec, r.band),
+					h('div', { class: 'card-actions justify-end mt-2' },
+						r.x.enabled && r.x.ssid && qrButton(r.x.ssid, r.x.key),
+						h('button', { type: 'button', class: 'btn btn-ghost btn-sm text-error', onclick: () => { extras.splice(i, 1); draw(); } }, 'Remove')))),
+				extras.length < MAX_EXTRAS && h('button', { type: 'button', class: 'btn btn-outline btn-sm self-start',
+					onclick: () => { extras.push(extraRow({ ssid: `${bands[0].ssid || 'AlphaWRT'}-${extras.length + 2}`.slice(-32) })); draw(); } }, 'Add a Wi-Fi name')));
+
 		const body = h('div', { class: 'grid gap-4 lg:grid-cols-2 items-start' });
 		const guestCard = () => card('wifi', 'Guest Wi-Fi', g.enabled ? badge('ok', `${g.clients || 0} connected`) : badge('off', 'Off'),
 			h('div', { class: g.available ? '' : 'opacity-50' }, guest.on, guest.ssid, guest.key, guest.sec,
@@ -106,18 +126,19 @@ export default {
 				h('div', {}, p.on, !together.input.checked && [ p.ssid, p.key, p.sec ], radio(p), p.info,
 					!together.input.checked && p.b.enabled && h('div', { class: 'card-actions justify-end mt-3' }, qrButton(p.b.ssid, p.b.key))))),
 			!together.input.checked && guestCard(),
+			extrasCard(),
 			steer && card('wifi', 'Band steering', null, steer)
 		].flat().filter(Boolean));
 		together.input.addEventListener('change', draw);
 		draw();
 
 		const button = h('button', { class: 'btn btn-primary w-full sm:w-auto sm:px-8' }, 'Save');
-		button.addEventListener('click', () => this.save(st, per, together.input.checked, shared, steer, guest).catch(e => toast('bad', e.message)));
+		button.addEventListener('click', () => this.save(st, per, together.input.checked, shared, steer, guest, extras).catch(e => toast('bad', e.message)));
 		main.append(h('div', { class: 'card bg-base-100 border border-base-300' }, h('div', { class: 'card-body p-5' }, together)),
 			body, h('div', { class: 'flex justify-end' }, button));
 	},
 
-	async save(st, per, one, shared, steer, guest) {
+	async save(st, per, one, shared, steer, guest, extras) {
 		const ops = [], problems = new Set();
 		let cutsOff = false, goingOff = false;
 
@@ -152,6 +173,29 @@ export default {
 				if (on) ops.push([ 'unset', 'wireless', s, 'ieee80211w' ]);
 			}
 		}
+
+		/* extra names: rows renumber 1..n on each save; old sections past that go */
+		const lanNet = uci.get('wireless', st.bands[0].iface, 'network') || 'lan';
+		const keep = new Set();
+		extras.forEach((r, i) => {
+			const ssid = r.ssid.input.value, key = r.key.input.value, sec = r.sec.input.value, on = r.on.input.checked, want = r.band.input.value;
+			if (!ssidOk(ssid)) problems.add('A network name needs 1 to 32 characters.');
+			if (!keyOk(key, sec)) problems.add('A Wi-Fi password needs 8 to 63 characters.');
+			for (const b of st.bands) {
+				if (want != 'both' && want != b.band) continue;
+				const name = `extra${i + 1}_${b.band}`;
+				keep.add(name);
+				ops.push([ 'set', 'wireless', name, { device: b.radio, mode: 'ap', network: lanNet, ssid, key, encryption: ENCRYPTION[sec],
+					disabled: on ? '0' : '1', ieee80211k: '1', bss_transition: '1' }, 'wifi-iface' ]);
+				ops.push([ 'unset', 'wireless', name, 'ieee80211w' ]);
+			}
+		});
+		for (const x of st.extras || []) for (const b of x.bands || []) {
+			const name = `extra${x.id}_${b}`;
+			if (!keep.has(name)) ops.push([ 'remove', 'wireless', name ]);
+		}
+		/* someone on an extra name that changes can't confirm either */
+		if ((st.extras || []).length) cutsOff = true;
 
 		if (steer && steer.input.checked != st.band_steering.enabled) {
 			const sec = uci.sections('usteer', 'usteer')[0]?.['.name'];
