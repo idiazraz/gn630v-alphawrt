@@ -75,7 +75,7 @@ Two web interfaces, one login. Switch with the link at the top right.
 <table>
 <tr>
 <td width="50%"><img src="docs/img/fibre.png" alt="Fibre page: received light over 24 hours, laser, registration state"><br><sub><b>Fibre</b>: line health, 24 h light and delay charts</sub></td>
-<td width="50%"><img src="docs/img/wifi.png" alt="Wi-Fi page: shared name and password, guest network, per-band settings"><br><sub><b>Wi-Fi</b>: guest network, band steering, auto channel</sub></td>
+<td width="50%"><img src="docs/img/wifi.png" alt="Wi-Fi page: shared name and password, guest network, per-band settings"><br><sub><b>Wi-Fi</b>: guest network, extra Wi-Fi names, band steering, auto channel</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/img/pihole.png" alt="Pi-hole page: queries, most blocked domains, block list preset"><br><sub><b>Pi-hole</b>: network-wide ad blocking, Hagezi lists</sub></td>
@@ -88,7 +88,7 @@ Two web interfaces, one login. Switch with the link at the top right.
 * **Dual bank, stock kept.** AlphaWRT runs from whichever flash bank it was written to. The other bank keeps the stock firmware untouched, and nothing in AlphaWRT ever writes it. `alphawrt-bootbank stock` plus a reboot brings stock back.
 * **Installs from the stock web UI.** The image is a valid stock-format (HDR2) bank image, so the stock upgrade page takes it as it is.
 * **Real board support**, not a generic EN7523 build: GN630V partition map, MAC from the bootloader env, MT7916 calibration from flash, MT7530 switch, LEDs, and the FORESEE SPI-NAND driver backported from mainline.
-* **Wi-Fi that keeps working.** On first boot AlphaWRT reuses the network names, passwords and country from the stock settings, now as WPA2/WPA3. Each band gets its stock MAC, and 5 GHz runs at 160 MHz.
+* **Wi-Fi that keeps working.** On first boot AlphaWRT reuses the network names, passwords and country from the stock settings, now as WPA2/WPA3. Each band gets its stock MAC, and 5 GHz runs at 160 MHz. Besides the guest network, the Wi-Fi page can add up to four more Wi-Fi names on your home network (multi-SSID), each with its own password, security and bands.
 * **Encrypted DNS by default.** dnsmasq serves the LAN and forwards to [dnsproxy](https://github.com/AdguardTeam/dnsproxy): DNS-over-QUIC and DNS-over-HTTPS (HTTP/3) upstreams, DNS-over-TLS fallback. To go back to the ISP's DNS, see the commands at the top of `/etc/uci-defaults/95_alphawrt_dns`.
 * **Two web interfaces.** Switch between them with the link at the top right.
   * **Basic** (the default): Home, Wi-Fi, Devices and System pages, like the stock firmware's.
