@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Thu, 5 Nov 2026 10:43:52 +0800
+Subject: [PATCH] airoha: en7523: gn630v: Wi-Fi flows in the hardware flowtable
+
+The GN630V hardware flowtable also takes the two Wi-Fi APs, so Wi-Fi
+flows bind in the PPE through WED and the NPU. A missing AP (radio off)
+does not stop the table loading.
+---
+ .../base-files/usr/share/alphawrt/gn630v-hw-offload.nft      | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/target/linux/airoha/en7523/base-files/usr/share/alphawrt/gn630v-hw-offload.nft b/target/linux/airoha/en7523/base-files/usr/share/alphawrt/gn630v-hw-offload.nft
+index b3eb4b7ee5..40e1c5ff9f 100644
+--- a/target/linux/airoha/en7523/base-files/usr/share/alphawrt/gn630v-hw-offload.nft
++++ b/target/linux/airoha/en7523/base-files/usr/share/alphawrt/gn630v-hw-offload.nft
+@@ -1,7 +1,8 @@
+ # AlphaWRT: hardware (PPE) offload for IPv4 TCP only. On EN7523 the
+ # offloaded IPv6 entries pass no traffic (source MAC/PPPoE layout), so IPv6
+ # and UDP stay in fw4's software flowtable "ft". Runs just before fw4's
+-# forward chain, so these flows land here first.
++# forward chain, so these flows land here first. The Wi-Fi APs go through
++# WED and the NPU; a missing AP (radio off) does not stop the table loading.
+ #
+ # Its own table, loaded at ruleset-post: nf_tables refuses one device in
+ # two flowtables of the same table, so with a bare pon0 WAN (every fresh
+@@ -13,7 +14,7 @@ delete table inet alphawrt_hw
+ table inet alphawrt_hw {
+ 	flowtable ft_hw {
+ 		hook ingress priority filter
+-		devices = { "lan1", "lan2", "lan3", "lan4", "pon0" }
++		devices = { "lan1", "lan2", "lan3", "lan4", "pon0", "phy0-ap0", "phy1-ap0" }
+ 		flags offload
+ 		counter
+ 	}
+-- 
+2.53.0
+

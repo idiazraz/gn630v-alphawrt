@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 04:09:56 +0000
+Subject: [PATCH] net: airoha: ppe: EN7523 offload mask per flow kind
+
+Add an en7523_offload module parameter selecting which flow kinds are
+offloaded to the PPE on EN7523 (IPv4/IPv6 x TCP/UDP, L2 bridge flows),
+writable at runtime. It defaults to IPv4 TCP; the rest stay in the
+software flowtable.
+
+On the GN630V the IPv6 FOE entries still use the AN7581 layout (data and
+ib2 right after the ports, SMAC_ID index), which the vendor hw_nat lays
+out differently on EN7523; AlphaWRT 0.5 needed that fixed before IPv6
+flows passed traffic. Until that is ported to this driver, the mask
+keeps IPv6 and bridged flows in software, and lets them be tried at
+runtime.
+---
+ drivers/net/ethernet/airoha/airoha_ppe.c | 28 ++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_ppe.c b/drivers/net/ethernet/airoha/airoha_ppe.c
+index 0297ae341..cb701f084 100644
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -27,6 +27,17 @@
+ #include "airoha_eth.h"
+ #include "airoha_whnat.h"
+ 
++/*
++ * EN7523 hardware offload per flow kind, writable at runtime: bit 0 IPv4
++ * TCP, bit 1 IPv4 UDP, bit 2 IPv6 TCP, bit 3 IPv6 UDP, bit 4 L2 bridge flows
++ * (bridger, tc flower). Only IPv4 TCP has been verified on a GPON ONT
++ * routing PPPoE (line rate both ways).
++ */
++static unsigned int en7523_offload = BIT(0);
++module_param(en7523_offload, uint, 0644);
++MODULE_PARM_DESC(en7523_offload,
++		 "EN7523 PPE offload mask: 1 IPv4 TCP, 2 IPv4 UDP, 4 IPv6 TCP, 8 IPv6 UDP, 16 L2 bridge");
++
+ /* Serialize airoha_gdm_dev flags, QDMA pointer and PPE CPU port
+  * configuration.
+  */
+@@ -3230,6 +3241,23 @@ static int airoha_ppe_flow_offload_replace(struct airoha_eth *eth,
+ 		return -EOPNOTSUPP;
+ 	}
+ 
++	/*
++	 * EN7523: offload only the flow kinds en7523_offload allows; the rest
++	 * stay in the software flowtable.
++	 */
++	if (airoha_is(eth, airoha_en7523)) {
++		bool ipv6 = addr_type == FLOW_DISSECTOR_KEY_IPV6_ADDRS;
++
++		if (!addr_type) {
++			if (!(READ_ONCE(en7523_offload) & BIT(4)))
++				return -EOPNOTSUPP;
++		} else if ((!ipv6 && addr_type != FLOW_DISSECTOR_KEY_IPV4_ADDRS) ||
++		    (l4proto != IPPROTO_TCP && l4proto != IPPROTO_UDP) ||
++		    !(READ_ONCE(en7523_offload) &
++		      BIT(ipv6 * 2 + (l4proto == IPPROTO_UDP))))
++			return -EOPNOTSUPP;
++	}
++
+ 	if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_IP)) {
+ 		struct flow_match_ip match;
+ 
+-- 
+2.53.0
+

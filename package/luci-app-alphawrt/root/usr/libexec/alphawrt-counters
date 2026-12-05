@@ -1,0 +1,15 @@
+#!/bin/sh
+# GPON line counters as key=value lines in the old xmac gpon_counters names,
+# from either kernel: the AlphaWRT xmac driver (omci-agent builds) or the
+# upstream xpon class (xpon-agent builds, one line each, other names).
+X=/sys/class/xpon/xpon0/hw
+if [ -r $X/counters ]; then
+	# rx_frames is the GEM count there; phy_frames the 125 us frames a BER needs
+	cat $X/counters $X/fec | tr ' ' '\n' | sed -e 's/^rx_frames=/rx_gem=/' \
+		-e 's/^phy_frames=/rx_frames=/' -e 's/^bip=/bip_errors=/' \
+		-e 's/^crc_err=/rx_crc_errors=/' -e 's/^hec_1bit=/hec_corrected_1bit=/' \
+		-e 's/^hec_2bit=/hec_corrected_2bit=/' -e 's/^hec_uc=/hec_uncorrectable=/' \
+		-e 's/^corr_cw=/fec_corrected_codewords=/' -e 's/^uncorr_cw=/fec_uncorrectable_codewords=/'
+else
+	cat /sys/bus/platform/devices/1fb60000.xmac/gpon_counters
+fi 2>/dev/null

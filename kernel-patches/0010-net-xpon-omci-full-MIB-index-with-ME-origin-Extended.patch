@@ -1,0 +1,241 @@
+From 0b8dceeb06f67d7fb0498ef07db4f1c5da9d0148 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 07:12:07 +0000
+Subject: [PATCH] net: xpon: omci: full MIB index with ME origin, Extended VLAN
+ rows
+
+omci/mib was a one-page text attribute: at about 80 bytes a line it
+stopped after some 50 instances, so xpon-agent's MIB list came back
+cut short on a provisioned line. Make it a binary attribute that
+renders the whole index and serves it in slices.
+
+Each line now ends with origin=N: 0 the ONU (MIB reset seed), 1 our
+own tools (netlink set of a new instance), 2 the OLT (Create, or Set
+on an instance it brought in), the values omci-agent reported.
+
+New omci/ext_vlan lists the stored Extended VLAN rule rows (ME 171),
+one "entity=0x%04x rule=<16 bytes hex>" line per rule, for tools that
+decode the provisioned tagging.
+---
+ net/xpon/internal.h      |  4 ++--
+ net/xpon/omci/core.c     |  3 +++
+ net/xpon/omci/internal.h |  6 +++++
+ net/xpon/omci/mib.c      | 49 ++++++++++++++++++++++++++++++----------
+ net/xpon/sysfs.c         | 42 ++++++++++++++++++++++++++++++----
+ 5 files changed, 85 insertions(+), 19 deletions(-)
+
+diff --git a/net/xpon/internal.h b/net/xpon/internal.h
+index 43a738f69..eb00f8484 100644
+--- a/net/xpon/internal.h
++++ b/net/xpon/internal.h
+@@ -396,7 +396,7 @@ int xpon_omci_mib_set(struct xpon_device *xpon, u16 class_id, u16 entity_id,
+ int xpon_omci_mib_del(struct xpon_device *xpon, u16 class_id, u16 entity_id);
+ void xpon_omci_mib_reset(struct xpon_device *xpon);
+ int xpon_omci_send_dying_gasp(struct xpon_device *xpon);
+-ssize_t xpon_omci_mib_dump_text(struct xpon_device *xpon, char *buf, size_t len);
++char *xpon_omci_mib_dump_text(struct xpon_device *xpon, bool rules, size_t *len);
+ int xpon_omci_ctl_cmd(struct xpon_device *xpon, const char *cmd);
+ #else
+ static inline int xpon_omci_init(struct xpon_device *xpon) { return 0; }
+@@ -417,7 +417,7 @@ static inline int xpon_omci_mib_set(struct xpon_device *xpon, u16 c, u16 e,
+ static inline int xpon_omci_mib_del(struct xpon_device *xpon, u16 c, u16 e) { return -EOPNOTSUPP; }
+ static inline void xpon_omci_mib_reset(struct xpon_device *xpon) {}
+ static inline int xpon_omci_send_dying_gasp(struct xpon_device *xpon) { return -EOPNOTSUPP; }
+-static inline ssize_t xpon_omci_mib_dump_text(struct xpon_device *xpon, char *b, size_t l) { return 0; }
++static inline char *xpon_omci_mib_dump_text(struct xpon_device *xpon, bool r, size_t *l) { *l = 0; return NULL; }
+ static inline int xpon_omci_ctl_cmd(struct xpon_device *xpon, const char *c) { return -EOPNOTSUPP; }
+ #endif
+ 
+diff --git a/net/xpon/omci/core.c b/net/xpon/omci/core.c
+index 77b94646e..cb9a5eb10 100644
+--- a/net/xpon/omci/core.c
++++ b/net/xpon/omci/core.c
+@@ -318,6 +318,7 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 				break;
+ 			}
+ 		}
++		obj->origin = OMCI_ME_ORIGIN_OLT;
+ 		obj->seeded = false;
+ 		omci_mib_apply_attrs(ctx, obj, 0xffff, content, content_len, true);
+ 		omci_bump_sync(ctx);
+@@ -383,6 +384,8 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 			*rc_out = OMCI_RC_PROC_ERR;
+ 			break;
+ 		}
++		if (!obj->seeded && obj->origin == OMCI_ME_ORIGIN_DEFAULT)
++			obj->origin = OMCI_ME_ORIGIN_OLT;
+ 		omci_mib_apply_attrs(ctx, obj, mask, content + 2,
+ 				     content_len > 2 ? content_len - 2 : 0,
+ 				     false);
+diff --git a/net/xpon/omci/internal.h b/net/xpon/omci/internal.h
+index 57c8b3a6c..79e604eef 100644
+--- a/net/xpon/omci/internal.h
++++ b/net/xpon/omci/internal.h
+@@ -37,12 +37,18 @@ struct omci_me_class_desc {
+ 	const struct omci_me_attr_desc *attrs;
+ };
+ 
++/* who made an ME instance, as omci/mib reports it */
++#define OMCI_ME_ORIGIN_DEFAULT	0	/* the ONU itself (MIB reset seed) */
++#define OMCI_ME_ORIGIN_LOCAL	1	/* netlink, i.e. our own tools */
++#define OMCI_ME_ORIGIN_OLT	2	/* the OLT: Create, or Set on a new one */
++
+ struct omci_me_obj {
+ 	u16 class_id;
+ 	u16 entity_id;
+ 	u16 present_mask;
+ 	u8 owner_profile;
+ 	bool seeded;
++	u8 origin;		/* OMCI_ME_ORIGIN_* */
+ 	u8 data[OMCI_ME_DATA_MAX];
+ 	u16 attr_off[OMCI_ME_MAX_ATTRS];
+ 	u8 attr_len[OMCI_ME_MAX_ATTRS];
+diff --git a/net/xpon/omci/mib.c b/net/xpon/omci/mib.c
+index c59a66144..a40843191 100644
+--- a/net/xpon/omci/mib.c
++++ b/net/xpon/omci/mib.c
+@@ -2103,6 +2103,7 @@ int xpon_omci_mib_set(struct xpon_device *xpon, u16 class_id, u16 entity_id,
+ 			mutex_unlock(&ctx->lock);
+ 			return -ENOMEM;
+ 		}
++		obj->origin = OMCI_ME_ORIGIN_LOCAL;
+ 	}
+ 	omci_mib_apply_attrs(ctx, obj, attr_mask, data, len, false);
+ 	ctx->mib_sync = (ctx->mib_sync + 1) & 0xff;
+@@ -2166,28 +2167,52 @@ void xpon_omci_mib_reset(struct xpon_device *xpon)
+ 	xpon_queue_event(xpon, XPON_EVENT_OMCI);
+ }
+ 
+-ssize_t xpon_omci_mib_dump_text(struct xpon_device *xpon, char *buf, size_t len)
++/*
++ * The MIB index, one line per instance, and with rules set the raw
++ * Extended VLAN rule rows (ME 171), one per line. Returns a kvmalloc'd
++ * buffer the caller frees: the text runs past a page on a real line.
++ */
++char *xpon_omci_mib_dump_text(struct xpon_device *xpon, bool rules,
++			      size_t *len)
+ {
+ 	struct xpon_omci_ctx *ctx = xpon->omci;
+ 	struct omci_me_obj *obj;
+ 	unsigned long idx;
+-	ssize_t pos = 0;
++	size_t size = 0, pos = 0;
++	char *buf;
++	u8 i;
+ 
++	*len = 0;
+ 	if (!ctx)
+-		return 0;
++		return NULL;
+ 
+ 	mutex_lock(&ctx->lock);
++	xa_for_each(&ctx->mib, idx, obj)
++		size += rules ? obj->ext_vlan_count * 64 : 128;
++	buf = kvmalloc(size + 1, GFP_KERNEL);
++	if (!buf) {
++		mutex_unlock(&ctx->lock);
++		return NULL;
++	}
+ 	xa_for_each(&ctx->mib, idx, obj) {
+-		const struct omci_me_class_desc *desc =
+-			omci_find_class_profile(ctx->profile_effective, obj->class_id);
+-
+-		if (pos >= len - 64)
+-			break;
+-		pos += scnprintf(buf + pos, len - pos,
+-				 "class=%u(%s) entity=0x%04x mask=0x%04x\n",
++		const struct omci_me_class_desc *desc;
++
++		if (rules) {
++			for (i = 0; i < obj->ext_vlan_count; i++)
++				pos += scnprintf(buf + pos, size + 1 - pos,
++						 "entity=0x%04x rule=%16phN\n",
++						 obj->entity_id,
++						 obj->ext_vlan_rules[i]);
++			continue;
++		}
++		desc = omci_find_class_profile(ctx->profile_effective,
++					       obj->class_id);
++		pos += scnprintf(buf + pos, size + 1 - pos,
++				 "class=%u(%s) entity=0x%04x mask=0x%04x origin=%u\n",
+ 				 obj->class_id, desc ? desc->name : "vendor",
+-				 obj->entity_id, obj->present_mask);
++				 obj->entity_id, obj->present_mask, obj->origin);
+ 	}
+ 	mutex_unlock(&ctx->lock);
+-	return pos;
++	*len = pos;
++	return buf;
+ }
+diff --git a/net/xpon/sysfs.c b/net/xpon/sysfs.c
+index 6aeb788d9..f3d21da2a 100644
+--- a/net/xpon/sysfs.c
++++ b/net/xpon/sysfs.c
+@@ -926,12 +926,38 @@ static ssize_t omci_status_show(struct device *dev,
+ }
+ static DEVICE_ATTR(omci_status, 0444, omci_status_show, NULL);
+ 
+-static ssize_t mib_show(struct device *dev, struct device_attribute *attr,
+-			char *buf)
++/* binary attributes: the MIB text outgrows a page; read in slices */
++static ssize_t omci_text_read(struct kobject *kobj, char *buf, loff_t off,
++			      size_t count, bool rules)
++{
++	struct device *dev = kobj_to_dev(kobj);
++	size_t len;
++	char *text = xpon_omci_mib_dump_text(dev_to_xpon(dev), rules, &len);
++	ssize_t ret = 0;
++
++	if (text && off < len) {
++		ret = min_t(size_t, count, len - off);
++		memcpy(buf, text + off, ret);
++	}
++	kvfree(text);
++	return ret;
++}
++
++static ssize_t mib_read(struct file *f, struct kobject *kobj,
++			const struct bin_attribute *a, char *buf, loff_t off,
++			size_t count)
++{
++	return omci_text_read(kobj, buf, off, count, false);
++}
++static const BIN_ATTR_RO(mib, 0);
++
++static ssize_t ext_vlan_read(struct file *f, struct kobject *kobj,
++			     const struct bin_attribute *a, char *buf,
++			     loff_t off, size_t count)
+ {
+-	return xpon_omci_mib_dump_text(dev_to_xpon(dev), buf, PAGE_SIZE);
++	return omci_text_read(kobj, buf, off, count, true);
+ }
+-static DEVICE_ATTR_RO(mib);
++static const BIN_ATTR_RO(ext_vlan, 0);
+ 
+ static ssize_t omci_ctl_store(struct device *dev, struct device_attribute *attr,
+ 			      const char *buf, size_t count)
+@@ -944,14 +970,20 @@ static DEVICE_ATTR(ctl, 0200, NULL, omci_ctl_store);
+ 
+ static struct attribute *xpon_omci_attrs[] = {
+ 	&dev_attr_omci_status.attr,
+-	&dev_attr_mib.attr,
+ 	&dev_attr_ctl.attr,
+ 	NULL,
+ };
+ 
++static const struct bin_attribute *const xpon_omci_bin_attrs[] = {
++	&bin_attr_mib,
++	&bin_attr_ext_vlan,
++	NULL,
++};
++
+ static const struct attribute_group xpon_omci_group = {
+ 	.name = "omci",
+ 	.attrs = xpon_omci_attrs,
++	.bin_attrs = xpon_omci_bin_attrs,
+ };
+ 
+ /* ---------------- oam/ (separate status + ctl) ---------------- */
+-- 
+2.53.0
+

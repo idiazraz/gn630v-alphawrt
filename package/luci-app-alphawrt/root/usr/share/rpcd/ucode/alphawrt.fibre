@@ -9,12 +9,12 @@
  *   map       every managed entity with its attribute bytes, for the
  *             provisioning map, with the private bytes masked
  *
- * Reads the MIB through the native omci module (a ubus call to omci.agent
- * would loop back into rpcd). Never returns the serial number, the PLOAM
+ * Reads the MIB through the native xpon module of xpon-agent, or the omci
+ * module of omci-agent on builds that still carry it (a ubus call to either
+ * agent would loop back into rpcd). Never returns the serial number, the PLOAM
  * password or MAC addresses; only map returns raw MIB data, masked.
  */
 
-import * as omci from 'omci';
 import { readfile, popen } from 'fs';
 import { cursor } from 'uci';
 
@@ -47,13 +47,100 @@ function kv(text, into) {
 	return into;
 }
 
+let xpon, omci;
+try { xpon = require('xpon'); } catch (e) {}
+if (!xpon)
+	try { omci = require('omci'); } catch (e) {}
+
+/*
+ * omci-agent's status object, rebuilt from xpon-agent: PLOAM state and ONU
+ * ID from ploam(), FEC from hw_status(), the OMCI channel from omci_status(),
+ * the optics from telemetry().
+ */
+function pon_status() {
+	if (!xpon)
+		return omci?.status(0) ?? {};
+	let p = xpon.ploam(0) ?? {}, h = xpon.hw_status(0) ?? {}, o = xpon.omci_status(0) ?? {},
+	    t = xpon.telemetry(0) ?? {};
+	return {
+		state: p.state, onu_id: p.onu_id ?? h.onu_id, los: xpon.state(0)?.los,
+		fec_downstream: h.fec_ds ? 2 : 0, fec_upstream: h.fec_us ? 2 : 0,
+		channel_up: o.channel_up, mib_sync: o.mib_sync, olt_vendor: o.olt_vendor,
+		bosa_rx_power_nw: t.rx_power_nw, bosa_tx_power_nw: t.tx_power_nw,
+		bosa_temperature_mc: t.bosa_temp_mc ?? t.temp_mc, bosa_voltage_uv: t.voltage_uv,
+		bosa_bias_ua: t.bias_ua, bosa_alarms: t.alarms
+	};
+}
+
+const OMCI = '/sys/class/xpon/xpon0/omci';
+
+/* one 16-byte Extended VLAN rule row (G.988 9.3.13), as omci-agent decoded it */
+function ext_rule(raw) {
+	let w = i => hex(substr(raw, i * 8, 8)), a = w(0), b = w(1), c = w(2), d = w(3);
+	return {
+		raw, delete: substr(raw, 16) == 'ffffffffffffffff',
+		filter_outer_pbit: (a >> 28) & 0xf, filter_outer_vid: (a >> 15) & 0x1fff, filter_outer_tpid_dei: (a >> 12) & 0x7,
+		filter_inner_pbit: (b >> 28) & 0xf, filter_inner_vid: (b >> 15) & 0x1fff, filter_inner_tpid_dei: (b >> 12) & 0x7,
+		filter_ethertype: b & 0xf, tags_to_remove: (c >> 30) & 0x3,
+		treat_outer_pbit: (c >> 16) & 0xf, treat_outer_vid: (c >> 3) & 0x1fff, treat_outer_tpid_dei: c & 0x7,
+		treat_inner_pbit: (d >> 16) & 0xf, treat_inner_vid: (d >> 3) & 0x1fff, treat_inner_tpid_dei: d & 0x7
+	};
+}
+
+/*
+ * The MIB with what omci-agent added to each object: origin (from omci/mib),
+ * the VLAN filter list (ME 84) and the Extended VLAN config with its rule
+ * rows (ME 171, rows from omci/ext_vlan).
+ */
+function mib_list() {
+	if (!xpon)
+		return omci?.mib_list(0) ?? [];
+	let list = xpon.omci_mib_list(0) ?? [], origin = {}, rows = {};
+	for (let l in split(sysfs(OMCI + '/mib'), '\n')) {
+		let m = match(l, /^class=([0-9]+)\(.*\) entity=0x([0-9a-f]+) mask=0x[0-9a-f]+ origin=([0-9]+)$/);
+		if (m)
+			origin[m[1] + ':' + hex(m[2])] = +m[3];
+	}
+	for (let l in split(sysfs(OMCI + '/ext_vlan'), '\n')) {
+		let m = match(l, /^entity=0x([0-9a-f]+) rule=([0-9a-f]{32})$/);
+		if (m)
+			push(rows[hex(m[1])] ??= [], m[2]);
+	}
+	for (let o in list) {
+		o.origin = origin[o.class_id + ':' + o.entity_id] ?? 0;
+		if (o.class_id == 84) {
+			let n = attr(o, 25, 1), entries = [];
+			for (let i = 0; i < n && i < 12; i++) {
+				let tci = attr(o, i * 2, 2);
+				push(entries, { index: i, tci, pbit: tci >> 13, dei: (tci >> 12) & 1, vid: tci & 0xfff });
+			}
+			o.vlan_filter = { forward_operation: attr(o, 24, 1), number_of_entries: n, entries };
+		} else if (o.class_id == 171) {
+			o.extended_vlan = {
+				association_type: attr(o, 0, 1), max_table_size: attr(o, 1, 2),
+				input_tpid: attr(o, 3, 2), output_tpid: attr(o, 5, 2), downstream_mode: attr(o, 7, 1),
+				associated_me: attr(o, 24, 2), dscp_to_pbit: substr(o.data ?? '', 52, 48),
+				rules: map(rows[o.entity_id] ?? [], (r, i) => ({ index: i, ...ext_rule(r) }))
+			};
+		}
+	}
+	return list;
+}
+
+/* line counters in the old gpon_counters names, from either kernel */
+function counters(into) {
+	let p = popen('/usr/libexec/alphawrt-counters'), t = p?.read('all');
+	p?.close();
+	return kv(t, into);
+}
+
 /* PPTP Ethernet UNI 257.. is LAN 1.., a VEIP is the box's own router */
 function port_name(tp_type, tp) {
 	return tp_type == 1 ? 'lan' + (tp - 256) : tp_type == 11 ? 'router' : null;
 }
 
 function decode() {
-	let mib = omci.mib_list(0) ?? [], by = {};
+	let mib = mib_list(), by = {};
 
 	for (let o in mib)
 		push(by[o.class_id] ??= [], o);
@@ -90,8 +177,8 @@ function decode() {
 		vid: attr(o, 1, 2) & 0xfff, down_mode: attr(o, 3, 1)
 	}));
 
-	/* Note: rule tables are not in mib_list's attribute data; decode them once a Unifi line shows where they are */
-	let ext_vlan = map(by[171] ?? [], o => ({ me: o.entity_id, assoc_type: attr(o, 0, 1), rules: null }));
+	let ext_vlan = map(by[171] ?? [], o => ({ me: o.entity_id, assoc_type: attr(o, 0, 1),
+		rules: o.extended_vlan ? filter(o.extended_vlan.rules, r => !r.delete) : null }));
 
 	/* services: each ANI-side bridge port's VLANs, its GEM ports and the LAN ports of the same bridge that carry them */
 	let vids_of = me => filter(vlan_filters, f => f.me == me)[0]?.vids;
@@ -182,11 +269,11 @@ function masked(o, secret) {
 }
 
 function mib_map() {
-	let s = omci.status(0) ?? {}, secret = secrets(cursor());
+	let s = pon_status(), secret = secrets(cursor());
 
 	return {
 		state: s.state ?? 0, sync: s.mib_sync,
-		objects: map(omci.mib_list(0) ?? [], o => ({
+		objects: map(mib_list(), o => ({
 			class: o.class_id, id: o.entity_id, name: o.name, origin: o.origin, mask: o.attr_mask,
 			data: masked(o, secret), vlan_filter: o.vlan_filter, extended_vlan: o.extended_vlan
 		}))
@@ -221,13 +308,13 @@ function eqd() {
 }
 
 function topology(d) {
-	let s = omci.status(0) ?? {}, uci = cursor(), k = kinds(uci),
+	let s = pon_status(), uci = cursor(), k = kinds(uci),
 	    thr = map(split(sysfs('/tmp/alphawrt/thresholds'), ' '), x => +x),
-	    olt = sysfs(PON + '/omci/olt_vendor_id');
+	    olt = s.olt_vendor ?? sysfs(PON + '/omci/olt_vendor_id');
 
 	return {
 		pon: {
-			state: s.state ?? 0, onu_id: s.onu_id, los: sysfs(PON + '/los') == '1',
+			state: s.state ?? 0, onu_id: s.onu_id, los: s.los ?? sysfs(PON + '/los') == '1',
 			/* 2 = on, as the LuCI diagnostics page reads it */
 			fec_down: s.fec_downstream == 2, fec_up: s.fec_upstream == 2, eqd: eqd(),
 			omci_up: !!s.channel_up, mib_sync: s.mib_sync
@@ -273,8 +360,8 @@ return {
 					tconts: d.tconts, gems: d.gems, bridge_ports: d.bridge_ports,
 					vlan_filters: d.vlan_filters, vlan_tagging: d.vlan_tagging, ext_vlan: d.ext_vlan,
 					classes: d.classes,
-					counters: kv(sysfs(XMAC + '/gpon_counters'), { bip_session: bip.session_total }),
-					mib: { objects: length(d.mib), sync: omci.status(0)?.mib_sync }
+					counters: counters({ bip_session: bip.session_total }),
+					mib: { objects: length(d.mib), sync: pon_status().mib_sync }
 				};
 			}
 		}
