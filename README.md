@@ -118,7 +118,7 @@ reboot
 
 ## Building
 ```sh
-./build.sh            # clones OpenWrt at the pinned commit, applies patches/, builds
+./build.sh            # clones OpenWrt and the airoha_all kernel at the pinned commits, applies patches/ and kernel-patches/, builds
 ```
 Needs the [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem) and a case-sensitive filesystem. On macOS, use a case-sensitive APFS volume with GNU coreutils/findutils/sed/tar/grep/make ahead of the system tools. On Apple Silicon, OpenWrt can't build its own Go bootstrap, so install Go (`brew install go`) and add this to `openwrt/.config` before building:
 ```
@@ -138,11 +138,11 @@ The output lands in `openwrt/bin/targets/airoha/en7523/`.
 | `docs/` | [hardware and boot chain](docs/HARDWARE.md), [install](docs/INSTALL.md), [recovery](docs/RECOVERY.md), [ONT/ISP tester guide](docs/ONT-ISP-TESTER-GUIDE.md), [stock vs AlphaWRT testing](docs/STOCK-VS-ALPHAWRT.md), [hardware acceptance](docs/ACCEPTANCE.md), [roadmap](docs/ROADMAP.md) |
 
 ## Credits
-* **Sirherobrine23**: the EN7523 OpenWrt tree AlphaWRT builds on ([Sirherobrine23/openwrt](https://github.com/Sirherobrine23/openwrt), [openwrt/openwrt#20104](https://github.com/openwrt/openwrt/pull/20104)) and the trees it collects, with the open xPON PHY/MAC, EN7571 optics and OMCI stack. AlphaWRT's fibre support is this stack plus our fixes.
+* **Sirherobrine23**: the EN7523 OpenWrt tree AlphaWRT builds on ([Sirherobrine23/openwrt](https://github.com/Sirherobrine23/openwrt), [openwrt/openwrt#20104](https://github.com/openwrt/openwrt/pull/20104)) and its airoha_all kernel ([Sirherobrine23/airoha_kernel](https://github.com/Sirherobrine23/airoha_kernel)), with the open xPON PHY/MAC, OpenNPU, EN7571 optics and OMCI stack. AlphaWRT's fibre support is this stack plus our fixes.
 * [Kiwironic/openwrt-en7523](https://github.com/Kiwironic/openwrt-en7523): the EN7523 + MT7916 board support this port started from
 * [realldz/econet-42x6-openwrt](https://github.com/realldz/econet-42x6-openwrt) and [gilsonolegario/px3321-en7523-notes](https://github.com/gilsonolegario/px3321-en7523-notes): vendor U-Boot and EN7523 ONU notes
 * OpenWrt's EcoNet target for `tclinux-trx.sh`, and the mainline FORESEE F35SQB002G driver
 * [Anime4000's RTL960x project](https://github.com/Anime4000/RTL960x): public OMCI/xPON research that informed our background understanding of ONU identity and OLT behaviour. AlphaWRT's GPON implementation is based on the upstream EN7523 xPON stack above.
 
 ## License
-GPL-2.0, like OpenWrt; `package/luci-theme-alphawrt` is Apache-2.0, like LuCI. No proprietary firmware is part of this repository: the MT7916 firmware comes from OpenWrt's mt76 package, and the NPU firmware stays on the user's own stock image.
+GPL-2.0, like OpenWrt; `package/luci-theme-alphawrt` is Apache-2.0, like LuCI. No proprietary firmware is part of this repository: the MT7916 firmware comes from OpenWrt's mt76 package, and the NPU firmware is OpenNPU, built from source.

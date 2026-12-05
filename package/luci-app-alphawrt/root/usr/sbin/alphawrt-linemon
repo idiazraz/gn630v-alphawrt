@@ -24,7 +24,12 @@ D=/tmp/alphawrt
 HIST=$D/line.hist
 EVENTS=$D/events.log
 THR=$D/thresholds
-CNT=/sys/bus/platform/devices/1fb60000.xmac/gpon_counters
+# xpon-agent on builds from upstream airoha, omci-agent on the others
+if [ -f /usr/share/rpcd/ucode/xpon.agent ]; then
+	AG=xpon.agent MIBGET=omci_mib_get
+else
+	AG=omci.agent MIBGET=mib_get
+fi
 
 mkdir -p $D
 
@@ -37,7 +42,9 @@ trim() {
 	[ $(wc -l < $EVENTS) -gt 300 ] && { tail -n 200 $EVENTS > $EVENTS.t; mv $EVENTS.t $EVENTS; }
 }
 
-cnt() { sed -n "s/^$1=//p" $CNT 2>/dev/null; }
+cnt() { /usr/libexec/alphawrt-counters | sed -n "s/^$1=//p"; }
+# a history column: "-" where this kernel has no such counter
+col() { local v=$(cnt $1); echo "${v:--}"; }
 
 dbm() { [ "${1:-0}" -gt 0 ] && awk -v p=$1 'BEGIN { printf "%.1f dBm", 10 * log(p / 1e6) / log(10) }' || echo "no light"; }
 
@@ -49,11 +56,20 @@ name() {
 	esac
 }
 
+# the first of these LED names that exists: the color/function names
+# (green:status-6) from AlphaWRT 0.6 on, the old labels (green:pon) before
+ledname() {
+	for n; do [ -d /sys/class/leds/$n ] && { echo $n; return; }; done
+}
+LED_PON=$(ledname green:status-6 green:pon)
+LED_LOS=$(ledname red:alarm-10 red:los)
+LED_NET=$(ledname green:wan-online-1 green:internet)
+
 # led <name> off|on|<on_ms>|dev:<netdev>: set an LED, only when it changes.
 # dev: is on while the device has link and blinks on its traffic.
 led() {
 	local l=/sys/class/leds/$1 last
-	[ -d $l ] || return
+	[ -n "$1" ] && [ -d $l ] || return
 	eval last=\$led_$(echo $1 | tr -c 'a-z0-9\n' _)
 	[ "$last" = "$2" ] && return
 	eval led_$(echo $1 | tr -c 'a-z0-9\n' _)=$2
@@ -91,7 +107,7 @@ ping_gw() {
 # (-0.5 dB steps; 0 or 0xff = the ONU's own, here -28 and -8 dBm).
 anig() {
 	local d sf sd lo hi
-	d=$(ubus call omci.agent mib_get '{"device":0,"class_id":263,"entity_id":32769}' 2>/dev/null |
+	d=$(ubus call $AG $MIBGET '{"device":0,"class_id":263,"entity_id":32769}' 2>/dev/null |
 		jsonfilter -e @.object.data 2>/dev/null)
 	byte() { local h=$(echo "$d" | cut -c$(($1 * 2 + 1))-$(($1 * 2 + 2))); [ -n "$h" ] && printf %d "0x$h" || echo 0; }
 	sf=$(byte 7) sd=$(byte 8) lo=$(byte 13) hi=$(byte 14)
@@ -105,19 +121,26 @@ anig() {
 # xpon driver lines newer than kernel time $kt, as "<epoch> <kind> <arg>":
 # PLOAM state changes (also the short ones between two polls),
 # Deactivate_ONU-ID, ranging (EqD), OMCI MIB resets and dying gasp;
-# the OMCI agent logs as "xpon pon0:", the rest as "airoha-xpon ..."
+# the OMCI agent logs as "xpon pon0:", the rest as "airoha-xpon ...";
+# the upstream xpon class logs "xpon0: GPON state -> O5", "OMCI MIB reset",
+# "GPON Deactivate_ONU-ID (msg_onu=N my_onu=N ...)" and, with the kernel
+# patches, "GPON O5 EqD adjustment: ... delta=N" and "dying-gasp interrupt"
 # OFMT: awk's default rounds the kernel time, and a time rounded down lets
 # the same line through again on every poll
 kernel() {
-	logread -t -e 'airoha-xpon\|OMCI MIB reset' 2>/dev/null | awk -v last=$kt -v OFMT=%.6f '
+	logread -t -e 'airoha-xpon\|OMCI MIB reset\|GPON state -> \|Deactivate_ONU-ID\|EqD adjustment\|dying-gasp' 2>/dev/null | awk -v last=$kt -v OFMT=%.6f '
 		{ u = substr($0, index($0, "kernel: [") + 9) + 0 }
 		u <= last { next }
 		{ t = int(substr($6, 2)) }
 		/GPON state -> / && match($0, /\([0-7]\), /) { print t, u, "state", substr($0, RSTART + 1, 1) }
+		/GPON state -> O[1-7]$/ { print t, u, "state", substr($0, length($0), 1) }
 		/Deactivate_ONU-ID from the OLT/ { print t, u, "deactivate" }
+		/GPON Deactivate_ONU-ID \(msg_onu=/ && match($0, /msg_onu=[0-9]+ my_onu=[0-9]+/) {
+			split(substr($0, RSTART, RLENGTH), a, /[= ]/)
+			if (a[2] == a[4] || a[2] == 255) print t, u, "deactivate" }
 		/GPON O4 EqD: / && match($0, /byte_delay=[0-9]+/) { print t, u, "eqd", substr($0, RSTART + 11, RLENGTH - 11) }
 		/GPON O5 EqD adjustment/ && match($0, /delta=-?[0-9]+/) { print t, u, "reranged", substr($0, RSTART + 6, RLENGTH - 6) }
-		/OMCI MIB reset from the OLT/ { print t, u, "mib" }
+		/OMCI MIB reset/ { print t, u, "mib" }
 		/dying-gasp interrupt/ { print t, u, "gasp" }'
 }
 
@@ -131,11 +154,15 @@ pado() {
 # OLT profile goes to another value and straight back.
 restart_pon() {
 	local f o
-	f=$(ubus call omci.agent status '{"device":0}' 2>/dev/null | jsonfilter -e @.status.olt_profile_forced_name)
+	if [ $AG = xpon.agent ]; then
+		f=$(ubus call xpon.agent config_get '{"device":0,"key":"olt-profile-force"}' 2>/dev/null | jsonfilter -e @.config.profile_name)
+	else
+		f=$(ubus call omci.agent status '{"device":0}' 2>/dev/null | jsonfilter -e @.status.olt_profile_forced_name)
+	fi
 	[ -n "$f" ] || return
 	o=$([ "$f" = generic ] && echo unspecified || echo generic)
-	ubus call omci.agent config_set "{\"device\":0,\"key\":\"olt-profile-force\",\"value\":\"$o\"}" >/dev/null 2>&1
-	ubus call omci.agent config_set "{\"device\":0,\"key\":\"olt-profile-force\",\"value\":\"$f\"}" >/dev/null 2>&1
+	ubus call $AG config_set "{\"device\":0,\"key\":\"olt-profile-force\",\"value\":\"$o\"}" >/dev/null 2>&1
+	ubus call $AG config_set "{\"device\":0,\"key\":\"olt-profile-force\",\"value\":\"$f\"}" >/dev/null 2>&1
 }
 
 # a fresh boot reports the boot's own driver lines too; a restarted
@@ -150,9 +177,18 @@ ev "monitor started"
 # as this shell exits and warns if anything, even a zombie, is left in it
 trap 'kill $! 2>/dev/null; wait $!; exit 0' TERM INT
 while :; do
-	s=$(ubus call omci.agent status '{"device":0}' 2>/dev/null)
-	eval "$(echo "$s" | jsonfilter -e 'st=@.status.state' -e 'rx=@.status.bosa_rx_power_nw' \
-		-e 'tx=@.status.bosa_tx_power_nw' -e 'bias=@.status.bosa_bias_ua' -e 'temp=@.status.bosa_temperature_mc' 2>/dev/null)"
+	st= rx= tx= bias= temp= btemp=
+	if [ $AG = xpon.agent ]; then
+		st=$(ubus call xpon.agent ploam '{"device":0}' 2>/dev/null | jsonfilter -e @.ploam.state)
+		eval "$(ubus call xpon.agent telemetry '{"device":0}' 2>/dev/null | jsonfilter -e 'rx=@.telemetry.rx_power_nw' \
+			-e 'tx=@.telemetry.tx_power_nw' -e 'bias=@.telemetry.bias_ua' -e 'temp=@.telemetry.temp_mc' \
+			-e 'btemp=@.telemetry.bosa_temp_mc' 2>/dev/null)"
+		temp=${btemp:-$temp}
+	else
+		s=$(ubus call omci.agent status '{"device":0}' 2>/dev/null)
+		eval "$(echo "$s" | jsonfilter -e 'st=@.status.state' -e 'rx=@.status.bosa_rx_power_nw' \
+			-e 'tx=@.status.bosa_tx_power_nw' -e 'bias=@.status.bosa_bias_ua' -e 'temp=@.status.bosa_temperature_mc' 2>/dev/null)"
+	fi
 	st=${st:-0} rx=${rx:-0} tx=${tx:-0} bias=${bias:-0} temp=${temp:-0}
 
 	while read -r t u k a; do
@@ -242,22 +278,22 @@ while :; do
 	# when it has none; the ISP disabling the box (O7) counts as down.
 	# Router mode doesn't use the fibre: both stay off
 	if [ "$mode" = router ]; then
-		led green:pon off
-		led red:los off
+		led "$LED_PON" off
+		led "$LED_LOS" off
 	elif [ $dark = 1 ] || [ "$st" = 7 ]; then
-		led green:pon off
-		led red:los 500
+		led "$LED_PON" off
+		led "$LED_LOS" 500
 	else
-		led green:pon on
-		led red:los off
+		led "$LED_PON" on
+		led "$LED_LOS" off
 	fi
 	l3=$([ "$w" = true ] && [ "$mode" != bridge ] && ifstatus wan | jsonfilter -e @.l3_device)
-	[ -n "$l3" ] && led green:internet dev:$l3 || led green:internet off
+	[ -n "$l3" ] && led "$LED_NET" dev:$l3 || led "$LED_NET" off
 
 	if [ $((n % 30)) = 0 ]; then
 		p=$([ "$w" = true ] && ping_gw || echo "- -")
 		b=$(cnt bip_errors) f=$(cnt rx_frames)
-		echo "$(date +%s) $st $rx $tx $bias $temp $(cnt hec_corrected_1bit) $(cnt hec_corrected_2bit) $(cnt hec_uncorrectable) $(cnt rx_crc_errors) $b $(cnt lof) $(cnt fec_corrected_codewords) $(cnt fec_uncorrectable_codewords) $p ${f:--}" >> $HIST
+		echo "$(date +%s) $st $rx $tx $bias $temp $(col hec_corrected_1bit) $(col hec_corrected_2bit) $(col hec_uncorrectable) $(col rx_crc_errors) ${b:--} $(col lof) $(col fec_corrected_codewords) $(col fec_uncorrectable_codewords) $p ${f:--}" >> $HIST
 		[ $(wc -l < $HIST) -gt 1500 ] && { tail -n 1440 $HIST > $HIST.t; mv $HIST.t $HIST; }
 
 		# downstream bit error rate since the last sample (BIP over the

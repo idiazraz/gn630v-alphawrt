@@ -1,0 +1,118 @@
+From d14e4995eed07cd9dec151975e5c616a755892b6 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 07:04:40 +0000
+Subject: [PATCH 9/9] net: xpon: log re-ranging and dying gasp, split GPON HEC
+ counters
+
+Line monitors read these events from the log: an EqD change in O5
+(Ranging_Time or Ranging_Adjustment) now logs "GPON O5 EqD adjustment"
+with the new EqD and the delta, and the dying-gasp work logs once the
+gasp frames are out.
+
+hw/counters keeps its keys and adds the GEM HEC counters one by one
+(corrected 1-bit, corrected 2-bit, uncorrectable; hec_err is their sum)
+and phy_frames, the PHY 125 us frame count a BER needs (rx_frames is
+the MAC GEM count on GPON).
+---
+ drivers/net/ethernet/airoha/airoha_xpon.c | 8 +++++---
+ include/net/xpon.h                        | 4 ++++
+ net/xpon/core.c                           | 3 +++
+ net/xpon/ploam/fsm.c                      | 6 ++++++
+ net/xpon/sysfs.c                          | 6 ++++--
+ 5 files changed, 22 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_xpon.c b/drivers/net/ethernet/airoha/airoha_xpon.c
+index dcaad992b..712c1cbbc 100644
+--- a/drivers/net/ethernet/airoha/airoha_xpon.c
++++ b/drivers/net/ethernet/airoha/airoha_xpon.c
+@@ -2114,9 +2114,11 @@ static int airoha_mac_get_hw_status(struct xpon_device *xpon,
+ 		st->rx_frames = gpon_rr(p, GPON_DBG_RX_GEM_CNT);
+ 		st->tx_frames = gpon_rr(p, GPON_DBG_TX_GEM_CNT);
+ 		st->rx_crc_errors = gpon_rr(p, GPON_DBG_RX_CRC_ERR_CNT);
+-		st->rx_hec_errors = gpon_rr(p, GPON_DBG_GEM_HEC_ONE_ERR_CNT) +
+-				    gpon_rr(p, GPON_DBG_GEM_HEC_TWO_ERR_CNT) +
+-				    gpon_rr(p, GPON_DBG_GEM_HEC_UC_ERR_CNT);
++		st->rx_hec_1bit = gpon_rr(p, GPON_DBG_GEM_HEC_ONE_ERR_CNT);
++		st->rx_hec_2bit = gpon_rr(p, GPON_DBG_GEM_HEC_TWO_ERR_CNT);
++		st->rx_hec_uc = gpon_rr(p, GPON_DBG_GEM_HEC_UC_ERR_CNT);
++		st->rx_hec_errors = (u64)st->rx_hec_1bit + st->rx_hec_2bit +
++				    st->rx_hec_uc;
+ 	} else if (is_xgs_mode(&p->mode)) {
+ 		u32 sf_h1, sf_l, sf_h2;
+ 
+diff --git a/include/net/xpon.h b/include/net/xpon.h
+index 4f9c1abc0..b91b76dc6 100644
+--- a/include/net/xpon.h
++++ b/include/net/xpon.h
+@@ -125,6 +125,10 @@ struct xpon_hw_status {
+ 	u64 tx_frames;
+ 	u64 rx_crc_errors;
+ 	u64 rx_hec_errors;
++	/* rx_hec_errors split: corrected 1-bit, corrected 2-bit, uncorrectable */
++	u32 rx_hec_1bit;
++	u32 rx_hec_2bit;
++	u32 rx_hec_uc;
+ 	u32 fifo_errors;
+ };
+ 
+diff --git a/net/xpon/core.c b/net/xpon/core.c
+index 716bc0509..acc3a84af 100644
+--- a/net/xpon/core.c
++++ b/net/xpon/core.c
+@@ -999,6 +999,9 @@ static void xpon_dying_gasp_work(struct work_struct *work)
+ 
+ 	if (xpon->ops->send_dying_gasp)
+ 		xpon->ops->send_dying_gasp(xpon);
++	/* after the frames, so the log never delays them */
++	dev_warn(xpon->parent, "xpon%u: dying-gasp interrupt, gasp sent\n",
++		 xpon->id);
+ }
+ 
+ void xpon_report_dying_gasp(struct xpon_device *xpon)
+diff --git a/net/xpon/ploam/fsm.c b/net/xpon/ploam/fsm.c
+index 3b8a9e597..bf22422b2 100644
+--- a/net/xpon/ploam/fsm.c
++++ b/net/xpon/ploam/fsm.c
+@@ -698,6 +698,9 @@ void xpon_ploam_gpon_rx(struct xpon_device *xpon,
+ 				hops->gpon_enable_us_fec(xpon);
+ 			ploam_gpon_set_state_locked(xpon, GPON_O5_OPERATION);
+ 		} else if (p->state == GPON_O5_OPERATION) {
++			dev_info(xpon->parent,
++				 "xpon%u: GPON O5 EqD adjustment: eqd=%u delta=%d\n",
++				 xpon->id, eqd, (int)(eqd - p->eqd));
+ 			p->eqd = eqd;
+ 			p->byte_delay = eqd & ~7U;
+ 			p->bit_delay = eqd & 0x7;
+@@ -724,6 +727,9 @@ void xpon_ploam_gpon_rx(struct xpon_device *xpon,
+ 			p->eqd -= delta;
+ 		else
+ 			p->eqd = 0;
++		dev_info(xpon->parent,
++			 "xpon%u: GPON O5 EqD adjustment: eqd=%u delta=%s%u\n",
++			 xpon->id, p->eqd, positive ? "" : "-", delta);
+ 
+ 		p->byte_delay = p->eqd & ~7U;
+ 		p->bit_delay = p->eqd & 0x7;
+diff --git a/net/xpon/sysfs.c b/net/xpon/sysfs.c
+index 6ab37daac..6aeb788d9 100644
+--- a/net/xpon/sysfs.c
++++ b/net/xpon/sysfs.c
+@@ -672,11 +672,13 @@ static ssize_t counters_show(struct device *dev, struct device_attribute *attr,
+ 
+ 	xpon_status_get_hw(dev_to_xpon(dev), &hw, NULL, &pm);
+ 	return sysfs_emit(buf,
+-			  "rx_frames=%llu tx_frames=%llu bip=%u crc_err=%llu hec_err=%llu lof=%u fifo_err=%u\n",
++			  "rx_frames=%llu tx_frames=%llu bip=%u crc_err=%llu hec_err=%llu lof=%u fifo_err=%u"
++			  " hec_1bit=%u hec_2bit=%u hec_uc=%u phy_frames=%llu\n",
+ 			  hw.rx_frames ? hw.rx_frames : pm.rx_frames,
+ 			  hw.tx_frames ? hw.tx_frames : (u64)pm.tx_frames,
+ 			  pm.bip_delta, hw.rx_crc_errors, hw.rx_hec_errors,
+-			  pm.rx_lof, hw.fifo_errors);
++			  pm.rx_lof, hw.fifo_errors, hw.rx_hec_1bit,
++			  hw.rx_hec_2bit, hw.rx_hec_uc, (u64)pm.rx_frames);
+ }
+ static DEVICE_ATTR_RO(counters);
+ 
+-- 
+2.53.0
+

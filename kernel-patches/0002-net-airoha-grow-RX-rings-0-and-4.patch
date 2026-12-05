@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 04:08:21 +0000
+Subject: [PATCH] net: airoha: grow RX rings 0 and 4
+
+Ring 0 carries all bridged and routed downstream traffic from the PON.
+At about 67k packets/s, 512 descriptors is about 7.6 ms of buffering,
+and with both cores busy the GN630V lost 6-9% of downstream frames
+between the GDM2 and GDM1 MAC counters, with no drop counter moving.
+Give it 1024.
+
+Ring 4 is the forced-to-CPU ring that carries PPPoE Discovery and LCP;
+mainline moved it to 128 after it stalled PPPoE negotiation at 16.
+
+Cost: about 2.4 MiB more RX buffers over both QDMAs.
+---
+ drivers/net/ethernet/airoha/airoha_eth.h | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_eth.h b/drivers/net/ethernet/airoha/airoha_eth.h
+index 39a2d9f7e..27e3c1531 100644
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -151,11 +151,11 @@ void airoha_eth_get_drvinfo(struct net_device *netdev,
+ 	 (_n) == 7 ? 4096 : \
+ 		     1024)
+ #define RX_DSCP_NUM(_n)      \
+-	((_n) == 0  ? 512 :  \
++	((_n) == 0  ? 1024 : \
+ 	 (_n) == 1  ? 1024 : \
+ 	 (_n) == 2  ? 128 :  \
+ 	 (_n) == 3  ? 16 :   \
+-	 (_n) == 4  ? 16 :   \
++	 (_n) == 4  ? 128 :  \
+ 	 (_n) == 5  ? 8 :    \
+ 	 (_n) == 6  ? 8 :    \
+ 	 (_n) == 7  ? 16 :   \
+-- 
+2.53.0
+

@@ -9,7 +9,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=AlphaWRT backend and Advanced pages
-LUCI_DEPENDS:=+luci-base +omci-agent
+LUCI_DEPENDS:=+luci-base +xpon-agent
 LUCI_PKGARCH:=all
 
 PKG_LICENSE:=GPL-2.0-only

@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 04:11:31 +0000
+Subject: [PATCH] net: xpon: omci: space-pad the ONU2-G equipment ID
+
+A Nokia/ALCL OLT audits ONU2-G Equipment ID byte for byte against what
+the ONU first reported, and stock ONUs send it space-padded to the full
+20 bytes. Pad the configured value with spaces instead of leaving the
+tail zero.
+
+From airoha/kernel dc8e1469bb by AK Sharma, as carried by AlphaWRT on
+the earlier xPON driver; the rest of that change is covered by this
+OMCI agent.
+---
+ net/xpon/omci/mib.c | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/net/xpon/omci/mib.c b/net/xpon/omci/mib.c
+index acdfb6c12..c59a66144 100644
+--- a/net/xpon/omci/mib.c
++++ b/net/xpon/omci/mib.c
+@@ -1600,8 +1600,16 @@ void omci_mib_init_baseline(struct xpon_omci_ctx *ctx)
+ 	/* ME 257: ONU2-G */
+ 	obj = omci_mib_create_obj(ctx, OMCI_ME_ONU2_G, 0);
+ 	if (obj) {
+-		omci_mib_write_attr(obj, 0, id.equipment_id,
+-				    strnlen(id.equipment_id, 20));
++		/*
++		 * Space-padded to the full 20 bytes, as stock ONUs send it:
++		 * a Nokia/ALCL OLT audits the attribute byte for byte.
++		 */
++		char eqid[20];
++
++		memset(eqid, ' ', sizeof(eqid));
++		memcpy(eqid, id.equipment_id,
++		       strnlen(id.equipment_id, sizeof(eqid)));
++		omci_mib_write_attr(obj, 0, eqid, sizeof(eqid));
+ 		omci_mib_write_attr(obj, 1, &omcc_ver, 1);
+ 		u8v = 1; /* AES-128 */
+ 		omci_mib_write_attr(obj, 3, &u8v, 1);
+-- 
+2.53.0
+

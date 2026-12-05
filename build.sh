@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# Build AlphaWRT for the Skyworth GN630V: the EN7523 OpenWrt branch with the
-# open GPON stack (Sirherobrine23's tree, openwrt/openwrt#20104) at a pinned
-# commit, plus the patches in patches/. Needs the OpenWrt build prerequisites and a
-# case-sensitive filesystem (see README.md).
+# Build AlphaWRT for the Skyworth GN630V: Sirherobrine23's airoha OpenWrt
+# branch at a pinned commit plus patches/, on his airoha_all kernel (open
+# GPON stack, net/xpon) at a pinned commit plus kernel-patches/. Needs the
+# OpenWrt build prerequisites and a case-sensitive filesystem (see README.md).
 #
 #   ./build.sh [openwrt-dir]      default: ./openwrt
 #
@@ -13,12 +13,16 @@
 #   *-initramfs-kernel.bin           RAM boot over U-Boot TFTP (docs/INSTALL.md)
 set -eu
 
-BASE=90f5ac78ddce3b9be42d16c869248d85d8eaecfd
+BASE=40dae2d99323675511c85f2830b36133158cf448
 # the OpenWrt main commit BASE sits on: names the build r<main>+<ours>-<main>
-MAIN=e4974473dbae690a48c9b5fe72b5adeaf26dc70b
+MAIN=936a9a06c837b2a2fdf322ce63714341e5362270
+# GitHub mirror of sirherobrine23.com.br/airoha/openwrt (same commits, faster)
 TREE=https://github.com/Sirherobrine23/openwrt.git
+KBASE=fcecadf4175c4cf6b98b93d613755402fafefdb5
+KTREE=https://github.com/Sirherobrine23/airoha_kernel.git
 HERE=$(cd "$(dirname "$0")" && pwd)
 DIR=${1:-openwrt}
+GIT_AM="git -c user.name=AlphaWRT -c user.email=build@alphawrt.invalid am -q --committer-date-is-author-date"
 
 [ -d "$DIR/.git" ] || git clone "$TREE" "$DIR"
 cd "$DIR"
@@ -27,23 +31,44 @@ git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch -q "$TREE" "$BASE"
 git checkout -q -f -B alphawrt "$BASE"
 # Same patches give the same commits, so the same SOURCE_DATE_EPOCH (the
 # last commit's date) and revision on every machine
-git -c user.name=AlphaWRT -c user.email=build@alphawrt.invalid \
-	am -q --committer-date-is-author-date "$HERE"/patches/*.patch
+$GIT_AM "$HERE"/patches/*.patch
 git branch -q -f openwrt-main "$MAIN"
 git branch -q -u openwrt-main
 git config core.abbrev 10
+
+# The kernel: airoha_all with kernel-patches/, in airoha-kernel/ inside the
+# tree. OpenWrt archives it from CONFIG_KERNEL_GIT_CLONE_URI at
+# CONFIG_KERNEL_GIT_REF and applies no target patches to it. The URI is
+# relative to tmp/dl, where the clone runs, so no build path ends up in
+# LINUX_VERSION; the same patches give the same commit, so the same ref.
+[ -d airoha-kernel/.git ] || git clone -q --no-checkout "$KTREE" airoha-kernel
+git -C airoha-kernel cat-file -e "$KBASE^{commit}" 2>/dev/null || git -C airoha-kernel fetch -q "$KTREE" "$KBASE"
+git -C airoha-kernel checkout -q -f -B alphawrt "$KBASE"
+(cd airoha-kernel && $GIT_AM "$HERE"/kernel-patches/*.patch)
+KREF=$(git -C airoha-kernel rev-parse HEAD)
+# Note: OpenNPU (the NPU firmware) builds with GCC and binutils forks that
+# only sirherobrine23.com.br serves, where a full clone takes hours. With
+# $SRC_MIRROR/{gcc,binutils,OpenNPU}.git (tools/seed-src-mirror.sh) the
+# build clones those instead; without it the build downloads them as usual.
+SRC_MIRROR=${SRC_MIRROR:-$HOME/.cache/alphawrt-src}
+if [ -d "$SRC_MIRROR/gcc.git" ]; then
+	n=0
+	for r in gcc binutils OpenNPU; do
+		[ -d "$SRC_MIRROR/$r.git" ] || continue
+		export GIT_CONFIG_KEY_$n="url.$SRC_MIRROR/$r.git.insteadOf" GIT_CONFIG_VALUE_$n="https://sirherobrine23.com.br/airoha/$r.git"
+		n=$((n + 1))
+	done
+	export GIT_CONFIG_COUNT=$n
+fi
 
 # AlphaWRT's own packages go inside the tree (not a linked feed), so the
 # images carry no path from the build machine. They aren't in git, so they
 # take the tree's date instead of the checkout time.
 rm -rf package/alphawrt && cp -R "$HERE/package" package/alphawrt
 for p in package/alphawrt/*/; do git log -1 --format=%ct > "$p/version.date"; done
-# Proprietary firmware the stock image ships (e.g. the NPU's
-# lib/firmware/airoha/en7523_npu_*.bin) is not in this repository. Put it
-# under blobs/ at its rootfs path and it goes into the image unmodified;
-# without it the build works and those features stay off.
+# The NPU runs OpenNPU, built from source (airoha-en7523-npu-firmware);
+# the stock NPU blobs no longer go into the image.
 rm -rf files
-[ -d "$HERE/blobs" ] && cp -R "$HERE/blobs" files
 cp "$HERE/config/feeds.conf" feeds.conf
 ./scripts/feeds update -a
 mkdir -p feeds/packages/libs/giflib/patches
@@ -72,6 +97,7 @@ grep -q USE_MBEDTLS=ON feeds/telephony/net/baresip/Makefile || sed -i \
 	ddns-scripts luci-app-ddns htop cgi-io baresip
 
 cp "$HERE/config/gn630v.config" .config
+printf 'CONFIG_DEVEL=y\nCONFIG_KERNEL_GIT_CLONE_URI="../../airoha-kernel"\nCONFIG_KERNEL_GIT_REF="%s"\n' "$KREF" >> .config
 # The TEL port's FXS driver (airoha_voip with the Silicon Labs ProSLIC API)
 # is proprietary: official images may carry it, but it is not distributed. Put its
 # checkout at voip/airoha_voip and the board's voice nodes at
@@ -80,7 +106,7 @@ cp "$HERE/config/gn630v.config" .config
 if [ -d "$HERE/voip/airoha_voip" ] && [ -f "$HERE/voip/gn630v-voice.dtsi" ]; then
 	sh "$HERE/voip/airoha_voip/tools/install-openwrt.sh" .
 	rm -rf package/network/services/asterisk-chan-en75xx
-	cat "$HERE/voip/gn630v-voice.dtsi" >> target/linux/airoha/dts/en7523-skyworth-gn630v.dts
+	cat "$HERE/voip/gn630v-voice.dtsi" >> target/linux/airoha/dts/en7523-skyworth_gn630v.dts
 	printf 'CONFIG_PACKAGE_%s=y\n' kmod-en75xx-slic-si3219x en75xx-proslic-firmware en75xx-fxs-bench-test >> .config
 fi
 # bridger's BPF program is built with the host clang/llc: on macOS that is
