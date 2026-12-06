@@ -11,6 +11,9 @@ How this file is kept:
 
 ## Unreleased
 
+### Fixed
+- **Pi-hole: "Update gravity" ended with a "Permission denied" error.** The lists were updated anyway; the error is gone and the box no longer rewrites its saved Pi-hole settings when nothing changed ([#15](https://github.com/idiazraz/gn630v-alphawrt/issues/15)).
+
 ## 0.5.0 (2026-11-15)
 
 ### Added

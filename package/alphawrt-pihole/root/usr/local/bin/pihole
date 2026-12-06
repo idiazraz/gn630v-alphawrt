@@ -58,7 +58,7 @@ prepare() {
 	own $DIR /etc/pihole
 	[ -s $DB ] && return 0
 	new_db $DB $SAVED && own $DB
-	sum > $DIR/saved.md5
+	sum > $DIR/saved.md5 && own $DIR/saved.md5
 }
 
 sum() {
@@ -72,7 +72,7 @@ save() {
 	rm -f $DIR/lists.tmp
 	sql $DB "VACUUM INTO '$DIR/lists.tmp';" &&
 	sql $DIR/lists.tmp "DELETE FROM gravity; DELETE FROM antigravity; VACUUM;" &&
-	mv $DIR/lists.tmp $SAVED && own $SAVED && echo "$s" > $DIR/saved.md5
+	mv $DIR/lists.tmp $SAVED && own $SAVED && echo "$s" > $DIR/saved.md5 && own $DIR/saved.md5
 }
 
 reloadlists() {
