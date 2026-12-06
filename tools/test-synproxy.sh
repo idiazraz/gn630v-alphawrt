@@ -45,6 +45,7 @@ halfopen() { X srv ss -Htan state syn-recv | wc -l; }
 cleanup() {
 	for n in cli rtr srv lan; do ip netns del $n 2>/dev/null; done
 	[ -n "${SRV_PID:-}" ] && kill "$SRV_PID" 2>/dev/null
+	[ -n "${FLOOD_PID:-}" ] && kill "$FLOOD_PID" 2>/dev/null
 	rm -rf "$WWW"
 }
 trap cleanup EXIT
@@ -122,6 +123,8 @@ table inet fw4 {
 	chain forward {
 		type filter hook forward priority filter; policy drop;
 		ct state vmap { established : accept, related : accept }
+		# not fw4: counts what the policy drops from wan (see diag)
+		iifname "w0" ct state invalid counter
 		iifname "w0" ct status dnat accept
 		iifname "br-lan" accept
 	}
@@ -150,6 +153,32 @@ flood() { # <seconds>: spoofed SYNs, about 1000 a second, in the background
 	X cli timeout "$1" hping3 -q -S -p 443 --rand-source -i u1000 203.0.113.1 >/dev/null 2>&1 &
 	FLOOD_PID=$!
 }
+# fetch <url> <label>: 20 MB download, checked byte for byte. Gives up after
+# 15 s below 100 kB/s, so a stalled connection fails in seconds rather than
+# a minute, and prints what the box saw when it fails.
+fetch() {
+	local res
+	rm -f "$WWW/got.bin"
+	res=$(X cli curl -s -m 60 --speed-limit 100000 --speed-time 15 -o "$WWW/got.bin" \
+		-w '%{exitcode} %{size_download} %{time_total}' "$1")
+	if cmp -s "$WWW/got.bin" "$WWW/big.bin"; then
+		ok "$2"
+	else
+		no "$2 (curl exit, bytes, seconds: $res)"
+		diag
+	fi
+}
+diag() {
+	echo "---- diagnostics"
+	echo "invalid packets from wan dropped by the forward policy:" \
+		"$(X rtr nft list chain inet fw4 forward | sed -n 's/.*invalid counter packets \([0-9]*\).*/\1/p')"
+	echo "synproxy stats (hex, per CPU):"; X rtr cat /proc/net/stat/synproxy
+	X rtr nft list counters table inet alphawrt_synproxy
+	echo "rtr softnet_stat (processed dropped ...):"; X rtr cat /proc/net/softnet_stat
+	echo "conntrack for the client:"; X rtr cat /proc/net/nf_conntrack 2>/dev/null | grep 'src=203.0.113.10 ' | head -n 5
+	echo "server sockets:"; X srv ss -tni state established | head -n 10
+	echo "----"
+}
 
 echo "== auto mode, no flood"
 if load auto 5; then ok "table loads (auto)"; else no "table loads (auto)"; cat -n "$WWW/table.nft"; exit 1; fi
@@ -164,7 +193,9 @@ X rtr curl -s -m 3 -o /dev/null http://203.0.113.1:443/health
 
 echo "== auto mode under a spoofed SYN flood"
 if [ $PROXY = 1 ]; then
-	flood 12
+	# long enough to outlast the download below, then stopped by hand, so
+	# the download never straddles the flood's end or the hold time
+	flood 90
 	sleep 3
 	flooded && ok "flood switches the SYN proxy on" || no "flood switches the SYN proxy on"
 	c0=$(cookies) s0=$(srv_syns) h0=$(halfopen)
@@ -178,9 +209,10 @@ if [ $PROXY = 1 ]; then
 	[ "$(get cli http://203.0.113.1:443/health)" = 200 ] && ok "real client gets through during the flood" || no "real client gets through during the flood"
 	tail -n 1 "$WWW/log" | grep -q '^203\.0\.113\.10 ' && ok "server still sees the client's own address" || no "server still sees the client's own address"
 	[ "$(cookies)" -gt "$c0" ] && ok "that connection went through the SYN proxy" || no "that connection went through the SYN proxy"
-	X cli curl -s -m 60 -o "$WWW/got.bin" http://203.0.113.1:8443/big.bin
-	cmp -s "$WWW/got.bin" "$WWW/big.bin" && ok "20 MB through the proxied, moved port intact" || no "20 MB through the proxied, moved port intact"
+	fetch http://203.0.113.1:8443/big.bin "20 MB through the proxied, moved port intact"
 	[ "$(get lan http://203.0.113.1:443/health)" = 200 ] && ok "LAN client unaffected by the flood" || no "LAN client unaffected by the flood"
+	flooded && ok "flood still on after the download" || no "flood still on after the download"
+	kill "$FLOOD_PID" 2>/dev/null
 	wait "$FLOOD_PID" 2>/dev/null
 	sleep 7
 	flooded && no "SYN proxy off after the hold time" || ok "SYN proxy off after the hold time"
@@ -196,8 +228,7 @@ if [ $PROXY = 1 ]; then
 	p0=$(cnt proxied) c0=$(cookies)
 	[ "$(get cli http://203.0.113.1:443/health)" = 200 ] && ok "client reaches 443" || no "client reaches 443"
 	[ "$(cnt proxied)" -gt "$p0" ] && [ "$(cookies)" -gt "$c0" ] && ok "every new connection is proxied" || no "every new connection is proxied"
-	X cli curl -s -m 60 -o "$WWW/got.bin" http://203.0.113.1:443/big.bin
-	cmp -s "$WWW/got.bin" "$WWW/big.bin" && ok "20 MB through the proxy intact" || no "20 MB through the proxy intact"
+	fetch http://203.0.113.1:443/big.bin "20 MB through the proxy intact"
 	leaked=$(X rtr nft list chain inet fw4 accept_to_wan | sed -n 's/.*invalid counter packets \([0-9]*\).*/\1/p')
 	[ "$leaked" = 0 ] && ok "no SYN-ACK of the proxy dropped as invalid on the way out" \
 		|| no "no SYN-ACK of the proxy dropped as invalid on the way out ($leaked)"
