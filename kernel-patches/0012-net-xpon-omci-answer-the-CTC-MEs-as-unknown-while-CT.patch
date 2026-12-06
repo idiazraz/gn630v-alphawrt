@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 12:20:25 +0000
+Subject: [PATCH] net: xpon: omci: answer the CTC MEs as unknown while CTC is
+ off
+
+The CTC class table is always compiled in, so with the CTC extension off
+an OLT Set on CTC LOID-Auth (65530) got "unknown ME instance" (rc 5): the
+class is known, only the instance is missing. A Malaysian GPON OLT reads
+that as a CTC ONU without a LOID and sends Deactivate_ONU-ID right after
+O5, every minute. The older xpon stack had no CTC classes and replied
+"unknown ME" (rc 4), and that line works there.
+
+While the CTC extension is off, look the CTC classes up as unknown in the
+Create, Set, Get and Test handlers, so the OLT gets rc 4. The no-fake rule
+for CTC classes stays: they are never turned into a faked OK.
+---
+ net/xpon/omci/core.c | 25 +++++++++++++++++++++----
+ 1 file changed, 21 insertions(+), 4 deletions(-)
+
+diff --git a/net/xpon/omci/core.c b/net/xpon/omci/core.c
+index 40dce87b5..d78aeea33 100644
+--- a/net/xpon/omci/core.c
++++ b/net/xpon/omci/core.c
+@@ -67,6 +67,23 @@ static bool omci_should_fake_result(const struct xpon_omci_ctx *ctx,
+ 	       !!(ctx->profile_quirks & OMCI_OLT_QUIRK_FAKE_UNSUPPORTED_OK);
+ }
+ 
++/*
++ * The CTC vendor MEs exist only while the CTC extension is on. With it off,
++ * answer them as unknown MEs, as an ONU without CTC support does: an
++ * "unknown instance" reads as a CTC ONU with no LOID, and the OLT drops it.
++ */
++static const struct omci_me_class_desc *
++omci_class_desc(const struct xpon_omci_ctx *ctx, u16 class_id)
++{
++	const struct omci_me_class_desc *desc =
++		omci_find_class_profile(ctx->profile_effective, class_id);
++
++	if (desc && (desc->flags & OMCI_ME_F_CTC) &&
++	    !READ_ONCE(ctx->xpon->cfg.ctc_extension))
++		return NULL;
++	return desc;
++}
++
+ static void omci_note_fake_response(struct xpon_omci_ctx *ctx, u8 mt,
+ 				    u16 class_id, u16 entity_id, u8 orig_rc,
+ 				    bool permissive, bool fake)
+@@ -280,7 +297,7 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 
+ 	case OMCI_MT_CREATE: {
+ 		const struct omci_me_class_desc *desc =
+-			omci_find_class_profile(ctx->profile_effective, class_id);
++			omci_class_desc(ctx, class_id);
+ 		struct omci_me_obj *obj = omci_mib_find(ctx, class_id, entity_id);
+ 
+ 		if (obj && !obj->seeded) {
+@@ -356,7 +373,7 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 
+ 	case OMCI_MT_SET: {
+ 		const struct omci_me_class_desc *desc =
+-			omci_find_class_profile(ctx->profile_effective, class_id);
++			omci_class_desc(ctx, class_id);
+ 		u16 mask = get_unaligned_be16(&content[0]);
+ 		struct omci_me_obj *obj = omci_mib_find(ctx, class_id, entity_id);
+ 
+@@ -402,7 +419,7 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 	case OMCI_MT_GET:
+ 	case OMCI_MT_GET_CURRENT_DATA: {
+ 		const struct omci_me_class_desc *desc =
+-			omci_find_class_profile(ctx->profile_effective, class_id);
++			omci_class_desc(ctx, class_id);
+ 		u16 req_mask = get_unaligned_be16(&content[0]);
+ 		struct omci_me_obj *obj = omci_mib_find(ctx, class_id, entity_id);
+ 		u16 out_mask = 0;
+@@ -467,7 +484,7 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 
+ 	case OMCI_MT_TEST: {
+ 		const struct omci_me_class_desc *desc =
+-			omci_find_class_profile(ctx->profile_effective, class_id);
++			omci_class_desc(ctx, class_id);
+ 		struct omci_me_obj *obj = omci_mib_find(ctx, class_id, entity_id);
+ 		u8 test_type = content_len ? content[0] : 0;
+ 
+-- 
+2.53.0
+
