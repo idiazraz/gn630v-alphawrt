@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 13:02:56 +0000
+Subject: [PATCH 1/2] net: airoha: run G-PON on AN7581/AN7583 through the 1G
+ GPON FE path
+
+G-PON always runs on the 1G GPON MAC: the xPON MAC driver only uses the
+10G MAC for XG-PON and XGS-PON. On SoCs with a 10G MAC the FE was still
+set up for the 10G backend: GDM2 release mode left off, no PSE buffer
+thresholds or estimator, no per-T-CONT DBA buckets, and TX/HWF channel 0
+opened at start instead of with the T-CONT.
+
+On an AN7581 (SK-G7220) on a Huawei OLT the line ranges and reaches O5,
+then the OLT sends Deactivate_ONU-ID 53-57 ms after the OMCC T-CONT is
+enabled, every time: the first bursts that carry payload. The older
+driver, which set the FE up for the 1G GPON MAC on AN7581/AN7583, stays
+in O5 on the same line.
+
+Use the 1G FE setup for G-PON on AN7581 and AN7583, and apply the GDM2
+release mode and PSE thresholds there as the older driver did.
+---
+ drivers/net/ethernet/airoha/airoha_eth_xpon.c | 19 +++++++++++++++----
+ 1 file changed, 15 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_eth_xpon.c b/drivers/net/ethernet/airoha/airoha_eth_xpon.c
+index 0d9e1e8a7..5cd3dd596 100644
+--- a/drivers/net/ethernet/airoha/airoha_eth_xpon.c
++++ b/drivers/net/ethernet/airoha/airoha_eth_xpon.c
+@@ -176,8 +176,17 @@ static int airoha_xpon_fe_mode(struct airoha_eth *eth, enum xpon_mode mode,
+ 
+ 	switch (mode) {
+ 	case XPON_MODE_GPON:
+-		*fe_mode = mac_10g ? AIROHA_XPON_FE_ITU_10G :
+-				     AIROHA_XPON_FE_ITU_1G;
++		/*
++		 * G-PON always runs on the 1G GPON MAC (airoha_xpon.c only
++		 * uses the 10G MAC for XG-PON/XGS-PON). On AN7581/AN7583 the
++		 * FE must then be set up for that MAC, as the older driver
++		 * did: with the 10G FE setup the line ranges, but the OLT
++		 * deactivates the ONU about 50 ms after the OMCC T-CONT is
++		 * enabled, once bursts carry payload.
++		 */
++		*fe_mode = mac_10g && !airoha_is(eth, airoha_en7581,
++						 airoha_an7583) ?
++			   AIROHA_XPON_FE_ITU_10G : AIROHA_XPON_FE_ITU_1G;
+ 		break;
+ 	case XPON_MODE_EPON:
+ 		*fe_mode = mac_10g ? AIROHA_XPON_FE_IEEE_10G :
+@@ -293,7 +302,8 @@ static int airoha_xpon_set_mode(struct net_device *netdev,
+ 	 * for the EN7523 1G GPON MAC only.  Other values of the SDK's
+ 	 * FE_MISC_CONFIG enum are not literal GDM2 register bitfields.
+ 	 */
+-	if (airoha_is(eth, airoha_en7523, airoha_an7552))
++	if (airoha_is(eth, airoha_en7523, airoha_an7552, airoha_en7581,
++		      airoha_an7583))
+ 		airoha_fe_rmw(eth, REG_GDM_MISC_CFG, GDM2_RLS_MODE_MASK,
+ 			      gpon_1g ? GDM2_RLS_MODE_MASK : 0);
+ 
+@@ -316,7 +326,8 @@ static int airoha_xpon_set_mode(struct net_device *netdev,
+ 	 * Do not reuse those thresholds for the xpon_10g QDMA backend: the
+ 	 * vendor 10G stack uses channel-close status and T-CONT setup instead.
+ 	 */
+-	if (gpon_1g && airoha_is(eth, airoha_en7523)) {
++	if (gpon_1g && airoha_is(eth, airoha_en7523, airoha_en7581,
++				 airoha_an7583)) {
+ 		airoha_eth_update_gpon_pse_buf(dev, 1);
+ 		airoha_qdma_set(qdma, REG_PSE_BUF_USAGE_CFG,
+ 				PSE_BUF_ESTIMATE_EN_MASK);
+-- 
+2.53.0
+

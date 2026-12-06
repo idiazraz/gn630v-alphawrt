@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 13:02:56 +0000
+Subject: [PATCH 2/2] net: xpon: airoha: log the GPON MAC, PHY and FE state at
+ O5
+
+The images have no /dev/mem, so a register dump needs the kernel. Log the
+PHY formatter state and bit delay on each GPON state change, the MAC
+burst and T-CONT registers when the OMCC is enabled, and the GDM2/PSE
+setup when a T-CONT channel changes. These run a few times per ranging.
+---
+ drivers/net/ethernet/airoha/airoha_eth_xpon.c | 12 +++++++++---
+ drivers/net/ethernet/airoha/airoha_xpon.c     | 12 ++++++++++--
+ drivers/phy/xpon/airoha/core.c                |  3 +++
+ 3 files changed, 22 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_eth_xpon.c b/drivers/net/ethernet/airoha/airoha_eth_xpon.c
+index 5cd3dd596..129e61645 100644
+--- a/drivers/net/ethernet/airoha/airoha_eth_xpon.c
++++ b/drivers/net/ethernet/airoha/airoha_eth_xpon.c
+@@ -486,9 +486,15 @@ static int airoha_xpon_set_tcont_channel(struct net_device *netdev,
+ 		}
+ 	}
+ 
+-	netdev_dbg(netdev, "%s T-CONT channel %u %s\n",
+-		   gpon_10g ? "10G" : "1G", channel,
+-		   enable ? "enabled" : "disabled");
++	netdev_info(netdev,
++		    "%s T-CONT channel %u %s: misc=%#010x txchn=%#010x hwf=%#010x pse=%#010x/%#010x\n",
++		    gpon_10g ? "10G" : "1G", channel,
++		    enable ? "enabled" : "disabled",
++		    airoha_fe_rr(dev->eth, REG_GDM_MISC_CFG),
++		    airoha_fe_rr(dev->eth, REG_GDM_TXCHN_EN(AIROHA_GDM2_IDX)),
++		    airoha_fe_rr(dev->eth, REG_CDM_HWF_CHN_EN(2)),
++		    airoha_qdma_rr(&dev->eth->qdma[1], REG_PSE_BUF_USAGE_CFG),
++		    airoha_qdma_rr(&dev->eth->qdma[1], REG_PSE_BUF_USAGE_CFG1));
+ 	return 0;
+ }
+ 
+diff --git a/drivers/net/ethernet/airoha/airoha_xpon.c b/drivers/net/ethernet/airoha/airoha_xpon.c
+index 712c1cbbc..282fb31ad 100644
+--- a/drivers/net/ethernet/airoha/airoha_xpon.c
++++ b/drivers/net/ethernet/airoha/airoha_xpon.c
+@@ -1931,8 +1931,16 @@ static int airoha_mac_set_omcc(struct xpon_device *xpon, u16 gem_port_id,
+ 				gpon_wr(p, GPON_OMCI_ID,
+ 					OMCI_PORT_VLD | (gem_port_id & OMCI_GPID_MASK));
+ 				dev_info(p->dev,
+-					 "GPON OMCC enabled: onu=%u tcont=0 gem=%u\n",
+-					 onu_id, gem_port_id);
++					 "GPON OMCC enabled: onu=%u tcont=0 gem=%u gbl=%#010x eqd=%u t3=%#010x tcont01=%#010x omci=%#010x act=%#x dbg_dly=%#010x mbi=%#010x\n",
++					 onu_id, gem_port_id,
++					 gpon_rr(p, GPON_GBL_CFG),
++					 gpon_rr(p, GPON_EQD),
++					 gpon_rr(p, GPON_PLOu_PRMBL_TYPE3),
++					 gpon_rr(p, GPON_TCONT_ID_0_1),
++					 gpon_rr(p, GPON_OMCI_ID),
++					 gpon_rr(p, GPON_ACTIVATION_ST),
++					 gpon_rr(p, GPON_DBG_DLY),
++					 gpon_rr(p, GPON_MBI_MPI_STOP));
+ 			} else {
+ 				gpon_set_tcont_hw(p, 0, 0, false);
+ 			}
+diff --git a/drivers/phy/xpon/airoha/core.c b/drivers/phy/xpon/airoha/core.c
+index c922ec3d3..cdc4abb34 100644
+--- a/drivers/phy/xpon/airoha/core.c
++++ b/drivers/phy/xpon/airoha/core.c
+@@ -482,6 +482,9 @@ static int airoha_xpon_phy_op_set_gpon_state(struct xpon_phy *xphy,
+ 	}
+ 
+ 	airoha_xpon_phy_rmw(priv, XPON_GPON_EXT_PREAMBLE, mask, val);
++	dev_info(priv->dev, "GPON PHY state=%d ext=%#010x physet5=%#010x\n",
++		 state, airoha_xpon_phy_read(priv, XPON_GPON_EXT_PREAMBLE),
++		 airoha_xpon_phy_read(priv, XPON_PHYSET5));
+ 	return 0;
+ }
+ 
+-- 
+2.53.0
+
