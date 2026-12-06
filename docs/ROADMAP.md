@@ -9,6 +9,7 @@ AlphaWRT's goal is a full replacement for the GN630V's stock firmware, **includi
 - [x] MT7530 switch (DSA, 4x GbE), MAC from the U-Boot env, MT7916 radios detected with factory calibration
 - [x] Power/PON/internet LEDs
 - [x] Wi-Fi 6 AP out of the box on both bands (stock SSIDs/keys/country, WPA2/WPA3, 160 MHz on 5 GHz)
+- [x] Multi-SSID: up to four extra Wi-Fi names on the main LAN, each with its own password, security and bands
 - [x] Encrypted DNS by default (DoQ, DoH over HTTP/3, DoT fallback)
 - [x] AlphaWRT LuCI theme
 - [x] Moved onto the EN7523 tree with the open GPON stack; EN7571 optics (DDMI) and PON MAC up without fibre
