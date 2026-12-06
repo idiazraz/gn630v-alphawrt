@@ -62,7 +62,7 @@ export default {
 		const presetSel = choice('Block list preset', presetOptions, pi.preset || 'multi');
 		const tifTog = toggle('Threat intelligence', pi.tif, 'Block known malware and phishing domains (Hagezi TIF)');
 		const enTog = toggle('Enable ad blocking', pi.enabled, 'Filter ads and trackers for all devices on your network');
-		const strictTog = toggle('Stop devices skipping Pi-hole', pi.strict, 'Also blocks encrypted DNS (DNS over TLS, and the well-known DNS over HTTPS servers). Devices set to strict encrypted DNS, such as Android Private DNS with a hostname, lose internet while this is on.');
+		const strictTog = toggle('Stop devices skipping Pi-hole', pi.strict, 'Also blocks encrypted DNS (DNS over TLS, and the well-known DNS over HTTPS servers). Devices set to strict encrypted DNS, such as Android Private DNS with a hostname, lose internet while this is on. It also turns iCloud Private Relay off on this network.);
 
 		const gw = uci.get('network', 'gnmgmt', 'gateway') || '';
 		const gwField = bridge && field('Your router’s address', { value: gw, placeholder: '192.168.100.2',
