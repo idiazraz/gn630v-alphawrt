@@ -178,7 +178,11 @@ ev "monitor started"
 trap 'kill $! 2>/dev/null; wait $!; exit 0' TERM INT
 while :; do
 	st= rx= tx= bias= temp= btemp=
-	if [ $AG = xpon.agent ]; then
+	# router mode (set on the previous pass) doesn't use the fibre: skip the
+	# agent's ubus calls on every pass (GitHub #11)
+	if [ "$mode" = router ]; then
+		:
+	elif [ $AG = xpon.agent ]; then
 		st=$(ubus call xpon.agent ploam '{"device":0}' 2>/dev/null | jsonfilter -e @.ploam.state)
 		eval "$(ubus call xpon.agent telemetry '{"device":0}' 2>/dev/null | jsonfilter -e 'rx=@.telemetry.rx_power_nw' \
 			-e 'tx=@.telemetry.tx_power_nw' -e 'bias=@.telemetry.bias_ua' -e 'temp=@.telemetry.temp_mc' \
