@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sun, 25 Oct 2026 12:28:46 +0800
+Subject: [PATCH] airoha: en7523: gn630v: LAN, USB and phone LEDs
+
+---
+ .../etc/uci-defaults/97_gn630v_leds           | 21 +++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+ create mode 100755 target/linux/airoha/en7523/base-files/etc/uci-defaults/97_gn630v_leds
+
+diff --git a/target/linux/airoha/en7523/base-files/etc/uci-defaults/97_gn630v_leds b/target/linux/airoha/en7523/base-files/etc/uci-defaults/97_gn630v_leds
+new file mode 100755
+index 0000000000..6ea14bdf7d
+--- /dev/null
++++ b/target/linux/airoha/en7523/base-files/etc/uci-defaults/97_gn630v_leds
+@@ -0,0 +1,21 @@
++#!/bin/sh
++# GN630V: LAN LEDs follow link and blink with traffic. board.d only writes
++# these on a fresh install, so add them to configs kept across an upgrade.
++
++. /lib/functions.sh
++[ "$(board_name)" = "skyworth,gn630v" ] || exit 0
++
++for n in 1 2 3 4; do
++	uci -q get system.led_lan$n >/dev/null && continue
++	uci -q batch <<UCI
++set system.led_lan$n=led
++set system.led_lan$n.name='lan$n'
++set system.led_lan$n.sysfs='mt7530-0:0$(printf %x $((8 + n))):green:lan'
++set system.led_lan$n.trigger='netdev'
++set system.led_lan$n.dev='lan$n'
++set system.led_lan$n.mode='link tx rx'
++UCI
++done
++uci commit system
++
++exit 0
+-- 
+2.53.0
+
