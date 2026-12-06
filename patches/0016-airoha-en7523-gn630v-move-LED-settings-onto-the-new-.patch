@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 04:13:14 +0000
+Subject: [PATCH] airoha: en7523: gn630v: move LED settings onto the new LED
+ names
+
+The board dts now names its LEDs by colour and function
+(green:status-6, red:alarm-10, ...). Move LED sections a sysupgrade
+from AlphaWRT 0.5 kept onto the new names.
+---
+ .../base-files/etc/uci-defaults/97_gn630v_leds  | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/target/linux/airoha/en7523/base-files/etc/uci-defaults/97_gn630v_leds b/target/linux/airoha/en7523/base-files/etc/uci-defaults/97_gn630v_leds
+index 6ea14bdf7d..176d7cdd22 100755
+--- a/target/linux/airoha/en7523/base-files/etc/uci-defaults/97_gn630v_leds
++++ b/target/linux/airoha/en7523/base-files/etc/uci-defaults/97_gn630v_leds
+@@ -5,6 +5,23 @@
+ . /lib/functions.sh
+ [ "$(board_name)" = "skyworth,gn630v" ] || exit 0
+ 
++# AlphaWRT 0.6 names the board LEDs by colour and function: move LED
++# sections an upgrade from 0.5 kept onto the new names
++for s in $(uci -q show system | sed -n "s/^system\\.\\([^.]*\\)\\.sysfs=.*/\\1/p"); do
++	case "$(uci -q get system.$s.sysfs)" in
++	green:power) new=green:power-11 ;;
++	green:pon) new=green:status-6 ;;
++	red:los) new=red:alarm-10 ;;
++	green:internet) new=green:wan-online-1 ;;
++	green:usb) new=green:usb-2 ;;
++	green:voip) new=green:indicator-3 ;;
++	green:tel) new=green:indicator-4 ;;
++	green:wps) new=green:wps-26 ;;
++	*) continue ;;
++	esac
++	uci set system.$s.sysfs=$new
++done
++
+ for n in 1 2 3 4; do
+ 	uci -q get system.led_lan$n >/dev/null && continue
+ 	uci -q batch <<UCI
+-- 
+2.53.0
+
