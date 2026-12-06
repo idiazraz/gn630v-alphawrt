@@ -27,6 +27,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- **Fibre on the new base: the box never sent its serial number and password.** The fibre agent crashed as it started (a lookup table went missing upstream), so the provider's equipment never let the line in. Fixed.
 - **Pi-hole: "Update gravity" ended with a "Permission denied" error.** The lists were updated anyway; the error is gone and the box no longer rewrites its saved Pi-hole settings when nothing changed ([#15](https://github.com/idiazraz/gn630v-alphawrt/issues/15)).
 - **iPhones and Macs said the network "isn't compatible with iCloud Private Relay"** while Pi-hole was on. Private Relay now works. While it is on, Safari and the app traffic Apple relays look up names through Apple, so Pi-hole does not filter them. "Stop devices skipping Pi-hole" still turns Private Relay off on your network.
 - **Fibre line errors: the bit error count works again on the new fibre stack**, and reading it no longer hides errors from the provider's line monitoring. The fibre page and line history keep every counter they had (corrected and uncorrectable header errors, BIP, FEC) and the events log still records deactivation by the OLT, re-ranging and power loss (dying gasp).
