@@ -30,12 +30,15 @@ own() { [ "$(id -u)" = 0 ] && chown pihole:pihole "$@"; return 0; }
 enabled() { [ "$(uci -q get pihole.main.enabled)" = 1 ]; }
 enforced() { enabled && [ "$(uci -q get pihole.main.enforce)" != 0 ]; }
 strict() { enforced && [ "$(uci -q get pihole.main.strict)" = 1 ]; }
-# canaries answered NXDOMAIN whenever Pi-hole is enforced: Firefox then skips
-# its own DoH, Apple devices Private Relay, and browsers on "automatic" secure
-# DNS fall back to the box
-CANARY='use-application-dns.net mask.icloud.com mask-h2.icloud.com'
-# strict only (pihole.main.strict): DoH servers browsers and apps can be set
-# to. A device set to one of them in strict mode loses DNS while this is on.
+# canary answered NXDOMAIN whenever Pi-hole is enforced: Firefox then skips
+# its own DoH and browsers on "automatic" secure DNS fall back to the box
+CANARY='use-application-dns.net'
+# strict only (pihole.main.strict): iCloud Private Relay is turned off on the
+# network (iOS asks the user to drop it or leave), and DoH servers browsers
+# and apps can be set to. A device set to one of them loses DNS while this is on.
+# Limit: outside strict, Safari and relayed app traffic resolve through Apple,
+# not Pi-hole, while Private Relay is on.
+RELAY='mask.icloud.com mask-h2.icloud.com'
 NOHOST='dns.google dns.google.com
 	cloudflare-dns.com mozilla.cloudflare-dns.com chrome.cloudflare-dns.com one.one.one.one
 	dns.quad9.net dns9.quad9.net dns10.quad9.net doh.opendns.com doh.familyshield.opendns.com
@@ -201,6 +204,7 @@ ftl_config() {
 		files.log.webserver $DIR/webserver.log \
 		files.log.dnsmasq $DIR/pihole.log \
 		database.maxDBdays 2 \
+		dns.specialDomains.iCloudPrivateRelay "$(strict && echo true || echo false)" \
 		misc.dnsmasq_lines "$(nohost_lines)"
 	while [ $# -gt 1 ]; do
 		$FTL --config "$1" "$2" >/dev/null || echo "FTL refused $1 = $2"
@@ -211,7 +215,7 @@ ftl_config() {
 
 nohost_lines() {
 	enforced || { echo '[]'; return; }
-	l=; for d in $CANARY $(strict && echo $NOHOST); do l="$l,\"address=/$d/\""; done
+	l=; for d in $CANARY $(strict && echo $RELAY $NOHOST); do l="$l,\"address=/$d/\""; done
 	echo "[${l#,}]"
 }
 
