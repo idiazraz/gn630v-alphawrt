@@ -92,7 +92,7 @@ export default {
 		const tick = async () => {
 			const [ mode, port ] = line.mode();
 			const [ st, ln, pon, ifaces, topo, leases, radios ] = await Promise.all([
-				maybe('omci.agent', 'status', { device: 0 }).then(r => r.status || {}),
+				maybe('alphawrt.fibre', 'status').then(r => r.status || {}),
 				line.load(),
 				maybe('alphawrt', 'pon_info'),
 				maybe('network.interface', 'dump').then(r => r.interface || []),

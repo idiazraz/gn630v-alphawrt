@@ -15,7 +15,7 @@
  */
 
 var callOmciStatus = rpc.declare({
-	object: 'omci.agent',
+	object: 'alphawrt.fibre',
 	method: 'status',
 	params: [ 'device' ],
 	expect: { status: {} }

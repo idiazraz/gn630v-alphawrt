@@ -4,6 +4,7 @@
 		"read": {
 			"ubus": {
 				"alphawrt.fibre": [
+					"status",
 					"topology",
 					"detail",
 					"map"

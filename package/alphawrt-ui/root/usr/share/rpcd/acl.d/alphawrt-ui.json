@@ -32,9 +32,6 @@
 				"network.wireless": [
 					"status"
 				],
-				"omci.agent": [
-					"status"
-				],
 				"system": [
 					"board",
 					"info"
@@ -52,6 +49,7 @@
 					"status"
 				],
 				"alphawrt.fibre": [
+					"status",
 					"topology"
 				],
 				"alphawrt-pihole": [

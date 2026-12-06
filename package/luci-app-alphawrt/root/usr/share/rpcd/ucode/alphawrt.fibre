@@ -65,7 +65,7 @@ function pon_status() {
 	return {
 		state: p.state, onu_id: p.onu_id ?? h.onu_id, los: xpon.state(0)?.los,
 		fec_downstream: h.fec_ds ? 2 : 0, fec_upstream: h.fec_us ? 2 : 0,
-		channel_up: o.channel_up, mib_sync: o.mib_sync, olt_vendor: o.olt_vendor,
+		channel_up: o.channel_up, agent_operational: o.channel_up, mib_sync: o.mib_sync, olt_vendor: o.olt_vendor,
 		bosa_rx_power_nw: t.rx_power_nw, bosa_tx_power_nw: t.tx_power_nw,
 		bosa_temperature_mc: t.bosa_temp_mc ?? t.temp_mc, bosa_voltage_uv: t.voltage_uv,
 		bosa_bias_ua: t.bias_ua, bosa_alarms: t.alarms
@@ -347,6 +347,11 @@ function topology(d) {
 
 return {
 	'alphawrt.fibre': {
+		/* omci-agent's status reply, from whichever agent the build has: the pages read only this */
+		status: {
+			args: { device: 0 },
+			call: () => ({ status: pon_status() })
+		},
 		topology: {
 			call: () => topology(decode())
 		},

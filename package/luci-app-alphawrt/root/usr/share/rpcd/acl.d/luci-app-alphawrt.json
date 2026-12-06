@@ -30,7 +30,7 @@
 					"dump",
 					"status"
 				],
-				"omci.agent": [
+				"alphawrt.fibre": [
 					"status"
 				],
 				"system": [

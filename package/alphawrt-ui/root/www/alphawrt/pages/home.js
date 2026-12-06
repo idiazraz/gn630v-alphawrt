@@ -80,7 +80,7 @@ export default {
 			const [ mode, port ] = line.mode();
 			const wifiIfaces = uci.sections('wireless', 'wifi-iface');
 			const [ st, ln, ifaces, leases, wstatus, sys, pon, dev, pi ] = await Promise.all([
-				maybe('omci.agent', 'status', { device: 0 }).then(r => r.status || {}),
+				maybe('alphawrt.fibre', 'status').then(r => r.status || {}),
 				line.load(),
 				maybe('network.interface', 'dump').then(r => r.interface || []),
 				maybe('luci-rpc', 'getDHCPLeases', { family: 4 }).then(r => r.dhcp_leases || []),
