@@ -10,11 +10,11 @@ set up for the 10G backend: GDM2 release mode left off, no PSE buffer
 thresholds or estimator, no per-T-CONT DBA buckets, and TX/HWF channel 0
 opened at start instead of with the T-CONT.
 
-On an AN7581 (SK-G7220) on a Huawei OLT the line ranges and reaches O5,
-then the OLT sends Deactivate_ONU-ID 53-57 ms after the OMCC T-CONT is
-enabled, every time: the first bursts that carry payload. The older
-driver, which set the FE up for the 1G GPON MAC on AN7581/AN7583, stays
-in O5 on the same line.
+This is the setup the older driver used on AN7581/AN7583, where G-PON
+works on the same board and line. Tested on an SK-G7220 on a Huawei OLT:
+the FE now comes up in the 1G mode (GDM2 release mode on, PSE thresholds
+set), but on its own it does not stop the OLT from deactivating the ONU
+right after O5.
 
 Use the 1G FE setup for G-PON on AN7581 and AN7583, and apply the GDM2
 release mode and PSE thresholds there as the older driver did.
