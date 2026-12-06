@@ -33,7 +33,10 @@
 # A proxied handshake's final ACK has no conntrack entry. It must stay
 # invalid for the synproxy rule to see it, so nf_conntrack_tcp_loose is 0
 # while the table is loaded (conntrack stops picking up mid-stream TCP).
-# In auto mode that is all the time, not only during a flood.
+# In auto mode that is all the time, not only during a flood. An idle TCP
+# connection whose conntrack entry times out can then never come back, so
+# nf_conntrack_tcp_timeout_established is raised to at least 24 hours for
+# as long as tcp_loose is 0 (OpenWrt's 7440 s would cut it after ~2 hours).
 #
 # fw4 runs /usr/share/alphawrt/synproxy.fw4 after every start and reload,
 # which runs this, so the table follows the port forwards and the WAN device
@@ -41,7 +44,8 @@
 # lock while it runs includes.
 #
 #   synproxy [apply]  build the table from uci and load it, or remove it
-#   synproxy stop     remove the table and restore tcp_loose
+#   synproxy stop     remove the table, restore tcp_loose and the
+#                     established timeout
 #   synproxy status   JSON for rpcd (alphawrt-synproxy status)
 #   synproxy plan     print which forwards it would cover and why it skips
 #                     the others, from /etc/config/firewall (tests)
@@ -51,6 +55,8 @@
 
 TABLE=alphawrt_synproxy
 LOOSE=/proc/sys/net/netfilter/nf_conntrack_tcp_loose
+ESTABLISHED=/proc/sys/net/netfilter/nf_conntrack_tcp_timeout_established
+IDLE=86400
 RUN=/var/run/alphawrt-synproxy
 ZONE=wan
 
@@ -388,8 +394,10 @@ state() {
 
 remove() {
 	loaded && nft delete table inet $TABLE
-	# put tcp_loose back only if this script took it away
+	# put tcp_loose and the established timeout back only if this script
+	# changed them
 	[ -f $RUN/loose ] && { cat $RUN/loose > $LOOSE; rm -f $RUN/loose; }
+	[ -f $RUN/established ] && { cat $RUN/established > $ESTABLISHED; rm -f $RUN/established; }
 	state "$1"
 }
 
@@ -438,6 +446,14 @@ apply() {
 		mkdir -p $RUN
 		[ -f $RUN/loose ] || cat $LOOSE > $RUN/loose
 		echo 0 > $LOOSE
+	fi
+	# conntrack reads its TCP timeouts on every packet, so this also keeps
+	# connections that are already open
+	v=$(cat $ESTABLISHED 2>/dev/null)
+	if [ -n "$v" ] && [ "$v" -lt $IDLE ]; then
+		mkdir -p $RUN
+		[ -f $RUN/established ] || echo "$v" > $RUN/established
+		echo $IDLE > $ESTABLISHED
 	fi
 	state on "${ports% }"
 }
