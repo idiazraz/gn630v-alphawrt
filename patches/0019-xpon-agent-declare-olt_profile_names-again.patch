@@ -1,0 +1,33 @@
+From 3119fc3c91354cb8aa7c66960d798b577ebead44 Mon Sep 17 00:00:00 2001
+From: idiazraz <idiazraz@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 09:41:19 +0000
+Subject: [PATCH] xpon-agent: declare olt_profile_names again
+
+"xpon: sync OLT vendors" kept the lookups of olt_profile_names but
+dropped the table. The first config read that returns an OLT profile
+then throws a reference error at load, rpcd never registers xpon.agent,
+and the GPON serial and password are never set: the ONU stays in O2.
+---
+ .../airoha/xpon-agent/files/usr/share/rpcd/ucode/xpon.agent | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/package/utils/airoha/xpon-agent/files/usr/share/rpcd/ucode/xpon.agent b/package/utils/airoha/xpon-agent/files/usr/share/rpcd/ucode/xpon.agent
+index 11736f4ff5..d3ad8bd80f 100644
+--- a/package/utils/airoha/xpon-agent/files/usr/share/rpcd/ucode/xpon.agent
++++ b/package/utils/airoha/xpon-agent/files/usr/share/rpcd/ucode/xpon.agent
+@@ -107,6 +107,12 @@ const olt_profile_values = {
+ 	zyxel: 12
+ };
+ 
++/* value -> name, for status and config output (olt_profile_values in reverse) */
++const olt_profile_names = [
++	'unspecified', 'generic', 'auto', 'nokia-alcl', 'dasan', 'huawei', 'fiberhome',
++	'zte', 'adtran', 'bt_pon', 'genexis', 'tplink', 'zyxel'
++];
++
+ const olt_quirk_bits = [
+ 	[ 1 << 0, 'allow-set-create' ],
+ 	[ 1 << 1, 'fake-unsupported-ok' ],
+-- 
+2.53.0
+
