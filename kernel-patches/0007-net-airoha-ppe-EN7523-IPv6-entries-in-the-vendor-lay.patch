@@ -1,0 +1,299 @@
+From f8fb6b6ad4acc13ef62c1b14c33ee9b102420a92 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 06:43:55 +0000
+Subject: [PATCH 7/9] net: airoha: ppe: EN7523 IPv6 entries in the vendor
+ layout
+
+EN7523 uses the V2 FOE format, but its IPv6 entries (3T and 5T) keep
+three reserved words after the ports, as the vendor hw_nat layout and
+the V1 format have them: data at word 13, ib2 at 14 and the MAC block
+from 15. The driver used the AN7581 layout (data at word 10), so bound
+IPv6 flows went out with the wrong port, queue and MACs.
+
+EN7523 IPv6 entries also carry SMAC[47:16] and a SMAC[15:0] | PPPoE ID
+word like IPv4, with no SMAC_ID table index; the index form put garbage
+source MACs on offloaded IPv6 traffic.
+
+Reach data, ib2 and the MAC block through airoha_foe_ipv6_info(),
+which adds the three words on EN7523, in entry prepare, VLAN encode,
+xPON readback, stats, L2 subflows, LRO and debugfs, and write the full
+source MAC for EN7523 IPv6 entries.
+---
+ drivers/net/ethernet/airoha/airoha_eth.h      | 18 ++++
+ drivers/net/ethernet/airoha/airoha_ppe.c      | 82 ++++++++++++-------
+ .../net/ethernet/airoha/airoha_ppe_debugfs.c  | 35 +++++---
+ 3 files changed, 96 insertions(+), 39 deletions(-)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_eth.h b/drivers/net/ethernet/airoha/airoha_eth.h
+index 27e3c1531..b98b3570b 100644
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -1575,6 +1575,24 @@ static inline bool airoha_is_lan_gdm_dev(struct airoha_gdm_dev *dev)
+ 		_found;                                            \
+ 	})
+ 
++struct airoha_foe_ipv6_info {
++	u32 data;
++	u32 ib2;
++	struct airoha_foe_mac_info_common l2;
++};
++
++/*
++ * EN7523 IPv6 entries keep three reserved words after the ports (vendor
++ * hw_nat layout, as in the V1 format): data at word 13, ib2 at 14 and the
++ * MAC block from 15, three words later than in struct airoha_foe_ipv6.
++ */
++static inline struct airoha_foe_ipv6_info *
++airoha_foe_ipv6_info(struct airoha_eth *eth, const struct airoha_foe_entry *hwe)
++{
++	return (void *)&hwe->ipv6.data +
++	       (airoha_is(eth, airoha_en7523) ? 3 * sizeof(u32) : 0);
++}
++
+ static inline bool airoha_is_econet(struct airoha_eth *eth)
+ {
+ 	return airoha_is(eth, econet_en751221, econet_en751627,
+diff --git a/drivers/net/ethernet/airoha/airoha_ppe.c b/drivers/net/ethernet/airoha/airoha_ppe.c
+index cb701f084..3c59e5675 100644
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -1041,9 +1041,11 @@ static int airoha_ppe_vlan_encode(struct airoha_eth *eth,
+ 		ib2 = &entry->bridge.ib2;
+ 		data = &entry->bridge.data;
+ 	} else if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
+-		l2 = &entry->ipv6.l2;
+-		ib2 = &entry->ipv6.ib2;
+-		data = &entry->ipv6.data;
++		struct airoha_foe_ipv6_info *v6 = airoha_foe_ipv6_info(eth, entry);
++
++		l2 = &v6->l2;
++		ib2 = &v6->ib2;
++		data = &v6->data;
+ 	} else {
+ 		l2 = &entry->ipv4.l2.common;
+ 		ib2 = &entry->ipv4.ib2;
+@@ -1432,8 +1434,11 @@ static int airoha_ppe_vlan_prepare(struct airoha_ppe *ppe,
+ 				data = entry->bridge.data;
+ 				info.gem_port_id = entry->bridge.l2.common.etype;
+ 			} else if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
+-				data = entry->ipv6.data;
+-				info.gem_port_id = entry->ipv6.l2.etype;
++				struct airoha_foe_ipv6_info *v6;
++
++				v6 = airoha_foe_ipv6_info(eth, entry);
++				data = v6->data;
++				info.gem_port_id = v6->l2.etype;
+ 			} else {
+ 				data = entry->ipv4.data;
+ 				info.gem_port_id = entry->ipv4.l2.common.etype;
+@@ -1701,9 +1706,11 @@ static int airoha_ppe_foe_entry_prepare(struct airoha_eth *eth,
+ 		hwe->bridge.ib2 = val;
+ 		l2 = &hwe->bridge.l2.common;
+ 	} else if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
+-		hwe->ipv6.data = qdata;
+-		hwe->ipv6.ib2 = val;
+-		l2 = &hwe->ipv6.l2;
++		struct airoha_foe_ipv6_info *v6 = airoha_foe_ipv6_info(eth, hwe);
++
++		v6->data = qdata;
++		v6->ib2 = val;
++		l2 = &v6->l2;
+ 		l2->etype = ETH_P_IPV6;
+ 	} else {
+ 		hwe->ipv4.data = qdata;
+@@ -1714,14 +1721,17 @@ static int airoha_ppe_foe_entry_prepare(struct airoha_eth *eth,
+ 
+ 	l2->dest_mac_hi = get_unaligned_be32(data->eth.h_dest);
+ 	l2->dest_mac_lo = get_unaligned_be16(data->eth.h_dest + 4);
+-	if (type <= PPE_PKT_TYPE_IPV4_DSLITE) {
++	/*
++	 * EN7523 has no SMAC table indirection for IPv6 either: its IPv6
++	 * entries carry SMAC[47:16] and a SMAC[15:0] | PPPoE ID word like
++	 * IPv4 (vendor hw_nat layout).
++	 */
++	if (type <= PPE_PKT_TYPE_IPV4_DSLITE || airoha_is(eth, airoha_en7523)) {
+ 		struct airoha_foe_mac_info *mac_info;
+ 
+-		l2->src_mac_hi = get_unaligned_be32(data->eth.h_source);
+-		hwe->ipv4.l2.src_mac_lo =
+-			get_unaligned_be16(data->eth.h_source + 4);
+-
+ 		mac_info = (struct airoha_foe_mac_info *)l2;
++		l2->src_mac_hi = get_unaligned_be32(data->eth.h_source);
++		mac_info->src_mac_lo = get_unaligned_be16(data->eth.h_source + 4);
+ 		mac_info->pppoe_id = data->pppoe.sid;
+ 	} else {
+ 		l2->src_mac_hi = FIELD_PREP(AIROHA_FOE_MAC_SMAC_ID, smac_id) |
+@@ -1986,8 +1996,11 @@ static void airoha_ppe_foe_flow_stats_update(struct airoha_ppe *ppe,
+ 		data = &hwe->bridge.data;
+ 		ib2 = &hwe->bridge.ib2;
+ 	} else if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
+-		data = &hwe->ipv6.data;
+-		ib2 = &hwe->ipv6.ib2;
++		struct airoha_foe_ipv6_info *v6;
++
++		v6 = airoha_foe_ipv6_info(ppe->common.eth, hwe);
++		data = &v6->data;
++		ib2 = &v6->ib2;
+ 	} else {
+ 		data = &hwe->ipv4.data;
+ 		ib2 = &hwe->ipv4.ib2;
+@@ -2343,10 +2356,20 @@ airoha_ppe_foe_commit_subflow_entry(struct airoha_ppe *ppe,
+ 
+ 	type = FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, hwe.ib1);
+ 	if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
+-		memcpy(&hwe.ipv6.l2, &e->data.bridge.l2, sizeof(hwe.ipv6.l2));
+-		hwe.ipv6.ib2 = e->data.bridge.ib2;
+-		hwe.ipv6.l2.src_mac_hi = FIELD_PREP(AIROHA_FOE_MAC_SMAC_ID,
+-						    0xf);
++		struct airoha_foe_ipv6_info *v6;
++
++		v6 = airoha_foe_ipv6_info(ppe->common.eth, &hwe);
++		v6->data = e->data.bridge.data;
++		v6->ib2 = e->data.bridge.ib2;
++		/* EN7523 IPv6 entries carry the full source MAC, no SMAC_ID */
++		if (airoha_is(ppe->common.eth, airoha_en7523)) {
++			*(struct airoha_foe_mac_info *)&v6->l2 =
++				e->data.bridge.l2;
++		} else {
++			memcpy(&v6->l2, &e->data.bridge.l2, sizeof(v6->l2));
++			v6->l2.src_mac_hi =
++				FIELD_PREP(AIROHA_FOE_MAC_SMAC_ID, 0xf);
++		}
+ 	} else if (type == PPE_PKT_TYPE_BRIDGE) {
+ 		hwe.bridge.l2 = e->data.bridge.l2;
+ 		hwe.bridge.ib2 = e->data.bridge.ib2;
+@@ -2358,11 +2381,9 @@ airoha_ppe_foe_commit_subflow_entry(struct airoha_ppe *ppe,
+ 			       sizeof(hwe.ipv4.new_tuple));
+ 	}
+ 
+-	if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T)
+-		hwe.ipv6.data = e->data.bridge.data;
+-	else if (type == PPE_PKT_TYPE_BRIDGE)
++	if (type == PPE_PKT_TYPE_BRIDGE)
+ 		hwe.bridge.data = e->data.bridge.data;
+-	else
++	else if (type < PPE_PKT_TYPE_IPV6_ROUTE_3T)
+ 		hwe.ipv4.data = e->data.bridge.data;
+ 	airoha_ppe_foe_commit_entry(ppe, &hwe, sw_idx, rx_wlan);
+ 
+@@ -2759,7 +2780,8 @@ static bool airoha_ppe_lro_parse(struct sk_buff *skb,
+ 	       th_off + th.doff * 4 <= end && end <= limit;
+ }
+ 
+-static bool airoha_ppe_lro_entry_matches(const struct airoha_foe_entry *entry,
++static bool airoha_ppe_lro_entry_matches(struct airoha_eth *eth,
++					 const struct airoha_foe_entry *entry,
+ 					 const struct airoha_foe_entry *owner)
+ {
+ 	u32 type = FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, owner->ib1);
+@@ -2772,7 +2794,8 @@ static bool airoha_ppe_lro_entry_matches(const struct airoha_foe_entry *entry,
+ 		return entry->ipv4.ib2 == owner->ipv4.ib2 &&
+ 		       !memcmp(&entry->ipv4.orig_tuple, &owner->ipv4.orig_tuple,
+ 			       sizeof(entry->ipv4.orig_tuple));
+-	return entry->ipv6.ib2 == owner->ipv6.ib2 &&
++	return airoha_foe_ipv6_info(eth, entry)->ib2 ==
++	       airoha_foe_ipv6_info(eth, owner)->ib2 &&
+ 	       !memcmp(&entry->ipv6, &owner->ipv6,
+ 		       offsetof(struct airoha_foe_ipv6, data));
+ }
+@@ -2795,7 +2818,7 @@ void airoha_ppe_lro_flush(struct airoha_eth *eth, unsigned int qdma_id)
+ 			continue;
+ 		if (airoha_ppe_foe_read_entry_locked(ppe, slot->hash, &entry))
+ 			continue;
+-		if (airoha_ppe_lro_entry_matches(&entry, &slot->entry)) {
++		if (airoha_ppe_lro_entry_matches(eth, &entry, &slot->entry)) {
+ 			entry.ib1 &= ~AIROHA_FOE_IB1_BIND_STATE;
+ 			if (airoha_ppe_foe_commit_entry(ppe, &entry, slot->hash, false))
+ 				continue;
+@@ -2835,7 +2858,8 @@ void airoha_ppe_check_lro(struct airoha_qdma *qdma, struct sk_buff *skb,
+ 		return;
+ 	/* CPU delivery must preserve TTL and the ingress source MAC. */
+ 	entry.ib1 &= ~AIROHA_FOE_IB1_BIND_TTL;
+-	if (type == PPE_PKT_TYPE_IPV6_ROUTE_5T)
++	/* EN7523 IPv6 entries already carry the full source MAC. */
++	if (type == PPE_PKT_TYPE_IPV6_ROUTE_5T && !airoha_is(eth, airoha_en7523))
+ 		entry.ipv6.l2.src_mac_hi =
+ 			FIELD_PREP(AIROHA_FOE_MAC_SMAC_ID, 0x10) | data.pppoe.sid;
+ 
+@@ -2874,7 +2898,7 @@ void airoha_ppe_check_lro(struct airoha_qdma *qdma, struct sk_buff *skb,
+ 		if (slot->valid) {
+ 			if (airoha_ppe_foe_read_entry_locked(ppe, slot->hash, &old))
+ 				continue;
+-			if (airoha_ppe_lro_entry_matches(&old, &slot->entry))
++			if (airoha_ppe_lro_entry_matches(eth, &old, &slot->entry))
+ 				continue;
+ 			slot->valid = false;
+ 		}
+@@ -2893,7 +2917,7 @@ void airoha_ppe_check_lro(struct airoha_qdma *qdma, struct sk_buff *skb,
+ 	if (type == PPE_PKT_TYPE_IPV4_HNAPT)
+ 		entry.ipv4.ib2 = ib2;
+ 	else
+-		entry.ipv6.ib2 = ib2;
++		airoha_foe_ipv6_info(eth, &entry)->ib2 = ib2;
+ 	if (!airoha_ppe_foe_commit_entry(ppe, &entry, sw_idx, false)) {
+ 		ppe->lro[qdma_id][free_slot].entry = entry;
+ 		ppe->lro[qdma_id][free_slot].hash = sw_idx;
+diff --git a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
+index 9c362ce92..e9f637cf5 100644
+--- a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
+@@ -201,10 +201,16 @@ static int airoha_ppe_debugfs_foe_json_show(struct seq_file *m, void *private)
+ 			l2 = &hwe->bridge.l2.common;
+ 			*((__be16 *)&h_source[4]) = cpu_to_be16(hwe->bridge.l2.src_mac_lo);
+ 		} else if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
+-			data = hwe->ipv6.data;
+-			ib2 = hwe->ipv6.ib2;
+-			l2 = &hwe->ipv6.l2;
+-			*((__be16 *)&h_source[4]) = 0;
++			struct airoha_foe_ipv6_info *v6;
++
++			v6 = airoha_foe_ipv6_info(ppe->common.eth, hwe);
++			data = v6->data;
++			ib2 = v6->ib2;
++			l2 = &v6->l2;
++			/* EN7523 IPv6 entries carry SMAC[15:0] like IPv4 */
++			*((__be16 *)&h_source[4]) =
++				airoha_is(ppe->common.eth, airoha_en7523) ?
++				cpu_to_be16(((struct airoha_foe_mac_info *)l2)->src_mac_lo) : 0;
+ 		} else {
+ 			data = hwe->ipv4.data;
+ 			ib2 = hwe->ipv4.ib2;
+@@ -318,10 +324,16 @@ static int airoha_ppe_debugfs_foe_show(struct seq_file *m, void *private,
+ 			l2 = &hwe->bridge.l2.common;
+ 			*((__be16 *)&h_source[4]) = cpu_to_be16(hwe->bridge.l2.src_mac_lo);
+ 		} else if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
+-			data = hwe->ipv6.data;
+-			ib2 = hwe->ipv6.ib2;
+-			l2 = &hwe->ipv6.l2;
+-			*((__be16 *)&h_source[4]) = 0;
++			struct airoha_foe_ipv6_info *v6;
++
++			v6 = airoha_foe_ipv6_info(ppe->common.eth, hwe);
++			data = v6->data;
++			ib2 = v6->ib2;
++			l2 = &v6->l2;
++			/* EN7523 IPv6 entries carry SMAC[15:0] like IPv4 */
++			*((__be16 *)&h_source[4]) =
++				airoha_is(ppe->common.eth, airoha_en7523) ?
++				cpu_to_be16(((struct airoha_foe_mac_info *)l2)->src_mac_lo) : 0;
+ 		} else {
+ 			data = hwe->ipv4.data;
+ 			ib2 = hwe->ipv4.ib2;
+@@ -591,8 +603,11 @@ static int airoha_ppe_debugfs_flows_show(struct seq_file *m, void *private)
+ 			ib2 = entry->bridge.ib2;
+ 			data = entry->bridge.data;
+ 		} else if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
+-			ib2 = entry->ipv6.ib2;
+-			data = entry->ipv6.data;
++			struct airoha_foe_ipv6_info *v6;
++
++			v6 = airoha_foe_ipv6_info(ppe->common.eth, entry);
++			ib2 = v6->ib2;
++			data = v6->data;
+ 		} else {
+ 			ib2 = entry->ipv4.ib2;
+ 			data = entry->ipv4.data;
+-- 
+2.53.0
+

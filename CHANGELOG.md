@@ -17,20 +17,28 @@ How this file is kept:
 - **Half-bridge mode** in Quick Setup ("Fibre and your router"): the box does the internet login (PPPoE) and hands the public IP address to your own router (UniFi, MikroTik…) on the LAN port you pick, over DHCP. No double NAT, and you don't lose the box: IPTV, voice, Wi-Fi and its other ports keep working. Your router also gets an IPv6 prefix. When the provider gives a new address, the box restarts that port so your router picks it up.
 
 ### Changed
+- **New base: the latest upstream EN7523 OpenWrt and kernel.** AlphaWRT now builds on Sirherobrine23's current airoha OpenWrt branch and its airoha_all kernel (6.18.64), with the open fibre (GPON) stack that is now maintained upstream. Fibre registration, OMCI and the NPU come from upstream; AlphaWRT keeps its own fixes on top.
+- **The NPU runs open firmware (OpenNPU)** built from source, instead of the stock firmware blobs.
+- **Fibre page: Extended VLAN rules are decoded.** The fibre topology shows how many VLAN rules the provider set on each service instead of "not decoded yet", and the provisioning map still shows who created each entry (the box, AlphaWRT or your ISP) and what each VLAN rule does.
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- **Fibre line errors: the bit error count works again on the new fibre stack**, and reading it no longer hides errors from the provider's line monitoring. The fibre page and line history keep every counter they had (corrected and uncorrectable header errors, BIP, FEC) and the events log still records deactivation by the OLT, re-ranging and power loss (dying gasp).
 - **Phone on Unifi, Maxis and other Malaysian fibre: no phone line, the voice network never got an address.** These providers only answer on the voice VLAN when its traffic is marked priority 4. The Phone page now has a Voice priority setting, and the Unifi and Maxis presets set it to 4. If you set up the phone before, open the Phone page and save it again ([#7](https://github.com/idiazraz/gn630v-alphawrt/issues/7)).
 - **Phone on Unifi: registered, but the SIP server was out of reach.** The provider's voice servers sit outside the voice network's own subnet, and the box had no route to them. It now adds one through the voice gateway when the line gets its address. The Phone page also says that Unifi needs the full `+60…@ims.tm.com.my` login and the outbound proxy from your old box, since it differs by region ([#7](https://github.com/idiazraz/gn630v-alphawrt/issues/7)).
 - **Phone: dialling from the handset did nothing, the dial tone just kept going.** The echo of the dial tone hid the keypad tones from the digit detector. The box now filters the dial tone out before listening for digits.
 - **Phone: the Ring the phone button did nothing while the phone line was on.** It now rings through the phone service.
 - **Phone on Unifi: incoming calls didn't arrive** ("number not reachable"). The box now registers its plain phone number as its address, as the original firmware does, instead of the number with a random suffix. Not yet confirmed on a Unifi line ([#7](https://github.com/idiazraz/gn630v-alphawrt/issues/7)).
 - Phone: the system log now shows when the handset is lifted or put down, each digit dialled, incoming calls and why a call ended, to help find where a call stops.
-- Fibre: on lines with several services (Unifi carries VLANs 500, 400, 600 and 209), a service set up through extended VLAN rules could be sent on another service's channel. Each one now goes only on its own (#7).
+- Fibre: on lines with several services (Unifi carries VLANs 500, 400, 600 and 209), a service set up through extended VLAN rules could be sent on another service's channel. Each one now goes only on its own ([#7](https://github.com/idiazraz/gn630v-alphawrt/issues/7)).
 - **The web pages open over https:// again.** The box makes its own certificate, so the browser warns once that it is self-signed; http:// still works without the warning.
 - **Internet comes up after a reboot on Unifi lines that needed the OLT profile switched by hand.** When the fibre registers but the provider doesn't answer the internet login (PPPoE) within a minute, the box restarts the fibre link once by itself ([#8](https://github.com/idiazraz/gn630v-alphawrt/issues/8)).
 - **A VLAN the fibre provider tags with a priority now passes traffic.** Some OLTs list a VLAN with a priority attached even when they only check the VLAN number; untagged-priority traffic on it was dropped, so a voice VLAN never got an address ([#7](https://github.com/idiazraz/gn630v-alphawrt/issues/7)).
 - **Phone: registers once the voice VLAN gets its address.** The phone service started before the voice VLAN had an address and never tried again; it now restarts when the address arrives. The Phone page also shows the real registration state again ([#7](https://github.com/idiazraz/gn630v-alphawrt/issues/7)).
+
+### Known issues
+- Hardware offload of bridged traffic (bridge mode, IPTV on a LAN port) is off on the new base until its entry format is ported; routed IPv4 and IPv6 are offloaded. Bridged traffic still works, through the CPU.
+- The new base has not been tested on a board or a live fibre line yet.
 
 ## 0.5.1 (2026-11-16)
 
