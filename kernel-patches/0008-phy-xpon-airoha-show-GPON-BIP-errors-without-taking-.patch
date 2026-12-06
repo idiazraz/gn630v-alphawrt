@@ -1,0 +1,123 @@
+From 68b28f5acd337e5986da6ff24fa4768160eae60f Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 06:52:49 +0000
+Subject: [PATCH 8/9] phy: xpon: airoha: show GPON BIP errors without taking
+ them from REI
+
+hw/counters and the netlink status always reported bip=0: status reads
+never asked the PHY for BIP, and they could not simply ask, because the
+BIP counter clears on read and the PLOAM REI path drains the same
+counter, so every status read would hide errors from the OLT.
+
+Fold each hardware read into two software counters: the errors not yet
+reported, which only take_bip drains for REI, and a running total since
+probe, which get_stats returns without clearing anything. Status reads
+now request BIP and see the total (wraps at 2^32).
+---
+ drivers/phy/xpon/airoha/core.c | 43 +++++++++++++++++++++++++++-------
+ drivers/phy/xpon/airoha/xpon.h |  3 +++
+ net/xpon/status.c              |  1 +
+ 3 files changed, 39 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/phy/xpon/airoha/core.c b/drivers/phy/xpon/airoha/core.c
+index bbcd32811..b80eb417b 100644
+--- a/drivers/phy/xpon/airoha/core.c
++++ b/drivers/phy/xpon/airoha/core.c
+@@ -574,9 +574,28 @@ static int airoha_xpon_phy_op_get_status(struct xpon_phy *xphy,
+ 	return 0;
+ }
+ 
+-static int airoha_xpon_phy_op_take_bip(struct xpon_phy *xphy, u32 *count)
++/*
++ * The BIP counter clears on read. Fold it into bip_unreported, which only
++ * the PLOAM REI path drains, and bip_total, which stats readers see, so a
++ * sysfs or netlink read no longer takes errors away from the OLT's REI.
++ * Called with counter_lock held.
++ */
++static void airoha_xpon_phy_latch_bip(struct airoha_xpon_phy *priv)
++{
++	u32 n;
++
++	airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, XPON_RX_BIP_LATCH);
++	airoha_xpon_phy_read(priv, XPON_RX_BIP_COUNTER);
++	n = airoha_xpon_phy_read(priv, XPON_RX_BIP_COUNTER);
++	airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, XPON_RX_BIP_CLEAR);
++	airoha_xpon_phy_read(priv, XPON_RX_COUNTER_CTRL);
++	priv->bip_unreported += n;
++	priv->bip_total += n;
++}
++
++static int airoha_xpon_phy_bip(struct airoha_xpon_phy *priv, u32 *count,
++			       bool take)
+ {
+-	struct airoha_xpon_phy *priv = xpon_phy_get_drvdata(xphy);
+ 	unsigned long flags;
+ 
+ 	if (!priv->soc->has_gpon_bip)
+@@ -585,15 +604,22 @@ static int airoha_xpon_phy_op_take_bip(struct xpon_phy *xphy, u32 *count)
+ 		return -EHOSTDOWN;
+ 
+ 	spin_lock_irqsave(&priv->counter_lock, flags);
+-	airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, XPON_RX_BIP_LATCH);
+-	airoha_xpon_phy_read(priv, XPON_RX_BIP_COUNTER);
+-	*count = airoha_xpon_phy_read(priv, XPON_RX_BIP_COUNTER);
+-	airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, XPON_RX_BIP_CLEAR);
+-	airoha_xpon_phy_read(priv, XPON_RX_COUNTER_CTRL);
++	airoha_xpon_phy_latch_bip(priv);
++	if (take) {
++		*count = priv->bip_unreported;
++		priv->bip_unreported = 0;
++	} else {
++		*count = priv->bip_total;
++	}
+ 	spin_unlock_irqrestore(&priv->counter_lock, flags);
+ 	return 0;
+ }
+ 
++static int airoha_xpon_phy_op_take_bip(struct xpon_phy *xphy, u32 *count)
++{
++	return airoha_xpon_phy_bip(xpon_phy_get_drvdata(xphy), count, true);
++}
++
+ static int airoha_xpon_phy_op_get_stats(struct xpon_phy *xphy,
+ 					struct xpon_phy_stats *stats, u32 mask)
+ {
+@@ -604,7 +630,8 @@ static int airoha_xpon_phy_op_get_stats(struct xpon_phy *xphy,
+ 		return -EHOSTDOWN;
+ 
+ 	if (mask & XPON_PHY_STAT_F_BIP) {
+-		if (!airoha_xpon_phy_op_take_bip(xphy, &stats->bip_delta))
++		/* Note: the running total (wraps at 2^32), not a delta */
++		if (!airoha_xpon_phy_bip(priv, &stats->bip_delta, false))
+ 			stats->valid |= XPON_PHY_STAT_F_BIP;
+ 	}
+ 
+diff --git a/drivers/phy/xpon/airoha/xpon.h b/drivers/phy/xpon/airoha/xpon.h
+index da961fc9a..50b59e83c 100644
+--- a/drivers/phy/xpon/airoha/xpon.h
++++ b/drivers/phy/xpon/airoha/xpon.h
+@@ -221,6 +221,9 @@ struct airoha_xpon_phy {
+ 	bool ready_reported;
+ 	bool tx_enabled;
+ 	spinlock_t counter_lock;
++	/* BIP errors not yet sent to the OLT in REI, and since probe */
++	u32 bip_unreported;
++	u32 bip_total;
+ };
+ 
+ struct airoha_xpon_phy_step {
+diff --git a/net/xpon/status.c b/net/xpon/status.c
+index 951d9ba98..6748570c8 100644
+--- a/net/xpon/status.c
++++ b/net/xpon/status.c
+@@ -43,6 +43,7 @@ int xpon_status_get_hw(struct xpon_device *xpon, struct xpon_hw_status *hw,
+ 		memset(phy_pm, 0, sizeof(*phy_pm));
+ 		if (phy)
+ 			xpon_phy_get_stats(phy, phy_pm,
++					   XPON_PHY_STAT_F_BIP |
+ 					   XPON_PHY_STAT_F_FEC_RX |
+ 					   XPON_PHY_STAT_F_RX_FRAMES |
+ 					   XPON_PHY_STAT_F_TX_FRAMES);
+-- 
+2.53.0
+

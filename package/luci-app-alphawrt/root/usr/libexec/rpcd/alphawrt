@@ -132,19 +132,29 @@ set_wan_mode() {
 	json_dump
 }
 
+# xpon-agent on builds from upstream airoha, omci-agent on the others
+pon_agent() {
+	[ -f /usr/share/rpcd/ucode/xpon.agent ] && echo xpon.agent || echo omci.agent
+}
+
 pon_info() {
-	local data vid source
+	local data vid source ag=$(pon_agent)
 
 	json_init
-	json_add_int state "$(ubus call omci.agent status '{"device":0}' 2>/dev/null | jsonfilter -e @.status.state)"
-	# enum omci_config_source: below 5 (netlink) nobody set the serial
-	source=$(ubus call omci.agent config_get '{"device":0,"key":"serial"}' 2>/dev/null |
+	if [ $ag = xpon.agent ]; then
+		json_add_int state "$(ubus call xpon.agent ploam '{"device":0}' 2>/dev/null | jsonfilter -e @.ploam.state)"
+	else
+		json_add_int state "$(ubus call omci.agent status '{"device":0}' 2>/dev/null | jsonfilter -e @.status.state)"
+	fi
+	# config source enum: below 5 (netlink) nobody set the serial
+	source=$(ubus call $ag config_get '{"device":0,"key":"serial"}' 2>/dev/null |
 		jsonfilter -e @.config.source)
 	[ -n "$source" ] && json_add_int serial_source "$source"
 	# ME 78 (VLAN tagging operation) on Ethernet UNI 1 (entity 0x0101): the
 	# tag the OLT adds upstream on the first LAN port is the ISP's Internet
 	# VLAN (TIME's Huawei OLTs provision it this way). Bytes 1-2 are the TCI.
-	data=$(ubus call omci.agent mib_get '{"device":0,"class_id":78,"entity_id":257}' 2>/dev/null |
+	data=$(ubus call $ag $([ $ag = xpon.agent ] && echo omci_mib_get || echo mib_get) \
+		'{"device":0,"class_id":78,"entity_id":257}' 2>/dev/null |
 		jsonfilter -e @.object.data)
 	if [ ${#data} -ge 8 ]; then
 		vid=$(( 0x$(echo "$data" | cut -c3-6) & 0xfff ))
@@ -171,7 +181,7 @@ set_identity() {
 	uci -q set "$conf.main.vendor_id=$(echo "$serial" | cut -c1-4)"
 	uci -q set "$conf.main.enabled=1"
 	uci commit "$conf"
-	ubus call omci.agent apply '{"device":0}' >/dev/null 2>&1
+	ubus call "$(pon_agent)" apply '{"device":0}' >/dev/null 2>&1
 	json_init
 	json_add_boolean ok 1
 	json_dump
@@ -184,7 +194,7 @@ json_lines() {
 
 line() {
 	printf '{ "counters": "%s", "thresholds": "%s", "history": [ %s ], "events": [ %s ] }\n' \
-		"$(tr '\n' ' ' < /sys/bus/platform/devices/1fb60000.xmac/gpon_counters 2>/dev/null)" \
+		"$(/usr/libexec/alphawrt-counters | tr '\n' ' ')" \
 		"$(cat /tmp/alphawrt/thresholds 2>/dev/null)" \
 		"$(json_lines /tmp/alphawrt/line.hist)" "$(json_lines /tmp/alphawrt/events.log)"
 }

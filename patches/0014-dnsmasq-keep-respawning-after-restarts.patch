@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Thu, 5 Nov 2026 12:44:21 +0800
+Subject: [PATCH] dnsmasq: keep respawning after restarts
+
+Every static lease change restarts dnsmasq, and procd counts those
+restarts as crashes. With the default respawn limit (5 within an
+hour) renaming a handful of devices made procd stop dnsmasq for good,
+leaving the LAN without DHCP and DNS until a reboot. Respawn without
+a retry limit.
+
+---
+ package/network/services/dnsmasq/files/dnsmasq.init | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/package/network/services/dnsmasq/files/dnsmasq.init b/package/network/services/dnsmasq/files/dnsmasq.init
+index 93b590c0e9..40ebffc729 100755
+--- a/package/network/services/dnsmasq/files/dnsmasq.init
++++ b/package/network/services/dnsmasq/files/dnsmasq.init
+@@ -1284,7 +1284,10 @@ dnsmasq_start()
+ 	procd_set_param command $PROG -C $CONFIGFILE -k -x /var/run/dnsmasq/dnsmasq."${cfg}".pid
+ 	procd_set_param file $CONFIGFILE
+ 	[ -n "$user_dhcpscript" ] && procd_set_param env USER_DHCPSCRIPT="$user_dhcpscript"
+-	procd_set_param respawn
++	# Note: never give up. Each static lease change restarts dnsmasq and procd
++	# counts those restarts as crashes; with the default limit (5 an hour)
++	# renaming a few devices left the LAN without DHCP and DNS.
++	procd_set_param respawn 3600 5 0
+ 
+ 	[ -n "$vrf" ] && procd_set_param vrf "$vrf"
+ 
+-- 
+2.53.0
+
