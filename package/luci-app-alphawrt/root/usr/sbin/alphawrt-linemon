@@ -125,6 +125,9 @@ anig() {
 # the upstream xpon class logs "xpon0: GPON state -> O5", "OMCI MIB reset",
 # "GPON Deactivate_ONU-ID (msg_onu=N my_onu=N ...)" and, with the kernel
 # patches, "GPON O5 EqD adjustment: ... delta=N" and "dying-gasp interrupt"
+# Note: from kernel-patches/0016 the new stack logs "GPON state -> On" at debug
+# level only; O5 comes as "GPON O5 operational (ONU-ID=N)", and the other
+# states come from the poll and the Deactivate_ONU-ID line.
 # OFMT: awk's default rounds the kernel time, and a time rounded down lets
 # the same line through again on every poll
 kernel() {
@@ -134,6 +137,7 @@ kernel() {
 		{ t = int(substr($6, 2)) }
 		/GPON state -> / && match($0, /\([0-7]\), /) { print t, u, "state", substr($0, RSTART + 1, 1) }
 		/GPON state -> O[1-7]$/ { print t, u, "state", substr($0, length($0), 1) }
+		/GPON O5 operational \(ONU-ID=/ { print t, u, "state", 5 }
 		/Deactivate_ONU-ID from the OLT/ { print t, u, "deactivate" }
 		/GPON Deactivate_ONU-ID \(msg_onu=/ && match($0, /msg_onu=[0-9]+ my_onu=[0-9]+/) {
 			split(substr($0, RSTART, RLENGTH), a, /[= ]/)

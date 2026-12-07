@@ -1,0 +1,515 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 12:06:01 +0530
+Subject: [PATCH 16/17] net: xpon: eliminate O3/O4/O5 PLOAM and OMCI hot-path
+ stalls
+
+Prevent blocking I2C BoB rearming, synchronous UART prints, and redundant
+reconciliation passes from stalling tight GPON activation and OMCI
+provisioning windows:
+
+- Keep the BoB laser driver armed across O2<->O3/O4/O5 standby
+  transitions and gate only PHY TX in O2, resetting GPON bit delay on O2
+  entry and deactivation.
+- Repeat upstream GPON PLOAM Acknowledge messages 3x per ITU-T G.984.3
+  Table 9-3, accept Request_Password in O4 as well as O5, program
+  ONU-ID before transitioning to O4, and acknowledge Assign_Alloc-ID
+  before replaying OMCI datapath reconciliation.
+- Factor omci_mib_apply_gem_ctp() so omci_mib_replay_provisioning()
+  reconciles datapath services once at the end instead of per GEM port.
+- Demote per-message hot-path dev_info/dev_warn prints in PLOAM, OMCI,
+  airoha_xpon, and PHY drivers to dev_dbg.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+
+AlphaWRT: from airoha/kernel airoha_all dd7515d57f (2026-12-05), after our
+KBASE fcecadf417. Rebased onto kernel-patches/0014: the "GPON OMCC
+enabled" line takes this commit's short dev_dbg instead of 0014's
+register dump (flash 9 already captured those registers, and that print
+sits in the activation window this commit keeps clear).
+---
+ drivers/net/ethernet/airoha/airoha_xpon.c | 58 ++++++++---------
+ drivers/phy/xpon/airoha/core.c            | 11 ++--
+ net/xpon/omci/core.c                      | 22 +++----
+ net/xpon/omci/mib.c                       | 72 +++++++++++----------
+ net/xpon/omci/profiles.c                  | 14 ++---
+ net/xpon/ploam/fsm.c                      | 77 +++++++++++++++--------
+ 6 files changed, 145 insertions(+), 109 deletions(-)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_xpon.c b/drivers/net/ethernet/airoha/airoha_xpon.c
+index 282fb31ad..8b9533abf 100644
+--- a/drivers/net/ethernet/airoha/airoha_xpon.c
++++ b/drivers/net/ethernet/airoha/airoha_xpon.c
+@@ -585,8 +585,8 @@ static void gpon_ploam_set_eqd_o4(struct xpon_device *xpon,
+ 	p->bit_delay = bit_delay;
+ 	p->gpon_eqd = (byte_delay & ~7U) | (bit_delay & 7U);
+ 	gpon_wr(p, GPON_EQD, byte_delay);
+-	dev_info(p->dev, "GPON O4 EqD: byte_delay=%u bit_delay=%u eqd=%u\n",
+-		 byte_delay, bit_delay, p->gpon_eqd);
++	dev_dbg(p->dev, "GPON O4 EqD: byte_delay=%u bit_delay=%u eqd=%u\n",
++		byte_delay, bit_delay, p->gpon_eqd);
+ }
+ 
+ static void gpon_ploam_adjust_eqd_o5(struct xpon_device *xpon, u32 new_eqd)
+@@ -657,10 +657,10 @@ static int gpon_ploam_set_overhead(struct xpon_device *xpon,
+ 		eff_guard = GPON_PHY_GUARD_BIT_NUM;
+ 	}
+ 
+-	dev_info(p->dev,
+-		 "GPON overhead: guard=%u(eff=%u) t1=%u t2=%u t3=%u delim=%02x:%02x:%02x delay_mode=%u delay=%u\n",
+-		 guard_bits, eff_guard, t1_pbits, t2_pbits, t3_pbits,
+-		 delim[0], delim[1], delim[2], delay_mode, delay_time);
++	dev_dbg(p->dev,
++		"GPON overhead: guard=%u(eff=%u) t1=%u t2=%u t3=%u delim=%02x:%02x:%02x delay_mode=%u delay=%u\n",
++		guard_bits, eff_guard, t1_pbits, t2_pbits, t3_pbits,
++		delim[0], delim[1], delim[2], delay_mode, delay_time);
+ 
+ 	gpon_wr(p, GPON_PLOu_GUARD_BIT, eff_guard);
+ 	gpon_wr(p, GPON_PLOu_PRMBL_TYPE1_2, ((u32)t1_pbits << 16) | t2_pbits);
+@@ -691,7 +691,7 @@ static void gpon_ploam_set_t3_preamble(struct xpon_device *xpon,
+ {
+ 	struct airoha_xpon *p = xpon_device_priv(xpon);
+ 
+-	dev_info(p->dev, "GPON T3 preamble: O3=%u O5=%u\n", o3_t3, o5_t3);
++	dev_dbg(p->dev, "GPON T3 preamble: O3=%u O5=%u\n", o3_t3, o5_t3);
+ 	gpon_wr(p, GPON_PLOu_PRMBL_TYPE3,
+ 		BIT(24) | ((u32)o5_t3 << 8) | o3_t3);
+ }
+@@ -752,6 +752,14 @@ static void gpon_ploam_state_changed(struct xpon_device *xpon,
+ {
+ 	struct airoha_xpon *p = xpon_device_priv(xpon);
+ 
++	if (p->gpon_o5 && state != GPON_O5_OPERATION)
++		dev_dbg(p->dev,
++			"GPON leaving O5->O%u: tx_bst=%u tx_gem=%u rx_gem=%u eqd=%u(bit=%u) omci_id=%#x\n",
++			state, gpon_rr(p, GPON_DBG_TX_BST_CNT),
++			gpon_rr(p, GPON_DBG_TX_GEM_CNT),
++			gpon_rr(p, GPON_DBG_RX_GEM_CNT),
++			gpon_rr(p, GPON_EQD), p->bit_delay,
++			gpon_rr(p, GPON_OMCI_ID));
+ 	gpon_wr(p, GPON_ACTIVATION_ST, state);
+ 	p->gpon_o5 = (state == GPON_O5_OPERATION);
+ 
+@@ -836,11 +844,11 @@ static void gpon_irq_work_fn(struct work_struct *work)
+ 			xpon_phy_get_stats(phy, &pstats,
+ 					   XPON_PHY_STAT_F_TX_FRAMES);
+ 
+-		dev_info(p->dev,
+-			 "GPON activation diag: irq=%#x act=%u sn=%08x%08x guard=%#x t12=%#x t3=%#x rsp=%#x mac_tx_bst=%u phy_tx_bst=%u\n",
+-			 diag, gpon_rr(p, GPON_ACTIVATION_ST) & 0x7,
+-			 gpon_rr(p, GPON_VENDOR_ID), gpon_rr(p, GPON_VS_SN),
+-			 gpon_rr(p, GPON_PLOu_GUARD_BIT),
++		dev_dbg(p->dev,
++			"GPON activation diag: irq=%#x act=%u sn=%08x%08x guard=%#x t12=%#x t3=%#x rsp=%#x mac_tx_bst=%u phy_tx_bst=%u\n",
++			diag, gpon_rr(p, GPON_ACTIVATION_ST) & 0x7,
++			gpon_rr(p, GPON_VENDOR_ID), gpon_rr(p, GPON_VS_SN),
++			gpon_rr(p, GPON_PLOu_GUARD_BIT),
+ 			 gpon_rr(p, GPON_PLOu_PRMBL_TYPE1_2),
+ 			 gpon_rr(p, GPON_PLOu_PRMBL_TYPE3),
+ 			 gpon_rr(p, GPON_RSP_TIME),
+@@ -1930,17 +1938,9 @@ static int airoha_mac_set_omcc(struct xpon_device *xpon, u16 gem_port_id,
+ 			if (!ret) {
+ 				gpon_wr(p, GPON_OMCI_ID,
+ 					OMCI_PORT_VLD | (gem_port_id & OMCI_GPID_MASK));
+-				dev_info(p->dev,
+-					 "GPON OMCC enabled: onu=%u tcont=0 gem=%u gbl=%#010x eqd=%u t3=%#010x tcont01=%#010x omci=%#010x act=%#x dbg_dly=%#010x mbi=%#010x\n",
+-					 onu_id, gem_port_id,
+-					 gpon_rr(p, GPON_GBL_CFG),
+-					 gpon_rr(p, GPON_EQD),
+-					 gpon_rr(p, GPON_PLOu_PRMBL_TYPE3),
+-					 gpon_rr(p, GPON_TCONT_ID_0_1),
+-					 gpon_rr(p, GPON_OMCI_ID),
+-					 gpon_rr(p, GPON_ACTIVATION_ST),
+-					 gpon_rr(p, GPON_DBG_DLY),
+-					 gpon_rr(p, GPON_MBI_MPI_STOP));
++				dev_dbg(p->dev,
++					"GPON OMCC enabled: onu=%u tcont=0 gem=%u\n",
++					onu_id, gem_port_id);
+ 			} else {
+ 				gpon_set_tcont_hw(p, 0, 0, false);
+ 			}
+@@ -1948,8 +1948,8 @@ static int airoha_mac_set_omcc(struct xpon_device *xpon, u16 gem_port_id,
+ 			gpon_wr(p, GPON_OMCI_ID, 0);
+ 			gpon_set_gem_hw(p, gem_port_id, false, false);
+ 			gpon_set_tcont_hw(p, 0, 0, false);
+-			dev_info(p->dev, "GPON OMCC disabled: gem=%u\n",
+-				 gem_port_id);
++			dev_dbg(p->dev, "GPON OMCC disabled: gem=%u\n",
++				gem_port_id);
+ 		}
+ 	} else if (is_xgs_mode(&p->mode)) {
+ 		if (valid) {
+@@ -1988,10 +1988,10 @@ static int airoha_mac_set_port_crypto(struct xpon_device *xpon,
+ 				      cfg->port_id < GPON_MAX_GEM_ID &&
+ 				      test_bit(cfg->port_id, p->encrypted_gems));
+ 		if (!ret)
+-			dev_info(p->dev, "GPON GEM crypto: port=%u encrypted=%u\n",
+-				 cfg->port_id,
+-				 cfg->port_id < GPON_MAX_GEM_ID &&
+-				 test_bit(cfg->port_id, p->encrypted_gems));
++			dev_dbg(p->dev, "GPON GEM crypto: port=%u encrypted=%u\n",
++				cfg->port_id,
++				cfg->port_id < GPON_MAX_GEM_ID &&
++				test_bit(cfg->port_id, p->encrypted_gems));
+ 	} else if (is_xgs_mode(&p->mode)) {
+ 		ret = xgs_set_gem_hw(p, cfg->port_id, true, enc);
+ 	}
+diff --git a/drivers/phy/xpon/airoha/core.c b/drivers/phy/xpon/airoha/core.c
+index c8644a163..21589d344 100644
+--- a/drivers/phy/xpon/airoha/core.c
++++ b/drivers/phy/xpon/airoha/core.c
+@@ -424,10 +424,10 @@ airoha_xpon_phy_op_set_gpon_overhead(struct xpon_phy *xphy,
+ 
+ 	airoha_xpon_phy_write(priv, XPON_GPON_PREAMBLE, preamble);
+ 	airoha_xpon_phy_write(priv, XPON_GPON_DELIMITER_GUARD, delimiter_guard);
+-	dev_info(priv->dev,
+-		 "GPON PHY overhead: guard=%u t1=%u t2=%u t3=%u preamble=%#010x delimiter=%#010x\n",
+-		 ovh->guard_bits, ovh->t1_pbits, ovh->t2_pbits,
+-		 ovh->t3_pattern, preamble, delimiter_guard);
++	dev_dbg(priv->dev,
++		"GPON PHY overhead: guard=%u t1=%u t2=%u t3=%u preamble=%#010x delimiter=%#010x\n",
++		ovh->guard_bits, ovh->t1_pbits, ovh->t2_pbits,
++		ovh->t3_pattern, preamble, delimiter_guard);
+ 	return 0;
+ }
+ 
+@@ -503,6 +503,9 @@ static int airoha_xpon_phy_op_set_gpon_bit_delay(struct xpon_phy *xphy,
+ 			    priv->soc->gpon_bit_delay_enable,
+ 			    field_prep(priv->soc->gpon_bit_delay_mask, delay_bits) |
+ 			    priv->soc->gpon_bit_delay_enable);
++	dev_dbg(priv->dev, "GPON PHY bit_delay=%u reg=%#x val=%#x\n",
++		delay_bits, priv->soc->gpon_bit_delay_reg,
++		airoha_xpon_phy_read(priv, priv->soc->gpon_bit_delay_reg));
+ 	return 0;
+ }
+ 
+diff --git a/net/xpon/omci/core.c b/net/xpon/omci/core.c
+index d78aeea33..e60fdfc86 100644
+--- a/net/xpon/omci/core.c
++++ b/net/xpon/omci/core.c
+@@ -92,12 +92,12 @@ static void omci_note_fake_response(struct xpon_omci_ctx *ctx, u8 mt,
+ 		omci_find_class_profile(ctx->profile_effective, class_id);
+ 
+ 	ctx->fake_responses++;
+-	dev_info_ratelimited(ctx->xpon->parent,
+-			     "xpon%u: OMCI fake OK: mt=%u class=%u(%s) inst=0x%04x orig_rc=%u (profile=%s fake=%u perm=%u)\n",
+-			     ctx->xpon->id, mt, class_id,
+-			     desc ? desc->name : "unknown", entity_id, orig_rc,
+-			     xpon_omci_profile_name(ctx->profile_effective),
+-			     fake, permissive);
++	dev_dbg(ctx->xpon->parent,
++		"xpon%u: OMCI fake OK: mt=%u class=%u(%s) inst=0x%04x orig_rc=%u (profile=%s fake=%u perm=%u)\n",
++		ctx->xpon->id, mt, class_id,
++		desc ? desc->name : "unknown", entity_id, orig_rc,
++		xpon_omci_profile_name(ctx->profile_effective),
++		fake, permissive);
+ }
+ 
+ static void omci_send_ani_g_test_result(struct xpon_omci_ctx *ctx,
+@@ -554,11 +554,11 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 		const struct omci_me_class_desc *err_desc =
+ 			omci_find_class_profile(ctx->profile_effective, class_id);
+ 
+-		dev_warn_ratelimited(xpon->parent,
+-				     "xpon%u: OMCI error rsp: mt=%u class=%u(%s) inst=0x%04x rc=%u\n",
+-				     xpon->id, mt, class_id,
+-				     err_desc ? err_desc->name : "unknown",
+-				     entity_id, *rc_out);
++		dev_dbg(xpon->parent,
++			"xpon%u: OMCI error rsp: mt=%u class=%u(%s) inst=0x%04x rc=%u\n",
++			xpon->id, mt, class_id,
++			err_desc ? err_desc->name : "unknown",
++			entity_id, *rc_out);
+ 	}
+ 
+ 	if (extended) {
+diff --git a/net/xpon/omci/mib.c b/net/xpon/omci/mib.c
+index a40843191..03bb57fc1 100644
+--- a/net/xpon/omci/mib.c
++++ b/net/xpon/omci/mib.c
+@@ -1285,6 +1285,41 @@ static void omci_mib_reconcile_services(struct xpon_omci_ctx *ctx)
+ 	}
+ }
+ 
++static void omci_mib_apply_gem_ctp(struct xpon_omci_ctx *ctx,
++				   struct omci_me_obj *obj, bool removed)
++{
++	struct xpon_device *xpon = ctx->xpon;
++	__be16 raw_port = 0, raw_tcont_ptr = 0;
++	u8 dir = XPON_UAPI_GEM_DIR_BIDIR;
++	struct xpon_gem_info gem = {};
++	struct omci_me_obj *tcont_obj;
++
++	if (omci_mib_read_attr(obj, 0, &raw_port, 2) != 2)
++		return;
++	omci_mib_read_attr(obj, 1, &raw_tcont_ptr, 2);
++	omci_mib_read_attr(obj, 2, &dir, 1);
++
++	gem.gem_port_id = be16_to_cpu(raw_port);
++	gem.me_id = obj->entity_id;
++	gem.tcont_me_id = be16_to_cpu(raw_tcont_ptr);
++	gem.direction = dir ? dir : XPON_UAPI_GEM_DIR_BIDIR;
++	gem.type = (gem.direction == XPON_UAPI_GEM_DIR_ANI_TO_UNI) ?
++		   XPON_UAPI_GEM_MULTICAST : XPON_UAPI_GEM_UNICAST;
++
++	tcont_obj = omci_mib_find(ctx, OMCI_ME_TCONT, gem.tcont_me_id);
++	if (tcont_obj) {
++		__be16 a = 0;
++
++		if (omci_mib_read_attr(tcont_obj, 0, &a, 2) == 2) {
++			u16 aid = be16_to_cpu(a);
++
++			if (aid != 0xffff && aid != 0x00ff)
++				gem.tcont_alloc_id = aid;
++		}
++	}
++	xpon_gem_set(xpon, &gem, !removed);
++}
++
+ void omci_mib_apply_provisioning(struct xpon_omci_ctx *ctx,
+ 				 struct omci_me_obj *obj, bool removed)
+ {
+@@ -1307,39 +1342,10 @@ void omci_mib_apply_provisioning(struct xpon_omci_ctx *ctx,
+ 		break;
+ 	}
+ 
+-	case OMCI_ME_GEM_PORT_CTP: {
+-		__be16 raw_port = 0, raw_tcont_ptr = 0;
+-		u8 dir = XPON_UAPI_GEM_DIR_BIDIR;
+-		struct xpon_gem_info gem = {};
+-		struct omci_me_obj *tcont_obj;
+-
+-		if (omci_mib_read_attr(obj, 0, &raw_port, 2) != 2)
+-			return;
+-		omci_mib_read_attr(obj, 1, &raw_tcont_ptr, 2);
+-		omci_mib_read_attr(obj, 2, &dir, 1);
+-
+-		gem.gem_port_id = be16_to_cpu(raw_port);
+-		gem.me_id = obj->entity_id;
+-		gem.tcont_me_id = be16_to_cpu(raw_tcont_ptr);
+-		gem.direction = dir ? dir : XPON_UAPI_GEM_DIR_BIDIR;
+-		gem.type = (gem.direction == XPON_UAPI_GEM_DIR_ANI_TO_UNI) ?
+-			   XPON_UAPI_GEM_MULTICAST : XPON_UAPI_GEM_UNICAST;
+-
+-		tcont_obj = omci_mib_find(ctx, OMCI_ME_TCONT, gem.tcont_me_id);
+-		if (tcont_obj) {
+-			__be16 a = 0;
+-
+-			if (omci_mib_read_attr(tcont_obj, 0, &a, 2) == 2) {
+-				u16 aid = be16_to_cpu(a);
+-
+-				if (aid != 0xffff && aid != 0x00ff)
+-					gem.tcont_alloc_id = aid;
+-			}
+-		}
+-		xpon_gem_set(xpon, &gem, !removed);
++	case OMCI_ME_GEM_PORT_CTP:
++		omci_mib_apply_gem_ctp(ctx, obj, removed);
+ 		omci_mib_reconcile_services(ctx);
+ 		break;
+-	}
+ 
+ 	case OMCI_ME_PPTP_ETH_UNI: {
+ 		u8 admin = 0;
+@@ -2137,7 +2143,7 @@ void omci_mib_replay_provisioning(struct xpon_omci_ctx *ctx)
+ 
+ 	xa_for_each(&ctx->mib, idx, obj) {
+ 		if (obj->class_id == OMCI_ME_GEM_PORT_CTP)
+-			omci_mib_apply_provisioning(ctx, obj, false);
++			omci_mib_apply_gem_ctp(ctx, obj, false);
+ 	}
+ 	omci_mib_reconcile_services(ctx);
+ }
+@@ -2163,7 +2169,7 @@ void xpon_omci_mib_reset(struct xpon_device *xpon)
+ 	mutex_unlock(&ctx->lock);
+ 
+ 	xpon_set_omci_operational(xpon, false);
+-	dev_info(xpon->parent, "xpon%u: OMCI MIB reset\n", xpon->id);
++	dev_dbg(xpon->parent, "xpon%u: OMCI MIB reset\n", xpon->id);
+ 	xpon_queue_event(xpon, XPON_EVENT_OMCI);
+ }
+ 
+diff --git a/net/xpon/omci/profiles.c b/net/xpon/omci/profiles.c
+index 7504e6e67..7419ee241 100644
+--- a/net/xpon/omci/profiles.c
++++ b/net/xpon/omci/profiles.c
+@@ -243,12 +243,12 @@ void xpon_omci_profile_refresh(struct xpon_omci_ctx *ctx)
+ 		omci_mib_reconcile_profile(ctx, old_profile, effective);
+ 
+ 	if (old_profile != effective || old_quirks != ctx->profile_quirks) {
+-		dev_info(xpon->parent,
+-			 "xpon%u: OMCI OLT profile: configured=%s effective=%s forced=%s quirks=0x%x olt_vendor=%s\n",
+-			 xpon->id, xpon_omci_profile_name(cfg_prof),
+-			 xpon_omci_profile_name(effective),
+-			 xpon_omci_profile_name(force_prof),
+-			 ctx->profile_quirks,
+-			 ctx->olt_g.valid ? ctx->olt_g.vendor_id : "unknown");
++		dev_dbg(xpon->parent,
++			"xpon%u: OMCI OLT profile: configured=%s effective=%s forced=%s quirks=0x%x olt_vendor=%s\n",
++			xpon->id, xpon_omci_profile_name(cfg_prof),
++			xpon_omci_profile_name(effective),
++			xpon_omci_profile_name(force_prof),
++			ctx->profile_quirks,
++			ctx->olt_g.valid ? ctx->olt_g.vendor_id : "unknown");
+ 	}
+ }
+diff --git a/net/xpon/ploam/fsm.c b/net/xpon/ploam/fsm.c
+index bf22422b2..998aad3c3 100644
+--- a/net/xpon/ploam/fsm.c
++++ b/net/xpon/ploam/fsm.c
+@@ -121,15 +121,27 @@ static void ploam_gpon_set_state_locked(struct xpon_device *xpon,
+ 
+ 	WRITE_ONCE(p->state, st);
+ 
+-	/* Gate TX in O1/O2/O7; release and re-arm TX when entering O3 */
+-	if (st == GPON_O1_INITIAL || st == GPON_O2_STANDBY ||
+-	    st == GPON_O7_EMERGENCY_STOP) {
++	/*
++	 * Gate both PHY and BoB TX in O1/O7. Keep the BoB laser driver armed
++	 * across O2<->O3/O4/O5 standby transitions and gate only the PHY TX
++	 * path in O2, avoiding 40-140 ms blocking I2C rearm stalls during
++	 * Deactivate_ONU-ID -> Upstream_Overhead -> Assign_ONU-ID bursts.
++	 */
++	if (st == GPON_O1_INITIAL || st == GPON_O7_EMERGENCY_STOP) {
+ 		ploam_set_tx_gate(xpon, false);
+-		if (st == GPON_O2_STANDBY && xpon->phy)
++	} else if (st == GPON_O2_STANDBY) {
++		if (xpon->phy)
+ 			xpon_phy_set_gpon_bit_delay(xpon->phy, 0);
++		if (prev == GPON_O1_INITIAL || prev == GPON_O7_EMERGENCY_STOP)
++			ploam_set_tx_gate(xpon, true);
++		if (xpon->phy)
++			xpon_phy_set_tx_enable(xpon->phy, false);
+ 	} else if (st == GPON_O3_SERIAL_NUMBER &&
+-		   (prev == GPON_O1_INITIAL || prev == GPON_O2_STANDBY ||
+-		    prev == GPON_O7_EMERGENCY_STOP)) {
++		   prev == GPON_O2_STANDBY) {
++		if (xpon->phy)
++			xpon_phy_set_tx_enable(xpon->phy, true);
++	} else if (st == GPON_O3_SERIAL_NUMBER &&
++		   (prev == GPON_O1_INITIAL || prev == GPON_O7_EMERGENCY_STOP)) {
+ 		ploam_set_tx_gate(xpon, true);
+ 	}
+ 
+@@ -171,8 +183,8 @@ static void ploam_gpon_set_state_locked(struct xpon_device *xpon,
+ 		dev_info(xpon->parent, "xpon%u: GPON O5 operational (ONU-ID=%u)\n",
+ 			 xpon->id, p->onu_id);
+ 	else
+-		dev_info(xpon->parent, "xpon%u: GPON state -> O%u\n",
+-			 xpon->id, st);
++		dev_dbg(xpon->parent, "xpon%u: GPON state -> O%u\n",
++			xpon->id, st);
+ 
+ 	xpon_report_registration(xpon, gpon_to_reg_state(st));
+ }
+@@ -202,6 +214,8 @@ static void ploam_gpon_deactivate_locked(struct xpon_device *xpon,
+ 		hops->gpon_deactivate(xpon);
+ 	if (hops && hops->gpon_set_onu_id)
+ 		hops->gpon_set_onu_id(xpon, GPON_PLOAM_ONU_UNASSIGNED);
++	if (xpon->phy)
++		xpon_phy_set_gpon_bit_delay(xpon->phy, 0);
+ 
+ 	xpon_rules_clear_origin(xpon, XPON_UAPI_RULE_OMCI);
+ 	xpon_status_clear_tables(xpon);
+@@ -245,8 +259,12 @@ static void ploam_gpon_send_ack_locked(struct xpon_device *xpon,
+ 	ack.content[2] = down->msg_id;
+ 	memcpy(&ack.content[3], down->content, 7);
+ 
+-	if (!hops->gpon_send_upstream(xpon, &ack, 1))
+-		xpon->ploam.tx_messages++;
++	dev_dbg(xpon->parent,
++		"xpon%u: PLOAM_TX ack onu=%u msg_id=0x%02x content=%10phN\n",
++		xpon->id, ack.onu_id, ack.msg_id, ack.content);
++	/* ITU-T G.984.3 Table 9-3 requires Acknowledge to be repeated 3x. */
++	if (!hops->gpon_send_upstream(xpon, &ack, 3))
++		xpon->ploam.tx_messages += 3;
+ }
+ 
+ static void ploam_xgs_set_state_locked(struct xpon_device *xpon,
+@@ -660,13 +678,13 @@ void xpon_ploam_gpon_rx(struct xpon_device *xpon,
+ 			break;
+ 
+ 		if (!memcmp(&msg->content[1], id.serial_number, XPON_SN_LEN)) {
+-			dev_info(xpon->parent,
+-				 "xpon%u: GPON Assign_ONU-ID=%u (SN %8phN)\n",
+-				 xpon->id, assigned, &msg->content[1]);
+ 			WRITE_ONCE(p->onu_id, assigned);
+-			ploam_gpon_set_state_locked(xpon, GPON_O4_RANGING);
+ 			if (hops && hops->gpon_set_onu_id)
+ 				hops->gpon_set_onu_id(xpon, assigned);
++			ploam_gpon_set_state_locked(xpon, GPON_O4_RANGING);
++			dev_dbg(xpon->parent,
++				"xpon%u: GPON Assign_ONU-ID=%u (SN %8phN)\n",
++				xpon->id, assigned, &msg->content[1]);
+ 		} else {
+ 			dev_info_ratelimited(xpon->parent,
+ 					     "xpon%u: GPON Assign_ONU-ID=%u ignored (SN %8phN != %8phN)\n",
+@@ -795,7 +813,9 @@ void xpon_ploam_gpon_rx(struct xpon_device *xpon,
+ 		bool has_pw = false;
+ 		int i;
+ 
+-		if (msg->onu_id != p->onu_id || p->state != GPON_O5_OPERATION)
++		if (msg->onu_id != p->onu_id ||
++		    (p->state != GPON_O4_RANGING &&
++		     p->state != GPON_O5_OPERATION))
+ 			break;
+ 		for (i = 0; i < XPON_PASSWORD_LEN; i++) {
+ 			if (id.password[i]) {
+@@ -803,9 +823,6 @@ void xpon_ploam_gpon_rx(struct xpon_device *xpon,
+ 				break;
+ 			}
+ 		}
+-		dev_info(xpon->parent,
+-			 "xpon%u: GPON Request_Password (onu=%u password=%s)\n",
+-			 xpon->id, p->onu_id, has_pw ? "set" : "empty");
+ 		if (hops && hops->gpon_send_upstream) {
+ 			rsp.onu_id = p->onu_id;
+ 			rsp.msg_id = GPON_PLOAM_UP_PASSWORD;
+@@ -813,6 +830,9 @@ void xpon_ploam_gpon_rx(struct xpon_device *xpon,
+ 			if (!hops->gpon_send_upstream(xpon, &rsp, 3))
+ 				p->tx_messages += 3;
+ 		}
++		dev_dbg(xpon->parent,
++			"xpon%u: GPON Request_Password (onu=%u password=%s)\n",
++			xpon->id, p->onu_id, has_pw ? "set" : "empty");
+ 		break;
+ 	}
+ 
+@@ -849,20 +869,27 @@ void xpon_ploam_gpon_rx(struct xpon_device *xpon,
+ 
+ 		if (msg->onu_id != p->onu_id || p->state != GPON_O5_OPERATION)
+ 			break;
+-		dev_info(xpon->parent,
+-			 "xpon%u: GPON Assign_Alloc-ID=%u type=0x%02x (onu=%u)\n",
+-			 xpon->id, alloc_id, type, onu_id);
++		dev_dbg(xpon->parent,
++			"xpon%u: GPON Assign_Alloc-ID=%u type=0x%02x (onu=%u)\n",
++			xpon->id, alloc_id, type, onu_id);
+ 		mutex_unlock(&p->lock);
+ 		if (alloc_id != onu_id) {
+-			if (type == 1) {
++			if (type == 1)
+ 				xpon_tcont_set(xpon, alloc_id, 0, 0, true);
+-				xpon_omci_reconcile(xpon);
+-			} else if (type == 0xff) {
++			else if (type == 0xff)
+ 				xpon_tcont_set(xpon, alloc_id, 0, 0, false);
+-			}
+ 		}
+ 		mutex_lock(&p->lock);
++		/*
++		 * Acknowledge Assign_Alloc-ID before replaying OMCI datapath
++		 * provisioning so back-to-back PLOAM messages do not time out.
++		 */
+ 		ploam_gpon_send_ack_locked(xpon, msg);
++		if (alloc_id != onu_id && type == 1) {
++			mutex_unlock(&p->lock);
++			xpon_omci_reconcile(xpon);
++			mutex_lock(&p->lock);
++		}
+ 		break;
+ 	}
+ 
+-- 
+2.54.0 (Apple Git-157)
+

@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Matheus Sampaio Queiroga <srherobrine20@gmail.com>
+Date: Sun, 6 Dec 2026 15:53:12 -0300
+Subject: [PATCH 17/17] net: xpon: keep PHY TX_DISABLE deasserted in GPON O2 to
+ avoid BoB latch-off
+
+Commit dd7515d57f17 ("net: xpon: eliminate O3/O4/O5 PLOAM and OMCI hot-path stalls") armed the optical BoB on O1->O2 via ploam_set_tx_gate(true) and immediately asserted PHY TX_DISABLE in O2, then only deasserted TX_DISABLE on O2->O3 without re-running bob_tx_rearm(). On EN7570/EN7571 BoBs (e.g. EN7528), asserting TX_DISABLE trips the laser safety circuit and leaves TX latched off (bias=0 uA) in O3, causing TO1 expiration.
+
+Keep both the BoB and PHY TX_DISABLE armed across O2<->O3/O4/O5 transitions (gating both off only in O1/O7), since the GPON MAC (GPON_ACTIVATION_ST=2) and PHY (XPON_PHY_GPON_DISABLED) already suppress all upstream bursts in O2. Also clear gpon_bit_delay_enable when resetting bit delay to 0 in airoha_xpon_phy_op_set_gpon_bit_delay().
+
+Signed-off-by: Matheus Sampaio Queiroga <srherobrine20@gmail.com>
+
+AlphaWRT: from airoha/kernel airoha_all 3b6beca0ea (2026-12-06), the
+fix-up for 0016. The SK-G7220 Black's BoB is an EN7571N.
+---
+ drivers/phy/xpon/airoha/core.c |  2 +-
+ net/xpon/ploam/fsm.c           | 15 +++++----------
+ 2 files changed, 6 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/phy/xpon/airoha/core.c b/drivers/phy/xpon/airoha/core.c
+index 21589d344..6f6015bdf 100644
+--- a/drivers/phy/xpon/airoha/core.c
++++ b/drivers/phy/xpon/airoha/core.c
+@@ -502,7 +502,7 @@ static int airoha_xpon_phy_op_set_gpon_bit_delay(struct xpon_phy *xphy,
+ 			    priv->soc->gpon_bit_delay_mask |
+ 			    priv->soc->gpon_bit_delay_enable,
+ 			    field_prep(priv->soc->gpon_bit_delay_mask, delay_bits) |
+-			    priv->soc->gpon_bit_delay_enable);
++			    (delay_bits ? priv->soc->gpon_bit_delay_enable : 0));
+ 	dev_dbg(priv->dev, "GPON PHY bit_delay=%u reg=%#x val=%#x\n",
+ 		delay_bits, priv->soc->gpon_bit_delay_reg,
+ 		airoha_xpon_phy_read(priv, priv->soc->gpon_bit_delay_reg));
+diff --git a/net/xpon/ploam/fsm.c b/net/xpon/ploam/fsm.c
+index 998aad3c3..414be3036 100644
+--- a/net/xpon/ploam/fsm.c
++++ b/net/xpon/ploam/fsm.c
+@@ -122,10 +122,11 @@ static void ploam_gpon_set_state_locked(struct xpon_device *xpon,
+ 	WRITE_ONCE(p->state, st);
+ 
+ 	/*
+-	 * Gate both PHY and BoB TX in O1/O7. Keep the BoB laser driver armed
+-	 * across O2<->O3/O4/O5 standby transitions and gate only the PHY TX
+-	 * path in O2, avoiding 40-140 ms blocking I2C rearm stalls during
+-	 * Deactivate_ONU-ID -> Upstream_Overhead -> Assign_ONU-ID bursts.
++	 * Gate both PHY TX_DISABLE and BoB TX in O1/O7. Keep both armed across
++	 * O2<->O3/O4/O5 standby transitions: in O2 the MAC (GPON_ACTIVATION_ST
++	 * = 2) and PHY (XPON_PHY_GPON_DISABLED) already suppress all bursts,
++	 * while asserting TX_DISABLE in O2 trips the EN757x BoB safety circuit
++	 * and leaves TX latched off in O3 unless bob_tx_rearm() is re-run.
+ 	 */
+ 	if (st == GPON_O1_INITIAL || st == GPON_O7_EMERGENCY_STOP) {
+ 		ploam_set_tx_gate(xpon, false);
+@@ -134,12 +135,6 @@ static void ploam_gpon_set_state_locked(struct xpon_device *xpon,
+ 			xpon_phy_set_gpon_bit_delay(xpon->phy, 0);
+ 		if (prev == GPON_O1_INITIAL || prev == GPON_O7_EMERGENCY_STOP)
+ 			ploam_set_tx_gate(xpon, true);
+-		if (xpon->phy)
+-			xpon_phy_set_tx_enable(xpon->phy, false);
+-	} else if (st == GPON_O3_SERIAL_NUMBER &&
+-		   prev == GPON_O2_STANDBY) {
+-		if (xpon->phy)
+-			xpon_phy_set_tx_enable(xpon->phy, true);
+ 	} else if (st == GPON_O3_SERIAL_NUMBER &&
+ 		   (prev == GPON_O1_INITIAL || prev == GPON_O7_EMERGENCY_STOP)) {
+ 		ploam_set_tx_gate(xpon, true);
+-- 
+2.54.0 (Apple Git-157)
+
