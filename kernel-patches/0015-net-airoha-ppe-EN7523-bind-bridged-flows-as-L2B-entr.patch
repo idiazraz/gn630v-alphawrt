@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 12:00:00 +0800
+Subject: [PATCH] net: airoha: ppe: EN7523 bind bridged flows as L2B entries
+
+On EN7523 the PPE hashes bridged frames as L2 bridge (L2B) frames, so a
+bridged frame reaches the CPU with an L2B bucket. The EN7523 path of
+airoha_ppe_foe_insert_entry() only matched routed flows by tuple and
+then gave up, so the L2 flows bridger installs never reached hardware.
+
+When no routed flow matches, look the frame's MAC pair up in the L2
+flows and write an L2B entry in the 16-word layout the stock hw_nat
+uses on EN7523: ingress MAC pair, VLAN and port as the key, the L2
+flow's output (port, GEM or DSA tag, T-CONT, VLAN) as the action.
+
+Ported from AlphaWRT 0.5 (patches 0022/0023), where it bridged PPPoE
+over GPON at 770/445 Mbit/s with the CPU idle. Only active with bit 4
+(16) of en7523_offload set.
+---
+ drivers/net/ethernet/airoha/airoha_ppe.c | 104 +
+ 1 file changed, 104 insertions(+)
+
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -2984,6 +2984,106 @@
+ 	return NULL;
+ }
+ 
++/*
++ * EN7523 bridged flows: the PPE hashes bridged frames as L2 bridge (L2B)
++ * frames (the L2B ethertype black list at PPE+0xe8c/0xed0 lists no IP or
++ * PPPoE type), so a bridged PPPoE frame reaches the CPU as FOE_UNHIT with
++ * an L2B bucket. Bind it there as an L2B entry of the L2 flow (bridger)
++ * whose MAC pair it carries, in the 16-word layout the stock hw_nat writes
++ * on EN7523 (read from its bound entries, and verified by writing those
++ * words into our buckets: 770/445 Mbit/s with the CPU idle):
++ *
++ *   w0  ib1                     w1  in_dmac[47:16]
++ *   w2  in_dmac[15:0] | in_vid  w3  HSK_L2
++ *   w4  in_smac[47:16]          w5  in_smac[15:0] | 0xa5a5
++ *   w10 data                    w11 ib2
++ *   w12 tag (GEM/DSA) | vlan1   other words 0
++ *
++ * The output comes from the L2 flow's entry (port, T-CONT channel and
++ * queue or DSA port, tag, VLAN); the frame, PPPoE header included, is
++ * forwarded untouched apart from the output VLAN and tag.
++ */
++#define AIROHA_L2B_PAD			0xa5a5
++/* Note: HSK_L2[15:8] is 0x4c on every stock L2B entry seen (PPPoE,
++ * both ways); its meaning is unknown, so it is copied as is.
++ */
++#define AIROHA_L2B_HSK_BASE		0x4c00
++#define AIROHA_L2B_SHAPER		0x11	/* stock data[23:16] */
++#define AIROHA_L2B_IB1_STOCK		(BIT(30) | AIROHA_FOE_V1_IB1_BIND_CACHE)
++#define AIROHA_L2B_IB2_ACCOUNT		BIT(13)
++
++static void
++airoha_ppe_en7523_commit_l2_subflow(struct airoha_ppe *ppe, struct sk_buff *skb,
++				    u32 sw_idx, bool rx_wlan, u16 gem)
++{
++	struct airoha_eth *eth = ppe->common.eth;
++	struct ethhdr *eh = eth_hdr(skb);
++	struct airoha_flow_table_entry *e, *f;
++	struct airoha_foe_bridge br = {};
++	struct airoha_gdm_dev *dev;
++	struct airoha_foe_entry hwe = {};
++	struct vlan_hdr _vh, *vh;
++	u16 vid = 0;
++	u8 port;
++
++	airoha_ppe_foe_set_bridge_addrs(&br, eh);
++	e = rhashtable_lookup_fast(&ppe->l2_flows, &br,
++				   airoha_l2_flow_table_params);
++	if (!e || !skb->dev)
++		return;
++	if (airoha_ppe_vlan_prepare(ppe, e, skb, gem, &e->data))
++		return;
++
++	/* Ingress GDM port and VLAN are part of the L2B key. */
++	dev = netdev_priv(skb->dev);
++	if (!eth->ppe_host_ops->is_valid_gdm_dev(eth, dev) || !dev->port)
++		return;
++	port = dev->port->id & 0xf;
++
++	if (skb_vlan_tag_present(skb)) {
++		vid = skb_vlan_tag_get_id(skb);
++	} else if (eth_type_vlan(eh->h_proto)) {
++		vh = skb_header_pointer(skb, 0, sizeof(_vh), &_vh);
++		if (!vh)
++			return;
++		vid = ntohs(vh->h_vlan_TCI) & VLAN_VID_MASK;
++	}
++
++	/* No IP rewrite, so no TTL decrement. */
++	hwe.ib1 = (e->data.ib1 & ~AIROHA_FOE_IB1_BIND_TTL) |
++		  AIROHA_L2B_IB1_STOCK;
++	hwe.words[1] = get_unaligned_be32(eh->h_dest);
++	hwe.words[2] = get_unaligned_be16(eh->h_dest + 4) << 16 | vid;
++	/* HSK_L2: ingress port in both nibbles (GDM1 0x11, GDM2 0x22). */
++	hwe.words[3] = AIROHA_L2B_HSK_BASE | port << 4 | port;
++	hwe.words[4] = get_unaligned_be32(eh->h_source);
++	hwe.words[5] = get_unaligned_be16(eh->h_source + 4) << 16 |
++		       AIROHA_L2B_PAD;
++	hwe.words[10] = (e->data.bridge.data & ~AIROHA_FOE_SHAPER_ID) |
++			FIELD_PREP(AIROHA_FOE_SHAPER_ID, AIROHA_L2B_SHAPER);
++	hwe.words[11] = e->data.bridge.ib2 | AIROHA_L2B_IB2_ACCOUNT;
++	hwe.words[12] = e->data.bridge.l2.common.etype << 16 |
++			e->data.bridge.l2.common.vlan1;
++
++	/* A retry on a bucket this L2 flow already owns reuses its subflow. */
++	hlist_for_each_entry(f, &e->l2_flows, l2_subflow_node)
++		if (f->hash == sw_idx)
++			goto commit;
++
++	f = kzalloc(sizeof(*f), GFP_ATOMIC);
++	if (!f)
++		return;
++
++	f->type = FLOW_TYPE_L2_SUBFLOW;
++	f->hash = sw_idx;
++	hlist_add_head(&f->l2_subflow_node, &e->l2_flows);
++commit:
++	if (airoha_ppe_foe_commit_entry(ppe, &hwe, sw_idx, rx_wlan))
++		return;
++	dev_dbg(eth->dev, "L2B entry %pM -> %pM vid %u port %u bucket %u\n",
++		eh->h_source, eh->h_dest, vid, port, sw_idx);
++}
++
+ static void airoha_ppe_foe_insert_entry(struct airoha_ppe *ppe,
+ 					struct sk_buff *skb,
+ 					u32 sw_idx, bool rx_wlan, u16 gem)
+@@ -3028,6 +3128,10 @@
+ 					       &ppe->foe_flow[sw_idx]);
+ 				e->hash = sw_idx;
+ 			}
++		} else if (airoha_is(ppe->common.eth, airoha_en7523)) {
++			/* Not a routed flow: maybe a bridged one (bridger). */
++			airoha_ppe_en7523_commit_l2_subflow(ppe, skb, sw_idx,
++							    rx_wlan, gem);
+ 		}
+ 
+ 		if (e || !airoha_is(ppe->common.eth, airoha_an7552))
+-- 
+2.47.0

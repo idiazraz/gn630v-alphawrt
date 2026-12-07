@@ -27,6 +27,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- **Bridge mode is hardware-accelerated again.** On 0.6.0 the box forwarded bridged traffic (fibre to your own router) with the CPU, which capped speed and kept the CPU busy. The hardware path from 0.5 is back. Test build: please report your bridge-mode speeds.
 - **Home, Fibre and Quick Setup said "No light from the fibre" on the new base even with a good signal.** The pages still asked the old fibre service for the light level and line state, so they showed "No light" and "No fibre". They now read the fibre status from the new one, and so does the LuCI status page.
 - **Fibre on the new base: the box no longer claims China Telecom style login (LOID) support it doesn't have.** When the provider's equipment asks, it now answers like the older firmware did, as a box without that feature, instead of claiming the feature with no LOID set. If your provider does give you a LOID, enter it in the xPON settings.
 - **Fibre on the new base: the box never sent its serial number and password.** The fibre agent crashed as it started (a lookup table went missing upstream), so the provider's equipment never let the line in. Fixed.
