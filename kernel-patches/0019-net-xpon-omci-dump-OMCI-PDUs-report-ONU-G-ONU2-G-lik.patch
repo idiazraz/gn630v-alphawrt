@@ -1,0 +1,109 @@
+From 38287217c58cc55d723e5f55e625e9883a8a444f Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 16:20:11 +0800
+Subject: [PATCH] net: xpon: omci: dump OMCI PDUs; report ONU-G/ONU2-G like
+ 6.18.55
+
+Test change for a Huawei OLT that reads ONU-G, ONU2-G and the software
+images right after Request_Password and then fails the ONU's login,
+while the 6.18.55 stack on the same line registers.
+
+- print_hex_dump_debug of every OMCI PDU received and sent, off unless
+  dynamic debug turns it on.
+- ONU-G traffic management option 2 (priority and rate controlled), the
+  value 6.18.55 sends here from uci, instead of a fixed 0.
+- ONU2-G total priority queues and traffic schedulers counted from the
+  MIB at read time, and 32 GEM ports, as 6.18.55 reports them, instead
+  of 64 / max T-CONTs / 64.
+---
+ net/xpon/omci/core.c |  4 ++++
+ net/xpon/omci/mib.c  | 34 +++++++++++++++++++++++++++-------
+ 2 files changed, 31 insertions(+), 7 deletions(-)
+
+diff --git a/net/xpon/omci/core.c b/net/xpon/omci/core.c
+index 2b378bb0b..f306df0df 100644
+--- a/net/xpon/omci/core.c
++++ b/net/xpon/omci/core.c
+@@ -31,6 +31,8 @@ static void omci_send_pdu(struct xpon_omci_ctx *ctx, u8 *pdu, size_t len,
+ 	 * when QDMA_ETH_TXMSG_OAM_MASK is set, so pass 44-byte baseline PDUs
+ 	 * and (10 + body_len)-byte extended PDUs without a trailing MIC.
+ 	 */
++	print_hex_dump_debug("omci tx: ", DUMP_PREFIX_OFFSET, 16, 1, pdu, len,
++			     false);
+ 	xpon_ctrl_tx(&ctx->xpon->omci_chan, pdu, len,
+ 		     port_id ? port_id : ctx->omcc_gem_port,
+ 		     XPON_CTRL_F_OMCI | (extended ? XPON_CTRL_F_EXTENDED : 0));
+@@ -187,6 +189,8 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 		"xpon%u: OMCI rx: tid=%#06x mt=%u ar=%u dev=%#x class=%u inst=%#06x len=%zu port=%u\n",
+ 		xpon->id, tid, mt, ar, dev_id, class_id, entity_id, req_len,
+ 		port_id);
++	print_hex_dump_debug("omci rx: ", DUMP_PREFIX_OFFSET, 16, 1, req,
++			     req_len, false);
+ 
+ 	extended = (dev_id == XPON_OMCI_EXTENDED_DEV_ID);
+ 	if (extended) {
+diff --git a/net/xpon/omci/mib.c b/net/xpon/omci/mib.c
+index 03bb57fc1..08dd66631 100644
+--- a/net/xpon/omci/mib.c
++++ b/net/xpon/omci/mib.c
+@@ -183,8 +183,24 @@ static void omci_mib_refresh_dynamic(struct xpon_omci_ctx *ctx,
+ 	} else if (obj->class_id == OMCI_ME_ONU2_G) {
+ 		__be32 uptime = cpu_to_be32(
+ 			(u32)div_u64(ktime_to_ms(ktime_get_boottime()), 10));
++		struct omci_me_obj *o;
++		unsigned long idx;
++		u16 pqs = 0, tss = 0;
++		__be16 pq_be;
++		u8 ts_u8;
+ 
+ 		omci_mib_write_attr(obj, 9, &uptime, 4);
++		/* Totals of the MEs actually in the MIB, as 6.18.55 reports */
++		xa_for_each(&ctx->mib, idx, o) {
++			if (o->class_id == OMCI_ME_PRIORITY_QUEUE)
++				pqs++;
++			else if (o->class_id == OMCI_ME_TRAFFIC_SCHEDULER)
++				tss++;
++		}
++		pq_be = cpu_to_be16(pqs);
++		ts_u8 = min_t(u16, tss, U8_MAX);
++		omci_mib_write_attr(obj, 5, &pq_be, 2);
++		omci_mib_write_attr(obj, 6, &ts_u8, 1);
+ 	} else if (obj->class_id == OMCI_ME_CTC_LOID_AUTH) {
+ 		struct xpon_identity id;
+ 
+@@ -1594,8 +1610,14 @@ void omci_mib_init_baseline(struct xpon_omci_ctx *ctx)
+ 		omci_mib_write_attr(obj, 1, id.hw_version,
+ 				    strnlen(id.hw_version, 14));
+ 		omci_mib_write_attr(obj, 2, id.serial_number, 8);
+-		u8v = 0; /* Priority controlled */
++		/*
++		 * Traffic management option 2 (priority and rate controlled),
++		 * what the 6.18.55 stack sends from uci traffic_management_option.
++		 * Note: test value; a config key belongs here if it matters.
++		 */
++		u8v = 2;
+ 		omci_mib_write_attr(obj, 3, &u8v, 1);
++		u8v = 0;
+ 		omci_mib_write_attr(obj, 6, &u8v, 1); /* Admin unlocked */
+ 		omci_mib_write_attr(obj, 7, &u8v, 1); /* Oper enabled */
+ 		omci_mib_write_attr(obj, 9, id.loid, strnlen(id.loid, 24));
+@@ -1620,12 +1642,10 @@ void omci_mib_init_baseline(struct xpon_omci_ctx *ctx)
+ 		u8v = 1; /* AES-128 */
+ 		omci_mib_write_attr(obj, 3, &u8v, 1);
+ 		omci_mib_write_attr(obj, 4, &u8v, 1);
+-		u16v = cpu_to_be16(64);
+-		omci_mib_write_attr(obj, 5, &u16v, 2);
+-		u8v = max_tconts;
+-		omci_mib_write_attr(obj, 6, &u8v, 1);
+-		u16v = cpu_to_be16(xpon->limits.max_gems ?
+-				   xpon->limits.max_gems : 64);
++		/* Queue and scheduler totals are counted at read time
++		 * (omci_mib_refresh_dynamic); 32 GEM ports, as 6.18.55 says.
++		 */
++		u16v = cpu_to_be16(32);
+ 		omci_mib_write_attr(obj, 8, &u16v, 2);
+ 		u16v = cpu_to_be16(0x007f); /* G.988 Connectivity capability */
+ 		omci_mib_write_attr(obj, 10, &u16v, 2);
+-- 
+2.54.0 (Apple Git-157)
+
