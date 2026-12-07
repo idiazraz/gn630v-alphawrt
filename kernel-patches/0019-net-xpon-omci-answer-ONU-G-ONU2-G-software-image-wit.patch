@@ -1,0 +1,161 @@
+From 6d91450d9aa5de80b51fb6cd5a73a873826685b8 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 16:39:14 +0800
+Subject: [PATCH] net: xpon: omci: answer ONU-G/ONU2-G/software image with the
+ live identity
+
+The baseline MIB is built when the OMCI context comes up, before
+userspace applies the configured identity, and nothing rewrote the
+identity attributes afterwards. A Huawei OLT reads ONU-G, ONU2-G and both
+software images right after Request_Password. The ONU answered vendor
+AIRH, version 1.0, the driver's random development serial, equipment
+XPON-ONU and software 1.0.0, while its PLOAM serial was the configured
+one. The OLT then wrote CTC LOID auth status 2 and deactivated the ONU on
+every attempt. The 6.18.55 stack rewrites these attributes when the
+identity is applied, and registers on the same line.
+
+Rewrite vendor, version, serial, LOID and LOID password (ONU-G), the
+equipment ID (ONU2-G, still space-padded) and the image versions from the
+current identity whenever the OLT reads them. Also add
+print_hex_dump_debug of every OMCI PDU in and out, off unless dynamic
+debug turns it on.
+---
+ net/xpon/omci/core.c |  4 +++
+ net/xpon/omci/mib.c  | 71 ++++++++++++++++++++++++++++++++------------
+ 2 files changed, 56 insertions(+), 19 deletions(-)
+
+diff --git a/net/xpon/omci/core.c b/net/xpon/omci/core.c
+index 2b378bb0b..f306df0df 100644
+--- a/net/xpon/omci/core.c
++++ b/net/xpon/omci/core.c
+@@ -31,6 +31,8 @@ static void omci_send_pdu(struct xpon_omci_ctx *ctx, u8 *pdu, size_t len,
+ 	 * when QDMA_ETH_TXMSG_OAM_MASK is set, so pass 44-byte baseline PDUs
+ 	 * and (10 + body_len)-byte extended PDUs without a trailing MIC.
+ 	 */
++	print_hex_dump_debug("omci tx: ", DUMP_PREFIX_OFFSET, 16, 1, pdu, len,
++			     false);
+ 	xpon_ctrl_tx(&ctx->xpon->omci_chan, pdu, len,
+ 		     port_id ? port_id : ctx->omcc_gem_port,
+ 		     XPON_CTRL_F_OMCI | (extended ? XPON_CTRL_F_EXTENDED : 0));
+@@ -187,6 +189,8 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 		"xpon%u: OMCI rx: tid=%#06x mt=%u ar=%u dev=%#x class=%u inst=%#06x len=%zu port=%u\n",
+ 		xpon->id, tid, mt, ar, dev_id, class_id, entity_id, req_len,
+ 		port_id);
++	print_hex_dump_debug("omci rx: ", DUMP_PREFIX_OFFSET, 16, 1, req,
++			     req_len, false);
+ 
+ 	extended = (dev_id == XPON_OMCI_EXTENDED_DEV_ID);
+ 	if (extended) {
+diff --git a/net/xpon/omci/mib.c b/net/xpon/omci/mib.c
+index 03bb57fc1..ce0564dd1 100644
+--- a/net/xpon/omci/mib.c
++++ b/net/xpon/omci/mib.c
+@@ -151,11 +151,60 @@ int omci_mib_read_attr(struct omci_me_obj *obj, u8 attr_idx,
+ 	return sz;
+ }
+ 
++/*
++ * The identity attributes of ONU-G, ONU2-G and the software images. The
++ * baseline MIB is built at probe time, before userspace applies the real
++ * identity, so these are rewritten whenever the OLT reads them: otherwise
++ * ONU-G reports the driver's random development serial next to the real
++ * PLOAM serial, and a Huawei OLT fails the ONU's login on the mismatch.
++ */
++static void omci_mib_write_identity(struct omci_me_obj *obj,
++				    const struct xpon_identity *id)
++{
++	switch (obj->class_id) {
++	case OMCI_ME_ONU_G:
++		omci_mib_write_attr(obj, 0, id->vendor_id, 4);
++		omci_mib_write_attr(obj, 1, id->hw_version,
++				    strnlen(id->hw_version, 14));
++		omci_mib_write_attr(obj, 2, id->serial_number, 8);
++		omci_mib_write_attr(obj, 9, id->loid, strnlen(id->loid, 24));
++		omci_mib_write_attr(obj, 10, id->loid_password,
++				    strnlen(id->loid_password, 12));
++		break;
++	case OMCI_ME_ONU2_G: {
++		/*
++		 * Space-padded to the full 20 bytes, as stock ONUs send it:
++		 * a Nokia/ALCL OLT audits the attribute byte for byte.
++		 */
++		char eqid[20];
++
++		memset(eqid, ' ', sizeof(eqid));
++		memcpy(eqid, id->equipment_id,
++		       strnlen(id->equipment_id, sizeof(eqid)));
++		omci_mib_write_attr(obj, 0, eqid, sizeof(eqid));
++		break;
++	}
++	case OMCI_ME_SOFTWARE_IMAGE:
++		if (obj->entity_id < 2)
++			omci_mib_write_attr(obj, 0, id->sw_version[obj->entity_id],
++					    strnlen(id->sw_version[obj->entity_id], 14));
++		break;
++	}
++}
++
+ static void omci_mib_refresh_dynamic(struct xpon_omci_ctx *ctx,
+ 				     struct omci_me_obj *obj)
+ {
+ 	struct xpon_device *xpon = ctx->xpon;
+ 
++	if (obj->class_id == OMCI_ME_ONU_G || obj->class_id == OMCI_ME_ONU2_G ||
++	    obj->class_id == OMCI_ME_SOFTWARE_IMAGE) {
++		struct xpon_identity id;
++
++		xpon_device_get_identity(xpon, &id);
++		omci_mib_write_identity(obj, &id);
++	}
++
+ 	if (obj->class_id == OMCI_ME_ANI_G) {
+ 		struct xpon_optical_telemetry t = {};
+ 		__be16 rx_dbm, tx_dbm;
+@@ -1590,32 +1639,17 @@ void omci_mib_init_baseline(struct xpon_omci_ctx *ctx)
+ 	/* ME 256: ONU-G */
+ 	obj = omci_mib_create_obj(ctx, OMCI_ME_ONU_G, 0);
+ 	if (obj) {
+-		omci_mib_write_attr(obj, 0, id.vendor_id, 4);
+-		omci_mib_write_attr(obj, 1, id.hw_version,
+-				    strnlen(id.hw_version, 14));
+-		omci_mib_write_attr(obj, 2, id.serial_number, 8);
++		omci_mib_write_identity(obj, &id);
+ 		u8v = 0; /* Priority controlled */
+ 		omci_mib_write_attr(obj, 3, &u8v, 1);
+ 		omci_mib_write_attr(obj, 6, &u8v, 1); /* Admin unlocked */
+ 		omci_mib_write_attr(obj, 7, &u8v, 1); /* Oper enabled */
+-		omci_mib_write_attr(obj, 9, id.loid, strnlen(id.loid, 24));
+-		omci_mib_write_attr(obj, 10, id.loid_password,
+-				    strnlen(id.loid_password, 12));
+ 	}
+ 
+ 	/* ME 257: ONU2-G */
+ 	obj = omci_mib_create_obj(ctx, OMCI_ME_ONU2_G, 0);
+ 	if (obj) {
+-		/*
+-		 * Space-padded to the full 20 bytes, as stock ONUs send it:
+-		 * a Nokia/ALCL OLT audits the attribute byte for byte.
+-		 */
+-		char eqid[20];
+-
+-		memset(eqid, ' ', sizeof(eqid));
+-		memcpy(eqid, id.equipment_id,
+-		       strnlen(id.equipment_id, sizeof(eqid)));
+-		omci_mib_write_attr(obj, 0, eqid, sizeof(eqid));
++		omci_mib_write_identity(obj, &id);
+ 		omci_mib_write_attr(obj, 1, &omcc_ver, 1);
+ 		u8v = 1; /* AES-128 */
+ 		omci_mib_write_attr(obj, 3, &u8v, 1);
+@@ -1637,8 +1671,7 @@ void omci_mib_init_baseline(struct xpon_omci_ctx *ctx)
+ 	for (i = 0; i < 2; i++) {
+ 		obj = omci_mib_create_obj(ctx, OMCI_ME_SOFTWARE_IMAGE, i);
+ 		if (obj) {
+-			omci_mib_write_attr(obj, 0, id.sw_version[i],
+-					    strnlen(id.sw_version[i], 14));
++			omci_mib_write_identity(obj, &id);
+ 			u8v = (i == 0) ? 1 : 0;
+ 			omci_mib_write_attr(obj, 1, &u8v, 1); /* committed */
+ 			omci_mib_write_attr(obj, 2, &u8v, 1); /* active */
+-- 
+2.54.0 (Apple Git-157)
+
