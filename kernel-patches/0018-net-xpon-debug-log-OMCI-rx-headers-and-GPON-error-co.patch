@@ -1,0 +1,54 @@
+From 75ba15c8fdc0df872f5cba26543f502d87f238d5 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 14:46:19 +0800
+Subject: [PATCH] net: xpon: debug-log OMCI rx headers and GPON error counters
+
+Two dev_dbg lines for chasing registration drops, off unless dynamic
+debug turns them on: the header of every received OMCI PDU (tid, type,
+class, instance, length, GEM port), and the GEM HEC/CRC and GEM frame
+counters at each GPON state change, so errors inside the O5 window show.
+---
+ drivers/net/ethernet/airoha/airoha_xpon.c | 11 +++++++++++
+ net/xpon/omci/core.c                      |  4 ++++
+ 2 files changed, 15 insertions(+)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_xpon.c b/drivers/net/ethernet/airoha/airoha_xpon.c
+index 8b9533abf..cd841af2e 100644
+--- a/drivers/net/ethernet/airoha/airoha_xpon.c
++++ b/drivers/net/ethernet/airoha/airoha_xpon.c
+@@ -752,6 +752,17 @@ static void gpon_ploam_state_changed(struct xpon_device *xpon,
+ {
+ 	struct airoha_xpon *p = xpon_device_priv(xpon);
+ 
++	/* Downstream error counters at each state change: show whether GEM
++	 * header (HEC) errors pile up inside the O5 window.
++	 */
++	dev_dbg(p->dev,
++		"GPON O%u counters: hec1=%u hec2=%u hec_uc=%u crc=%u rx_gem=%u tx_gem=%u\n",
++		state, gpon_rr(p, GPON_DBG_GEM_HEC_ONE_ERR_CNT),
++		gpon_rr(p, GPON_DBG_GEM_HEC_TWO_ERR_CNT),
++		gpon_rr(p, GPON_DBG_GEM_HEC_UC_ERR_CNT),
++		gpon_rr(p, GPON_DBG_RX_CRC_ERR_CNT),
++		gpon_rr(p, GPON_DBG_RX_GEM_CNT),
++		gpon_rr(p, GPON_DBG_TX_GEM_CNT));
+ 	if (p->gpon_o5 && state != GPON_O5_OPERATION)
+ 		dev_dbg(p->dev,
+ 			"GPON leaving O5->O%u: tx_bst=%u tx_gem=%u rx_gem=%u eqd=%u(bit=%u) omci_id=%#x\n",
+diff --git a/net/xpon/omci/core.c b/net/xpon/omci/core.c
+index e60fdfc86..2b378bb0b 100644
+--- a/net/xpon/omci/core.c
++++ b/net/xpon/omci/core.c
+@@ -183,6 +183,10 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 	dev_id = req[3];
+ 	class_id = get_unaligned_be16(&req[4]);
+ 	entity_id = get_unaligned_be16(&req[6]);
++	dev_dbg(xpon->parent,
++		"xpon%u: OMCI rx: tid=%#06x mt=%u ar=%u dev=%#x class=%u inst=%#06x len=%zu port=%u\n",
++		xpon->id, tid, mt, ar, dev_id, class_id, entity_id, req_len,
++		port_id);
+ 
+ 	extended = (dev_id == XPON_OMCI_EXTENDED_DEV_ID);
+ 	if (extended) {
+-- 
+2.54.0 (Apple Git-157)
+
