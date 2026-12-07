@@ -1,0 +1,84 @@
+From 844884e1b039bac894f75e112286b5691aadb668 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 15:25:11 +0800
+Subject: [PATCH] net: xpon: omci: zero-pad the ONU2-G equipment ID except on
+ Nokia OLTs
+
+0006 space-pads ONU2-G Equipment ID for a Nokia/ALCL OLT. A Huawei OLT
+(SK-G7220, HG8145X6 identity) reads ONU-G, ONU2-G and both software
+images right after Request_Password, then writes CTC LOID auth status 2
+and deactivates the ONU, on every attempt. The 6.18.55 stack on the same
+line and identity trims the value and zero-pads it, and registers.
+
+Zero-pad by default, as before 0006, and space-pad once the effective
+profile is nokia-alcl (detected from OLT-G, or forced). Refresh the
+attribute when it is read, so the padding follows the profile.
+---
+ net/xpon/omci/mib.c | 33 +++++++++++++++++++++++----------
+ 1 file changed, 23 insertions(+), 10 deletions(-)
+
+diff --git a/net/xpon/omci/mib.c b/net/xpon/omci/mib.c
+index 03bb57fc1..036c3de57 100644
+--- a/net/xpon/omci/mib.c
++++ b/net/xpon/omci/mib.c
+@@ -151,6 +151,25 @@ int omci_mib_read_attr(struct omci_me_obj *obj, u8 attr_idx,
+ 	return sz;
+ }
+ 
++/*
++ * ONU2-G Equipment ID, padded to its 20 bytes. A Nokia/ALCL OLT audits it
++ * byte for byte and stock ONUs there send it space-padded. A Huawei OLT
++ * failed the login of an ONU that sent the space-padded value and accepted
++ * the zero-padded one the 6.18.55 stack sends, so spaces only once the OLT
++ * is known (or forced) to be Nokia.
++ */
++static void omci_mib_write_onu2g_eqid(struct xpon_omci_ctx *ctx,
++				      struct omci_me_obj *obj,
++				      const struct xpon_identity *id)
++{
++	char eqid[20];
++
++	memset(eqid, ctx->profile_effective == XPON_OLT_PROFILE_NOKIA_ALCL ?
++	       ' ' : 0, sizeof(eqid));
++	memcpy(eqid, id->equipment_id, strnlen(id->equipment_id, sizeof(eqid)));
++	omci_mib_write_attr(obj, 0, eqid, sizeof(eqid));
++}
++
+ static void omci_mib_refresh_dynamic(struct xpon_omci_ctx *ctx,
+ 				     struct omci_me_obj *obj)
+ {
+@@ -181,10 +200,13 @@ static void omci_mib_refresh_dynamic(struct xpon_omci_ctx *ctx,
+ 		if (ndev)
+ 			omci_mib_write_attr(obj, 0, ndev->dev_addr, ETH_ALEN);
+ 	} else if (obj->class_id == OMCI_ME_ONU2_G) {
++		struct xpon_identity id;
+ 		__be32 uptime = cpu_to_be32(
+ 			(u32)div_u64(ktime_to_ms(ktime_get_boottime()), 10));
+ 
+ 		omci_mib_write_attr(obj, 9, &uptime, 4);
++		xpon_device_get_identity(xpon, &id);
++		omci_mib_write_onu2g_eqid(ctx, obj, &id);
+ 	} else if (obj->class_id == OMCI_ME_CTC_LOID_AUTH) {
+ 		struct xpon_identity id;
+ 
+@@ -1606,16 +1628,7 @@ void omci_mib_init_baseline(struct xpon_omci_ctx *ctx)
+ 	/* ME 257: ONU2-G */
+ 	obj = omci_mib_create_obj(ctx, OMCI_ME_ONU2_G, 0);
+ 	if (obj) {
+-		/*
+-		 * Space-padded to the full 20 bytes, as stock ONUs send it:
+-		 * a Nokia/ALCL OLT audits the attribute byte for byte.
+-		 */
+-		char eqid[20];
+-
+-		memset(eqid, ' ', sizeof(eqid));
+-		memcpy(eqid, id.equipment_id,
+-		       strnlen(id.equipment_id, sizeof(eqid)));
+-		omci_mib_write_attr(obj, 0, eqid, sizeof(eqid));
++		omci_mib_write_onu2g_eqid(ctx, obj, &id);
+ 		omci_mib_write_attr(obj, 1, &omcc_ver, 1);
+ 		u8v = 1; /* AES-128 */
+ 		omci_mib_write_attr(obj, 3, &u8v, 1);
+-- 
+2.54.0 (Apple Git-157)
+
