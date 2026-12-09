@@ -28,6 +28,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- **Home page no longer shows "Error: USER_REQUEST"** when the internet is down. That code only means the box closed the login itself (for example after the fibre lost its light), not that the login failed.
 - **SSH and the web page sometimes broke on the new base (SK-G7220).** Now and then the router put 16 stray bytes at the start of its replies on the LAN ports, so SSH refused to connect and pages failed to load until it cleared. The send path that caused it is off on this chip; the system splits large sends itself instead. Test build.
 - **Fibre on the new base: the box tells the OLT its real identity.** When the OLT asked over OMCI, the box answered with placeholder values (vendor AIRH, model XPON-ONU, a random serial) instead of the ones in its fibre settings, because those were only applied after the answers were built. A Huawei OLT saw two different serials, failed the login and dropped the fibre a moment after it connected, over and over. Test build.
 - **Bridge mode is hardware-accelerated again.** On 0.6.0 the box forwarded bridged traffic (fibre to your own router) with the CPU, which capped speed and kept the CPU busy. The hardware path from 0.5 is back. Test build: please report your bridge-mode speeds.
