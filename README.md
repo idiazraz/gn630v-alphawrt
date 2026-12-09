@@ -31,7 +31,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-> **Status: early test builds.** Verified on hardware: booting from either bank, the persistent overlay, the LAN switch, Wi-Fi 6 on both bands, encrypted DNS, LuCI, installing from the stock web UI, and going back to stock. GPON registration has reached O5 on a live line; stable Internet service over fibre is still under test. Read [Recovery](docs/RECOVERY.md) before flashing.
+> **Status: active test builds.** Verified on hardware: dual-bank boot, persistent overlay, LAN switch, Wi-Fi 6 on both bands, encrypted DNS, Pi-hole, LuCI, stock web UI install, rollback to stock, and live GPON Internet on TIME and Unifi. Read [Recovery](docs/RECOVERY.md) before flashing. Other repos: [SK-G7220](https://github.com/idiazraz/alphawrt-sk-g7220) and [AlphaWRT Rescue](https://github.com/idiazraz/alphawrt-rescue).
 
 ---
 
@@ -58,7 +58,7 @@ There are two GN630V models. Go by the model marking on the label, not by the co
 | Fibre | GPON ONT: EN7571-class xPON MAC with an EN7570 laser driver |
 | Ethernet | 4x 1 Gbps LAN (internal MT7530 switch) |
 | Wi-Fi | Wi-Fi 6 AX3000, MediaTek MT7916 dual band: 2.4 GHz 2x2, 5 GHz 2x2 up to 160 MHz |
-| Phone | 1x TEL (FXS) port, not supported by AlphaWRT yet |
+| Phone | 1x TEL (FXS) port (experimental SIP/VoIP support; proprietary FXS driver not distributed in this repo) |
 | Buttons | Reset, WPS |
 | LEDs | Power, PON, LOS, Internet, Wi-Fi 2.4 GHz, Wi-Fi 5 GHz, LAN 1-4, TEL, VoIP, USB, WPS |
 | Console | UART, 115200 8N1, 3.3 V |
@@ -89,11 +89,8 @@ Two web interfaces, one login. Switch with the link at the top right.
 * **Installs from the stock web UI.** The image is a valid stock-format (HDR2) bank image, so the stock upgrade page takes it as it is.
 * **Real board support**, not a generic EN7523 build: GN630V partition map, MAC from the bootloader env, MT7916 calibration from flash, MT7530 switch, LEDs, and the FORESEE SPI-NAND driver backported from mainline.
 * **Wi-Fi that keeps working.** On first boot AlphaWRT reuses the network names, passwords and country from the stock settings, now as WPA2/WPA3. Each band gets its stock MAC, and 5 GHz runs at 160 MHz. Besides the guest network, the Wi-Fi page can add up to four more Wi-Fi names on your home network (multi-SSID), each with its own password, security and bands.
-* **Encrypted DNS by default.** dnsmasq serves the LAN and forwards to [dnsproxy](https://github.com/AdguardTeam/dnsproxy): DNS-over-QUIC and DNS-over-HTTPS (HTTP/3) upstreams, DNS-over-TLS fallback. To go back to the ISP's DNS, see the commands at the top of `/etc/uci-defaults/95_alphawrt_dns`.
+* **Encrypted DNS by default.** dnsmasq serves the LAN and forwards to [dnsproxy](https://github.com/AdguardTeam/dnsproxy): DNS-over-QUIC and DNS-over-HTTPS (HTTP/3) upstreams, DNS-over-TLS fallback. To switch back to your ISP's DNS, pick **Internet provider's** under **Network > DNS servers** (or see `/etc/uci-defaults/95_alphawrt_dns`).
 * **Flood protection for port forwards.** During a SYN flood on a forwarded port, the box answers connection attempts itself (SYN cookies) and passes only real clients to your device. Automatic by default; see [docs/FLOOD-PROTECTION.md](docs/FLOOD-PROTECTION.md).
-* **Two web interfaces.** Switch between them with the link at the top right.
-  * **Basic** (the default): Home, Wi-Fi, Devices and System pages, like the stock firmware's.
-  * **Advanced**: the full OpenWrt interface (LuCI).
 * **Quick Setup** (top bar, and the first page after the first login):
   * Presets come only from the project's own sources:
     * **Unifi (TM):** Internet PPPoE on VLAN 500, from this box's own stock firmware. Click **Use the identity saved by the stock firmware** if TM supplied and provisioned this GN630V.
@@ -130,11 +127,13 @@ The output lands in `openwrt/bin/targets/airoha/en7523/`.
 
 | Path | |
 |---|---|
-| `patches/` | patches on the pinned EN7523 tree: the GN630V board (dual bank, image, Wi-Fi/DNS defaults, xPON wiring) |
-| `package/` | `luci-theme-alphawrt` and `luci-app-alphawrt` (Quick Setup, Basic interface), copied into the tree as `package/alphawrt/` |
+| `patches/` | patches on the pinned OpenWrt tree: the GN630V board (dual bank, image, Wi-Fi/DNS defaults, xPON wiring) |
+| `kernel-patches/` | shared patches applied to the pinned `airoha_all` kernel (used by GN630V and SK-G7220) |
+| `feed-patches/` | small patches copied into OpenWrt package feeds (`giflib`, `baresip`) by `build.sh` |
+| `package/` | `alphawrt-ui` (Basic interface), `alphawrt-pihole`, `alphawrt-synproxy`, `alphawrt-voice`, `luci-app-alphawrt`, and `luci-theme-alphawrt`, copied into the tree as `package/alphawrt/` |
 | `config/gn630v.config` | build config seed |
 | `config/feeds.conf` | the feed commits the build uses |
-| `.github/workflows/build.yml` | Linux CI build with `build.sh`; run by hand with "repro" to build twice and compare |
+| `.github/workflows/build.yml` | PR lint/UI checks and Linux CI build with `build.sh`; run by hand with "repro" to build twice and compare |
 | `tools/` | UART/U-Boot helpers: chunked TFTP RAM boot, TFTP server, flash dump, image checker; `budget.py` (flash budget report, run by `build.sh`); `compare-test.sh` (stock vs AlphaWRT capture) |
 | `docs/` | [hardware and boot chain](docs/HARDWARE.md), [install](docs/INSTALL.md), [recovery](docs/RECOVERY.md), [ONT/ISP tester guide](docs/ONT-ISP-TESTER-GUIDE.md), [stock vs AlphaWRT testing](docs/STOCK-VS-ALPHAWRT.md), [hardware acceptance](docs/ACCEPTANCE.md), [roadmap](docs/ROADMAP.md) |
 
