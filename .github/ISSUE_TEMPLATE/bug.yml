@@ -1,0 +1,64 @@
+name: Bug report
+description: Report a problem on a Skyworth GN630V running AlphaWRT
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please fill in what you can. If your router is stuck or unreachable, check [docs/RECOVERY.md](https://github.com/idiazraz/gn630v-alphawrt/blob/main/docs/RECOVERY.md) or [AlphaWRT Rescue](https://github.com/idiazraz/alphawrt-rescue).
+
+  - type: dropdown
+    id: model
+    attributes:
+      label: Router model (check the bottom label)
+      options:
+        - GN630V AX3000 (white, 4x 1G LAN)
+        - GN630V AX3000 2.5G (black, 1x 2.5G + 4x 1G LAN)
+        - Other / not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: AlphaWRT version / build
+      description: From the System page or `cat /etc/openwrt_release`
+      placeholder: "e.g. 0.5.1 (r37113+198) or 0.6.0-test2"
+    validations:
+      required: true
+
+  - type: input
+    id: isp
+    attributes:
+      label: ISP, mode, and OLT vendor (if using fibre)
+      description: Include Router/Bridge mode and OLT vendor from the Fibre page (e.g. Huawei, ZTE, Nokia) if known
+      placeholder: "e.g. Unifi (TM), PPPoE VLAN 500, ZTEG OLT"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: flash_method
+    attributes:
+      label: How was AlphaWRT installed?
+      options:
+        - Stock web UI (tclinux-factory.bin)
+        - AlphaWRT sysupgrade (sysupgrade.bin)
+        - AlphaWRT Rescue / U-Boot TFTP
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What did you expect, what happened instead, and how can we reproduce it?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or diagnostics
+      description: Paste relevant lines from `logread`, `dmesg`, or the Fibre Diagnostics page (mask passwords/phone numbers before posting)
+      render: text

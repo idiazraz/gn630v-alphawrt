@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: SK-G7220 (Black / White) issues
+    url: https://github.com/idiazraz/alphawrt-sk-g7220/issues
+    about: Use this repository for the Skyworth SK-G7220
+  - name: AlphaWRT Rescue tool
+    url: https://github.com/idiazraz/alphawrt-rescue/issues
+    about: Recovery tool for reflashing Skyworth routers from the bootloader
