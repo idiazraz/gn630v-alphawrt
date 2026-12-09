@@ -154,7 +154,7 @@ export default {
 
 		const said = !wanUp && line.ispMessage(ln), tv = iptv(), ip = wan?.['ipv4-address']?.[0]?.address;
 		const gw = wan?.route?.find(r => r.target == '0.0.0.0')?.nexthop;
-		const errors = (wan?.errors || []).map(e => e.code);
+		const errors = (wan?.errors || []).map(e => e.code).filter(c => c != 'USER_REQUEST');	// the box's own ifdown, not a failure
 		return card('globe', 'Internet',
 			mode != 'router' && !registered ? badge('bad', 'Waiting for fibre') : wanUp ? badge('ok', 'Connected') : badge('warn', 'Not connected'),
 			rows([
