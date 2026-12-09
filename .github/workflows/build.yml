@@ -8,6 +8,9 @@ on:
     branches: [main]
     tags: ['v*']
     paths-ignore: ['docs/**', 'release-notes/**', '*.md']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['docs/**', 'release-notes/**', '*.md']
   workflow_dispatch:
     inputs:
       repro:
@@ -48,9 +51,33 @@ jobs:
       - run: package/alphawrt-ui/ui/build.sh --check
       - run: node package/alphawrt-ui/ui/check-line.mjs
 
+  lint:
+    # fast syntax checks for JS, shell scripts, and Python helpers
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check JavaScript syntax
+        run: |
+          find package tools -path '*/.cache/*' -prune -o -type f \( -name '*.js' -o -name '*.mjs' \) -print0 \
+            | xargs -0 -n1 node --check
+      - name: Check shell script syntax
+        run: |
+          sh -n build.sh
+          for f in tools/*.sh package/alphawrt-ui/ui/*.sh; do
+            sh -n "$f"
+          done
+          while IFS= read -r -d '' f; do
+            case "$(head -n 1 "$f" 2>/dev/null || true)" in
+              '#!/bin/sh'*|'#!/bin/ash'*) sh -n "$f" ;;
+            esac
+          done < <(find package -type f -print0)
+      - name: Check Python syntax
+        run: |
+          python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' tools/*.py
+
   build:
-    needs: key
-    if: ${{ !cancelled() && needs.key.result != 'failure' }}
+    needs: [key, ui, lint]
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.key.result != 'failure' && needs.ui.result == 'success' && needs.lint.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
