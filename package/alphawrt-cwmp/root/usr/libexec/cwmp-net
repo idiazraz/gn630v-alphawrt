@@ -5,8 +5,10 @@
 //       its firewall zone, from the stock TR069 WAN entry (VLAN, MTU). The
 //       interface has its own routing table, takes no DNS and adds no default
 //       route to main; the zone drops input except DHCP and connection
-//       requests. Refuses unless the box terminates the fibre itself (combo
-//       mode).
+//       requests. Works in the combo, half-bridge and bridge Quick Setup
+//       modes (only combo is tested). Refuses in router-only mode, when pon0
+//       itself is bridged (trunk: the bridge takes every frame on pon0), and
+//       when another device already uses the TR-069 VLAN.
 // down  removes them.
 //
 // Only the named sections below are touched, and network/firewall are
@@ -60,11 +62,30 @@ function base_mac() {
 function up() {
 	let c = uci.cursor();
 	let mode = c.get('alphawrt', 'setup', 'mode');
-	if (mode != null && mode != 'combo')
-		fail(sprintf('TR-069 needs Quick Setup mode "Fibre and router (combo)"; this box is in %s mode', mode));
+	if (mode == 'router')
+		fail('TR-069 needs the fibre: this box is in "Router only" mode');
+	if (mode != null && !(mode in [ 'combo', 'halfbridge', 'bridge' ]))
+		fail(sprintf('unknown Quick Setup mode %s', mode));
 	let st = stock.load();
 	if (!st.ok) fail('stock configuration unusable: ' + st.error);
 	let vid = st.mgmt.vid, dev = 'pon0.' + vid;
+
+	// trunk bridging: pon0 itself is a bridge port, so pon0.<vid> would never receive
+	let trunk = fs.access('/sys/class/net/pon0/master');
+	let used = false;
+	c.foreach('network', 'device', (d) => {
+		if (d['.name'] == 'cwmp_vlan') return;
+		let ports = type(d.ports) == 'array' ? d.ports : (d.ports ? [ d.ports ] : []);
+		if (d.type == 'bridge' && ('pon0' in ports)) trunk = true;
+		if (d.name == dev || (dev in ports)) used = true;
+	});
+	c.foreach('network', 'interface', (i) => {
+		if (i['.name'] != 'tr069' && i.device == dev) used = true;
+	});
+	if (trunk)
+		fail('pon0 is bridged as a whole (all VLANs passed to your router), so this box cannot have its own TR-069 VLAN');
+	if (used)
+		fail(sprintf('VLAN %d, the stock TR-069 VLAN, is already used by another connection on this box', vid));
 
 	let dv = { type: '8021q', ifname: 'pon0', vid: '' + vid, name: dev };
 	let mac = base_mac();

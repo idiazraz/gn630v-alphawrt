@@ -142,7 +142,7 @@ return view.extend({
 		s.addremove = false;
 
 		o = s.option(form.Flag, 'enabled', _('Enable'),
-			_('Sets up the TR-069 VLAN from the stock settings and starts reporting. Needs Quick Setup mode "Fibre and router (combo)".'));
+			_('Sets up the TR-069 VLAN from the stock settings and starts reporting. Works in the "Fibre and router" mode; "Fibre and your router" and "Fibre only" should work but are untested. Not available in "Router only" mode, or when the whole fibre connection is passed to your router.'));
 		o.rmempty = false;
 
 		return m.render().then(function(mapEl) {
