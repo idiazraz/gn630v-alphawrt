@@ -91,6 +91,7 @@ Two web interfaces, one login. Switch with the link at the top right.
 * **Wi-Fi that keeps working.** On first boot AlphaWRT reuses the network names, passwords and country from the stock settings, now as WPA2/WPA3. Each band gets its stock MAC, and 5 GHz runs at 160 MHz. Besides the guest network, the Wi-Fi page can add up to four more Wi-Fi names on your home network (multi-SSID), each with its own password, security and bands.
 * **Encrypted DNS by default.** dnsmasq serves the LAN and forwards to [dnsproxy](https://github.com/AdguardTeam/dnsproxy): DNS-over-QUIC and DNS-over-HTTPS (HTTP/3) upstreams, DNS-over-TLS fallback. To go back to the ISP's DNS, see the commands at the top of `/etc/uci-defaults/95_alphawrt_dns`.
 * **Flood protection for port forwards.** During a SYN flood on a forwarded port, the box answers connection attempts itself (SYN cookies) and passes only real clients to your device. Automatic by default; see [docs/FLOOD-PROTECTION.md](docs/FLOOD-PROTECTION.md).
+* **TR-069 for your ISP's app, read-only.** Off by default. When on, the box reports the fibre signal, optics temperature and connected devices to the ISP's management server with the stock firmware's own settings, and refuses every change the ISP asks for. See [docs/TR-069.md](docs/TR-069.md).
 * **Two web interfaces.** Switch between them with the link at the top right.
   * **Basic** (the default): Home, Wi-Fi, Devices and System pages, like the stock firmware's.
   * **Advanced**: the full OpenWrt interface (LuCI).

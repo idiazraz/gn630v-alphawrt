@@ -1,0 +1,6 @@
+# TR-069 client. The only local setting: everything else (ACS URL and
+# credentials, connection request, periodic inform, TR-069 VLAN, DeviceId)
+# is read from the stock firmware's partitions.
+
+config cwmp 'main'
+	option enabled '0'

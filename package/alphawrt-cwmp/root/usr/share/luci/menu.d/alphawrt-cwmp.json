@@ -1,0 +1,8 @@
+{
+	"admin/services/cwmp": {
+		"title": "TR-069",
+		"order": 60,
+		"action": { "type": "view", "path": "alphawrt/cwmp" },
+		"depends": { "acl": [ "alphawrt-cwmp" ] }
+	}
+}

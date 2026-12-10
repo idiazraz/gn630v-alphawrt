@@ -1,0 +1,45 @@
+// rpcd plugin alphawrt.cwmp, for the TR-069 page.
+//   status   client status, last connection request, the values read from
+//            stock (no passwords) and the tail of the ACS exchange log
+//   secrets  the stock ACS and connection-request passwords, for the page's
+//            Show button; own ACL group, and every call is logged
+
+'use strict';
+
+let fs = require('fs');
+let stock = require('cwmp.stock');
+
+const RUN = '/tmp/cwmp';
+
+function rjson(f) {
+	let s = fs.readfile(RUN + '/' + f);
+	return s ? json(s) : null;
+}
+
+function tail(path, n) {
+	let s = fs.readfile(path) ?? '';
+	let l = split(s, '\n');
+	return join('\n', slice(l, length(l) > n ? length(l) - n : 0));
+}
+
+const methods = {
+	status: {
+		call: function() {
+			return {
+				status: rjson('status.json'),
+				connreq: rjson('connreq.json'),
+				config: rjson('config.json') ?? stock.summary(stock.load()),
+				log: tail(RUN + '/rpc.log', 300),
+			};
+		}
+	},
+	secrets: {
+		call: function() {
+			let r = stock.load();
+			system(['logger', '-t', 'alphawrt-cwmp', 'TR-069 passwords revealed in the web interface']);
+			return { acs_password: r.acs?.password ?? null, connreq_password: r.connreq?.password ?? null };
+		}
+	}
+};
+
+return { 'alphawrt.cwmp': methods };
