@@ -16,6 +16,10 @@ Stock stays in the other bank. Preserve that stock bank as your rollback path. T
 
 If TM supplied and provisioned the same GN630V you are flashing, open Quick Setup, choose **Unifi (TM)**, then click **Use the identity saved by the stock firmware** on the fibre identity step. It copies the identity from this box's stock configuration, so you do not need to type those identity fields. This does not configure Internet or VLAN settings; set those for your own service. Do not use this option if the GN630V was not supplied and provisioned for your line.
 
+### Converge
+
+Open Quick Setup and choose **Converge (Philippines)**: it sets automatic IP (DHCP) on VLAN 10, as in the stock firmware. If the stock firmware is still in the other bank, it also fills in the GPON serial and the Internet VLAN from the stock configuration, and the fibre identity step says what it filled in. Otherwise enter the GPON serial printed on the label at the back of the GN630V; on the tested line Converge accepted the unit with it. Converge did not check the PLOAM password there: the stock firmware's is blank, so you can leave it empty. The stock firmware's TR-069 management VLAN 100 is not set up.
+
 ## The developer way: UART + U-Boot (with a full backup)
 Use this if you want a complete flash backup first (recommended), or the stock web UI isn't available.
 

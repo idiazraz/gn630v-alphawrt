@@ -8,6 +8,7 @@
 					"wan_mode",
 					"presets",
 					"stock_identity",
+					"stock_wan",
 					"pon_info",
 					"line",
 					"cpu"

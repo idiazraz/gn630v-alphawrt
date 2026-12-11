@@ -44,7 +44,7 @@ There are two GN630V models. Go by the model marking on the label, not by the co
 | | ![GN630V AX3000, white](docs/img/gn630v-ax3000.png) | ![GN630V 2.5G, black](docs/img/gn630v-2.5g.png) |
 | Colour | White | Black |
 | Wired ports | 4x 1 Gbps LAN | 1x 2.5Gbps LAN + 4x 1Gbps LAN |
-| AlphaWRT | **Supported**, tested on a live TIME line | **Work in progress.** No tested build yet, do not flash |
+| AlphaWRT | **Supported**, tested on live TIME and Converge lines | **Work in progress.** No tested build yet, do not flash |
 
 > **Do not flash this firmware on the 2.5G GN630V.** Builds in this repository are made for the AX3000 (white) model. The 2.5G has not been tested with them and may be incompatible.
 
@@ -58,7 +58,7 @@ There are two GN630V models. Go by the model marking on the label, not by the co
 | Fibre | GPON ONT: EN7571-class xPON MAC with an EN7570 laser driver |
 | Ethernet | 4x 1 Gbps LAN (internal MT7530 switch) |
 | Wi-Fi | Wi-Fi 6 AX3000, MediaTek MT7916 dual band: 2.4 GHz 2x2, 5 GHz 2x2 up to 160 MHz |
-| Phone | 1x TEL (FXS) port, not supported by AlphaWRT yet |
+| Phone | 1x TEL (FXS) port on some units (Converge's have none), not supported by AlphaWRT yet |
 | Buttons | Reset, WPS |
 | LEDs | Power, PON, LOS, Internet, Wi-Fi 2.4 GHz, Wi-Fi 5 GHz, LAN 1-4, TEL, VoIP, USB, WPS |
 | Console | UART, 115200 8N1, 3.3 V |
@@ -98,6 +98,7 @@ Two web interfaces, one login. Switch with the link at the top right.
   * Presets come only from the project's own sources:
     * **Unifi (TM):** Internet PPPoE on VLAN 500, from this box's own stock firmware. Click **Use the identity saved by the stock firmware** if TM supplied and provisioned this GN630V.
     * **TIME:** PPPoE on VLAN 499 and a Huawei HG8145X6 ONT profile, tested on a live TIME line.
+    * **Converge (Philippines):** automatic IP (DHCP) on VLAN 10, tested on a live Converge line with a Converge-supplied GN630V and its own GPON serial; Converge did not check the PLOAM password. When the stock firmware is still in the other bank, choosing it fills in the GPON serial and the Internet VLAN from it.
     * **Allo and others:** manual. No third-party ISP or ONT presets are bundled.
   * Once the fibre registers, Quick Setup uses the Internet VLAN the ISP's OLT provisions.
   * **Your own serial number and PLOAM password**, or the identity the stock firmware saved, plus PPPoE, Wi-Fi and the admin password.
