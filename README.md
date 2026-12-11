@@ -12,6 +12,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/idiazraz/gn630v-alphawrt/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/idiazraz/gn630v-alphawrt/actions/workflows/tests.yml/badge.svg"></a>
+  <a href="https://github.com/idiazraz/gn630v-alphawrt/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/idiazraz/gn630v-alphawrt/actions/workflows/codeql.yml/badge.svg"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/idiazraz/gn630v-alphawrt"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/idiazraz/gn630v-alphawrt/badge"></a>
+  <a href="https://github.com/idiazraz/gn630v-alphawrt/releases"><img alt="Release" src="https://img.shields.io/github/v/release/idiazraz/gn630v-alphawrt?include_prereleases&sort=semver"></a>
   <img alt="status: early test builds" src="https://img.shields.io/badge/status-early%20test%20builds-orange">
   <img alt="SoC: Airoha AN7529CT" src="https://img.shields.io/badge/SoC-AN7529CT-blue">
   <img alt="OpenWrt kernel 6.18" src="https://img.shields.io/badge/kernel-6.18-informational">
@@ -147,3 +151,11 @@ The output lands in `openwrt/bin/targets/airoha/en7523/`.
 
 ## License
 GPL-2.0, like OpenWrt; `package/luci-theme-alphawrt` is Apache-2.0, like LuCI. No proprietary firmware is part of this repository: the MT7916 firmware comes from OpenWrt's mt76 package, and the NPU firmware is OpenNPU, built from source.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
