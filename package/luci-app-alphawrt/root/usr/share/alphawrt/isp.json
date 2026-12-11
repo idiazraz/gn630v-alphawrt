@@ -26,6 +26,18 @@
 		"source": "live TIME line, 2026-10-25"
 	},
 	{
+		"id": "converge",
+		"name": "Converge (Philippines)",
+		"proto": "dhcp",
+		"vlan": 10,
+		"omcc_version": "",
+		"olt_profile": "auto",
+		"note": "Tested on a live Converge line with a Converge-supplied GN630V: Internet is automatic IP (DHCP) on VLAN 10, the same as in the GN630V's own stock firmware, which also has a TR-069 management VLAN 100 that Quick Setup does not set up. Converge accepted the unit with its own GPON serial (on the label at the back): enter it below. Converge did not check the PLOAM password on the tested line; the stock firmware's is blank, so you can leave it empty. Converge's GN630V has no phone (TEL) port.",
+		"stock_identity": false,
+		"short": "Converge",
+		"source": "live Converge line, 2026-12-09"
+	},
+	{
 		"id": "allo",
 		"name": "Allo (manual VLAN)",
 		"proto": "dhcp",
