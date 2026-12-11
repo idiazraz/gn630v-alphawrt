@@ -33,7 +33,7 @@ jobs:
       - run: |
           openssl ecparam -name prime256v1 -genkey -noout -out private-key.pem
           openssl ec -in private-key.pem -pubout -out public-key.pem
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: repro-key
           path: '*-key.pem'
@@ -44,7 +44,7 @@ jobs:
     # passes its self-check
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: package/alphawrt-ui/ui/build.sh --check
       - run: node package/alphawrt-ui/ui/check-line.mjs
 
@@ -57,7 +57,7 @@ jobs:
       matrix:
         copy: ${{ fromJSON(inputs.repro && '[1, 2]' || '[1]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: alphawrt
 
@@ -78,14 +78,14 @@ jobs:
       # empty, so the comparison doesn't depend on an earlier run.
       - name: Compiler cache
         if: ${{ !inputs.repro }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: openwrt/.ccache
           key: ccache-${{ github.sha }}
           restore-keys: ccache-
 
       - if: inputs.repro
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: repro-key
           path: openwrt
@@ -99,7 +99,7 @@ jobs:
         working-directory: openwrt/bin/targets/airoha/en7523
         run: sha256sum *.bin *.manifest | tee SHA256SUMS
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gn630v-${{ matrix.copy }}
           if-no-files-found: error
@@ -114,7 +114,7 @@ jobs:
     if: inputs.repro
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: gn630v-*
       - run: diff gn630v-1/SHA256SUMS gn630v-2/SHA256SUMS
