@@ -98,7 +98,7 @@ Two web interfaces, one login. Switch with the link at the top right.
   * Presets come only from the project's own sources:
     * **Unifi (TM):** Internet PPPoE on VLAN 500, from this box's own stock firmware. Click **Use the identity saved by the stock firmware** if TM supplied and provisioned this GN630V.
     * **TIME:** PPPoE on VLAN 499 and a Huawei HG8145X6 ONT profile, tested on a live TIME line.
-    * **Converge (Philippines):** automatic IP (DHCP) on VLAN 10, tested on a live Converge line with a Converge-supplied GN630V and its own GPON serial; Converge did not check the PLOAM password.
+    * **Converge (Philippines):** automatic IP (DHCP) on VLAN 10, tested on a live Converge line with a Converge-supplied GN630V and its own GPON serial; Converge did not check the PLOAM password. When the stock firmware is still in the other bank, choosing it fills in the GPON serial and the Internet VLAN from it.
     * **Allo and others:** manual. No third-party ISP or ONT presets are bundled.
   * Once the fibre registers, Quick Setup uses the Internet VLAN the ISP's OLT provisions.
   * **Your own serial number and PLOAM password**, or the identity the stock firmware saved, plus PPPoE, Wi-Fi and the admin password.

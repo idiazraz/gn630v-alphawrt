@@ -18,7 +18,7 @@ If TM supplied and provisioned the same GN630V you are flashing, open Quick Setu
 
 ### Converge
 
-Open Quick Setup and choose **Converge (Philippines)**: it sets automatic IP (DHCP) on VLAN 10, as in the stock firmware. On the fibre identity step, enter the GPON serial printed on the label at the back of the GN630V; on the tested line Converge accepted the unit with it. Converge did not check the PLOAM password there: the stock firmware's is blank, so you can leave it empty. The stock firmware's TR-069 management VLAN 100 is not set up.
+Open Quick Setup and choose **Converge (Philippines)**: it sets automatic IP (DHCP) on VLAN 10, as in the stock firmware. If the stock firmware is still in the other bank, it also fills in the GPON serial and the Internet VLAN from the stock configuration, and the fibre identity step says what it filled in. Otherwise enter the GPON serial printed on the label at the back of the GN630V; on the tested line Converge accepted the unit with it. Converge did not check the PLOAM password there: the stock firmware's is blank, so you can leave it empty. The stock firmware's TR-069 management VLAN 100 is not set up.
 
 ## The developer way: UART + U-Boot (with a full backup)
 Use this if you want a complete flash backup first (recommended), or the stock web UI isn't available.
