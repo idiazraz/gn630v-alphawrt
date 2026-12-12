@@ -4,8 +4,9 @@
 # event (registration state, PLOAM and OMCI news from the xpon driver,
 # light, line errors, Internet up/down); every 60 s it adds one history
 # line and checks the bit error rate against the OLT's SD/SF thresholds.
-# Everything stays in RAM under /tmp/alphawrt, so the flash is never
-# written.
+# History stays in RAM under /tmp/alphawrt. Events are also kept on
+# flash (a few a day; line errors at most one per 15 min), so after a
+# reboot or a power cut the Fibre page still shows what led up to it.
 #
 # LEDs, as the stock firmware does them:
 #   PON       on while the fibre has light; off with no light or when the
@@ -23,6 +24,7 @@
 D=/tmp/alphawrt
 HIST=$D/line.hist
 EVENTS=$D/events.log
+KEEP=/etc/alphawrt/events.log
 THR=$D/thresholds
 # xpon-agent on builds from upstream airoha, omci-agent on the others
 if [ -f /usr/share/rpcd/ucode/xpon.agent ]; then
@@ -31,15 +33,21 @@ else
 	AG=omci.agent MIBGET=mib_get
 fi
 
-mkdir -p $D
+mkdir -p $D ${KEEP%/*}
+touch $KEEP
+# after a reboot, start from the events before it
+[ -s $EVENTS ] || cp $KEEP $EVENTS
 
 ev() {
-	echo "$(date '+%F %T') $*" >> $EVENTS
+	echo "$(date '+%F %T') $*" | tee -a $KEEP >> $EVENTS
 	trim
 }
 
 trim() {
-	[ $(wc -l < $EVENTS) -gt 300 ] && { tail -n 200 $EVENTS > $EVENTS.t; mv $EVENTS.t $EVENTS; }
+	local f
+	for f in $EVENTS $KEEP; do
+		[ $(wc -l < $f) -gt 300 ] && { tail -n 200 $f > $f.t; mv $f.t $f; }
+	done
 }
 
 cnt() { /usr/libexec/alphawrt-counters | sed -n "s/^$1=//p"; }
@@ -145,7 +153,8 @@ kernel() {
 		/GPON O4 EqD: / && match($0, /byte_delay=[0-9]+/) { print t, u, "eqd", substr($0, RSTART + 11, RLENGTH - 11) }
 		/GPON O5 EqD adjustment/ && match($0, /delta=-?[0-9]+/) { print t, u, "reranged", substr($0, RSTART + 6, RLENGTH - 6) }
 		/OMCI MIB reset/ { print t, u, "mib" }
-		/dying-gasp interrupt/ { print t, u, "gasp" }'
+		/dying-gasp interrupt/ { print t, u, "gasp" }
+		/restarting the PON/ && match($0, /for [0-9]+ s/) { print t, u, "regwd", substr($0, RSTART + 4, RLENGTH - 6) }'
 }
 
 # pado <epoch>: PPPoE discovery timeouts (no PADO: nobody answered) since then
@@ -224,8 +233,10 @@ while :; do
 			;;
 		gasp)
 			m="power failing: dying gasp sent to the ISP" ;;
+		regwd)
+			m="fibre: light but no registration for $a s; restarted the fibre link (as a reboot would)" ;;
 		esac
-		[ -n "$m" ] && echo "$(date -d @$t '+%F %T') $m" >> $EVENTS
+		[ -n "$m" ] && echo "$(date -d @$t '+%F %T') $m" | tee -a $KEEP >> $EVENTS
 	done <<-EOF
 	$(kernel)
 	EOF
@@ -236,9 +247,18 @@ while :; do
 	w=$(awk -v p=$rx -v lo=$lo 'BEGIN { print (p > 0 && 100 * log(p / 1e6) / log(10) < lo) ? 1 : 0 }')
 	[ "$w" != "$weak" ] && { [ -n "$weak" ] && [ "$w" = 1 ] && ev "light is weak: $(dbm $rx)"; weak=$w; }
 
+	# Counters jump while the receiver locks on after boot or a LOS: that
+	# burst isn't line damage, so the first 30 s of O5 only move the base.
+	# After that, report at most once per 15 min, so steady errors can't
+	# push the other events out of the log.
 	e="$(cnt hec_uncorrectable) $(cnt bip_errors) $(cnt lof) $(cnt rx_crc_errors)"
-	[ -n "$errs" ] && [ "$e" != "$errs" ] && ev "line errors: uncorrectable HEC/BIP/LOF/CRC now $e (was $errs)"
-	errs=$e
+	now=$(date +%s)
+	if [ -z "$errs" ] || [ "$st" != 5 ] || [ $((now - o5at)) -lt 30 ]; then
+		errs=$e errat=$now
+	elif [ "$e" != "$errs" ] && [ $((now - errat)) -ge 900 ]; then
+		ev "line errors: uncorrectable HEC/BIP/LOF/CRC now $e (was $errs $(((now - errat) / 60)) min ago)"
+		errs=$e errat=$now
+	fi
 
 	w=$(ifstatus wan 2>/dev/null | jsonfilter -e @.up 2>/dev/null)
 	w=${w:-false}
