@@ -1,0 +1,19 @@
+#!/bin/sh
+# Keep the system log for what matters on every model.
+# - dnsproxy logs every failed lookup while the WAN is down, several lines per
+#   client query, and rotates everything else out within minutes of an outage:
+#   the very lines needed to see why it went down. Its own log goes to
+#   /dev/null (the GN630V had this in its target defaults only, so the
+#   SK-G7220 kept flooding). An explicit log_file is kept.
+# - busybox crond logs every job it starts at error level (one line a minute
+#   per job); level 9 keeps it quiet. A level already set is kept.
+
+if uci -q get dnsproxy.global >/dev/null && [ -z "$(uci -q get dnsproxy.global.log_file)" ]; then
+	uci -q set dnsproxy.global.log_file=/dev/null
+	uci -q commit dnsproxy
+fi
+if [ -z "$(uci -q get system.@system[0].cronloglevel)" ]; then
+	uci -q set system.@system[0].cronloglevel=9
+	uci -q commit system
+fi
+exit 0
