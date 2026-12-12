@@ -1,0 +1,34 @@
+#!/bin/sh
+# When the ISP hands out a new IPv6 prefix (TIME does on every PPPoE
+# reconnect: a fibre drop, a reboot), odhcpd marks the old one deprecated,
+# but devices keep their open connections on it. The ISP drops everything
+# from the old prefix without a word, so those connections hang until the
+# app times out (YouTube comments that never load, a page that spins).
+# Traffic from a deprecated LAN prefix is refused at once instead: a TCP
+# reset, or ICMPv6 "source address failed policy" (RFC 4443 code 5, as
+# RFC 8978 suggests), so apps reconnect from the new prefix within a second.
+# Its own table, so fw4 reloads leave it alone; rebuilt on every interface
+# change. Off with: uci set network.globals.alphawrt_stale6=0
+# STALE6_DRY=1 prints the rules instead of loading them (tests).
+
+case "$ACTION" in ifup|ifupdate|ifdown) ;; *) [ -n "$STALE6_DRY" ] || exit 0 ;; esac
+command -v nft >/dev/null || exit 0
+
+set=
+[ "$(uci -q get network.globals.alphawrt_stale6)" = 0 ] ||
+for p in $(ip -6 -o addr show scope global deprecated 2>/dev/null |
+	awk '$2 !~ /^(pppoe-|wan|pon|lo$)/ && $4 ~ /^[23]/ { print $4 }'); do
+	set="$set${set:+, }$p"
+done
+
+rules="table inet alphawrt_stale6
+delete table inet alphawrt_stale6"
+[ -n "$set" ] && rules="$rules
+table inet alphawrt_stale6 {
+	chain forward {
+		type filter hook forward priority filter - 5; policy accept;
+		ip6 saddr { $set } meta l4proto tcp reject with tcp reset
+		ip6 saddr { $set } reject with icmpv6 type policy-fail
+	}
+}"
+if [ -n "$STALE6_DRY" ]; then echo "$rules"; else echo "$rules" | nft -f -; fi
