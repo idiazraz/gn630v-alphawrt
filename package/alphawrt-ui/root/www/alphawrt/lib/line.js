@@ -195,7 +195,10 @@ export default {
 		    thr = line.thr, RX_MIN = thr.rxMin, RX_LOW = thr.rxMin + 3, RX_MAX = thr.rxMax,
 		    /* BIP is judged by its rate against the OLT's alarms when the
 		     * frame count is known, else any BIP error counts */
-		    hard = e.hecu + e.lof + e.crc + (ber == null ? e.bip : 0),
+		    /* BIP covers every bit on the fibre: CRC errors with BIP clean
+		     * were damaged before the fibre (ISP side), not by it */
+		    crcOnly = ber != null && e.bip == 0 && e.hecu + e.lof == 0 && e.crc > 0,
+		    hard = e.hecu + e.lof + (crcOnly ? 0 : e.crc) + (ber == null ? e.bip : 0),
 		    light = this.fmtDbm(st.bosa_rx_power_nw), said = this.ispMessage(line),
 		    drops = this.recent(line, /Deactivate_ONU-ID/, 900).length;
 
@@ -235,6 +238,10 @@ export default {
 					text: fmt('The bit error rate (%s) in the last 15 minutes is past the ISP\'s signal-fail alarm (1e-%d) and the light is low (%s): the fibre or connector on your side is the likely cause (bend, dirt or damage).', this.fmtBer(ber), thr.sf, light) }
 				: { level: 'bad', title: 'Signal failing with good light',
 					text: fmt('The bit error rate (%s) in the last 15 minutes is past the ISP\'s signal-fail alarm (1e-%d) although the light is normal (%s). That points to the ISP\'s side. Download the report and send it to the ISP.', this.fmtBer(ber), thr.sf, light) };
+
+		if (crcOnly)
+			return { level: 'warn', title: 'Clean fibre, damaged frames from the ISP',
+				text: fmt('%d frames arrived with a bad checksum (CRC) in the last 15 minutes, but the fibre itself had no bit errors (BIP 0 over %d frames, light %s). The frames were damaged before they reached the fibre: the ISP\'s OLT or network, not your line or connector. Download the report and send it to the ISP.', e.crc, e.frames, light) };
 
 		if (hard > 0)
 			return d < RX_LOW

@@ -12,9 +12,14 @@ How this file is kept:
 ## Unreleased
 
 ### Fixed
+- **Line-error events no longer flood the Fibre log.** A slow trickle of errors added an event every 2 seconds and pushed everything else out. Errors are now reported at most once per 15 minutes, and the burst counted while the box locks onto the fibre after a start or a drop is no longer reported as line damage.
 - **Home page no longer shows "Error: USER_REQUEST"** when the internet is down. That code only means the box closed the login itself (for example after the fibre lost its light), not that the login failed.
 - **Pi-hole: "Update gravity" ended with a "Permission denied" error.** The lists were updated anyway; the error is gone and the box no longer rewrites its saved Pi-hole settings when nothing changed ([#15](https://github.com/idiazraz/gn630v-alphawrt/issues/15)).
 - **iPhones and Macs said the network "isn't compatible with iCloud Private Relay"** while Pi-hole was on. Private Relay now works. While it is on, Safari and the app traffic Apple relays look up names through Apple, so Pi-hole does not filter them. "Stop devices skipping Pi-hole" still turns Private Relay off on your network.
+
+### Changed
+- **Fibre events are kept across a reboot.** The Fibre page event log used to live in memory only, so a reboot or power cut wiped what led up to it. Events are now also saved on the box (a few a day), so after a restart you can still see what happened before.
+- **Fibre page tells ISP-side damage from fibre damage.** When frames arrive with bad checksums (CRC) but the fibre itself has no bit errors, the page now says the damage happened before the fibre, at the ISP, instead of blaming your line or connector.
 
 ## 0.5.0 (2026-11-15)
 
