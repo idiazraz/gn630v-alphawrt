@@ -1,0 +1,40 @@
+From 396cef47c67b3515a678bb3f96fbe3758dae2c9b Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 22:22:54 +0800
+Subject: [PATCH] net: xpon: never log another ONU's serial number
+
+Every Assign_ONU-ID for another ONU on the splitter went to the kernel log
+at info level with that ONU's full serial number, next to our own. On
+OLTs that admit an ONU by serial alone, that is enough to take over a
+neighbour's line, and these logs end up in bug reports and tester
+pastes. Log the vendor code only.
+---
+ net/xpon/ploam/fsm.c | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/net/xpon/ploam/fsm.c b/net/xpon/ploam/fsm.c
+index 389b7a7af..6fe1d3480 100644
+--- a/net/xpon/ploam/fsm.c
++++ b/net/xpon/ploam/fsm.c
+@@ -696,11 +696,14 @@ void xpon_ploam_gpon_rx(struct xpon_device *xpon,
+ 				"xpon%u: GPON Assign_ONU-ID=%u (SN %8phN)\n",
+ 				xpon->id, assigned, &msg->content[1]);
+ 		} else {
++			/*
++			 * Another ONU on the splitter. Its serial is all some
++			 * OLTs need to admit it, and logs get shared: only the
++			 * vendor code goes in the log, never the serial.
++			 */
+ 			dev_info_ratelimited(xpon->parent,
+-					     "xpon%u: GPON Assign_ONU-ID=%u ignored (SN %8phN != %8phN)\n",
+-					     xpon->id, assigned,
+-					     &msg->content[1],
+-					     id.serial_number);
++					     "xpon%u: GPON Assign_ONU-ID=%u for another ONU (vendor %4pE)\n",
++					     xpon->id, assigned, &msg->content[1]);
+ 		}
+ 		break;
+ 	}
+-- 
+2.54.0 (Apple Git-157)
+
