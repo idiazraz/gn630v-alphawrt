@@ -1,0 +1,66 @@
+From b509178029cba50dfa8c72f0f513ae90bc3c9dda Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 23:24:15 +0800
+Subject: [PATCH] net: airoha: ppe: offload GPON flows on AN7581 too
+
+The PPE refused every flow that enters or leaves the GPON port on AN7581
+(airoha_ppe_vlan_path() only let EN7523 and AN7552 through), and the
+GEM/T-CONT tags a bound upstream frame needs were only filled on those
+two SoCs. On the SK-G7220 (AN7581, GPON WAN) no internet flow ever bound:
+0 BND entries, 0 HW_OFFLOAD, everything in the software flowtable.
+
+Let AN7581 through both gates. The tags match the vendor SDK for AN7581:
+the FOE EtherType carries the GEM port ID, channel and NBQ the T-CONT.
+The same change on the old 6.18.55 driver (GEM 400, VLAN 499, PPPoE,
+Huawei OLT) bound 48 flows with the CPU 95 % idle; without the tags,
+bound upstream frames left untagged and TCP stalled under 30 KB/s.
+Other SoCs are unchanged until tested on a GPON line.
+---
+ drivers/net/ethernet/airoha/airoha_ppe.c | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_ppe.c b/drivers/net/ethernet/airoha/airoha_ppe.c
+index 46d7408b6..ada393d40 100644
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -902,8 +902,13 @@ static int airoha_ppe_vlan_path(struct airoha_eth *eth, struct flow_rule *rule,
+ 	if (!airoha_ppe_vlan_affected(path))
+ 		return 0;
+ 
++	/*
++	 * GPON flows need the GEM/T-CONT tags in the FOE (see
++	 * airoha_ppe_foe_entry_prepare()). AN7581 takes the same tags as
++	 * EN7523 (vendor SDK; tested on the SK-G7220 behind a Huawei OLT).
++	 */
+ 	if (eth->soc->foe_format != AIROHA_FOE_FORMAT_V1 &&
+-	    !airoha_is(eth, airoha_en7523, airoha_an7552))
++	    !airoha_is(eth, airoha_en7523, airoha_an7552, airoha_en7581))
+ 		return -EOPNOTSUPP;
+ 
+ 	if (path->ingress_xpon && path->egress_xpon)
+@@ -1620,7 +1625,12 @@ static int airoha_ppe_foe_entry_prepare(struct airoha_eth *eth,
+ 				return -EINVAL;
+ 			}
+ 
+-			if (airoha_is(eth, airoha_en7523, airoha_an7552) &&
++			/* Without the GEM/T-CONT tags a bound upstream frame
++			 * leaves GDM2 untagged and the OLT drops it: TCP
++			 * stalls as soon as its ACKs bind.
++			 */
++			if (airoha_is(eth, airoha_en7523, airoha_an7552,
++				      airoha_en7581) &&
+ 			    test_bit(AIROHA_DEV_F_XPON_MANAGED, &dev->flags) &&
+ 			    dev->xpon_mode == XPON_MODE_GPON) {
+ 				int ret;
+@@ -1754,7 +1764,7 @@ static int airoha_ppe_foe_entry_prepare(struct airoha_eth *eth,
+ 		l2->etype = BIT(dsa_port);
+ 		l2->etype |= !data->vlan.num ? BIT(15) : 0;
+ 	} else if (xpon_flow) {
+-		/* EN7523 reuses the FOE EtherType field as the GPON GEM tag. */
++		/* The FOE EtherType field carries the GPON GEM tag. */
+ 		l2->etype = xpon.gem_port_id;
+ 	} else if (data->pppoe.num) {
+ 		l2->etype = ETH_P_PPP_SES;
+-- 
+2.54.0 (Apple Git-157)
+
