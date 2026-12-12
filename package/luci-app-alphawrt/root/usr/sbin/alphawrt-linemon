@@ -345,6 +345,11 @@ while :; do
 		fi
 		pb=$b pf=$f
 	fi
+	# No RTC: at boot sysfixtime sets the clock to the newest file in /etc,
+	# and a power cut loses unsynced writes, so the Black once booted 17 h
+	# behind and stayed there until NTP (never, if the fibre stays down).
+	# Touching the event log every 30 min keeps that error under 30 min.
+	[ $((n % 900)) = 0 ] && touch $KEEP && sync $KEEP
 	n=$((n + 1))
 	sleep 2 &
 	wait $!
