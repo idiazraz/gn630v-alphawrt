@@ -12,6 +12,7 @@ How this file is kept:
 ## Unreleased
 
 ### Fixed
+- **After a power cut the clock starts close to the right time.** With no clock battery, the router guessed the time from its newest saved file, and after one power cut it started 17 hours behind until it reached the internet. Every event during an outage got the wrong time. The router now saves a time marker every 30 minutes.
 - **Outages no longer wipe the system log.** While the internet was down, the encrypted-DNS helper logged every failed lookup and pushed everything else out of the log within minutes, including the lines that show why it went down. Its log is now off on every model, as it already was on the GN630V, and the scheduled-task lines that filled the log every minute are gone too.
 - **Line-error events no longer flood the Fibre log.** A slow trickle of errors added an event every 2 seconds and pushed everything else out. Errors are now reported at most once per 15 minutes, and the burst counted while the box locks onto the fibre after a start or a drop is no longer reported as line damage.
 - **Home page no longer shows "Error: USER_REQUEST"** when the internet is down. That code only means the box closed the login itself (for example after the fibre lost its light), not that the login failed.
