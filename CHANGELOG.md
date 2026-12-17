@@ -33,6 +33,7 @@ How this file is kept:
 ### Fixed
 - Half-bridge: when your provider gives a new IP address, your router now gets it again. Before, it was refused as "in use" and the router stayed offline until the next reconnect.
 - Half-bridge on a one-port box (GN630E): the box stays reachable at 192.168.100.1 from behind your router.
+- Quick Setup no longer turns Pi-hole on by default on boxes with little memory (GN630E); it is still offered.
 - **Quick Setup opens on every login until it’s done.** Before, it opened once per browser tab, so a tab that had already skipped it never showed it again.
 - **No Wi-Fi on screen for boxes without Wi-Fi** (GN630E): the Wi-Fi page, its dock tab (Fibre takes its place), the Home card and the Quick Setup Wi-Fi step are hidden.
 - **Wi-Fi client mode works.** A Wi-Fi interface set to client (station) mode, used to get the internet from another Wi-Fi network, never came up: the log said "Could not set the interface flags" and the interface was removed again, though it had come up fine. It now connects and gets an address ([#24](https://github.com/idiazraz/gn630v-alphawrt/issues/24)).

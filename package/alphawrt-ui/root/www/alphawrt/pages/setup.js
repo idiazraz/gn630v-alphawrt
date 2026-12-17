@@ -51,7 +51,7 @@ function normalizeSerial(v) {
 }
 
 let wanSwitch = {};
-let d, presets, onts, phStatus, phPresets, first, noPassword, cur, err, fibre, root;
+let d, presets, onts, phStatus, phPresets, first, noPassword, lowMem, cur, err, fibre, root;
 
 const preset = () => presets.find(p => p.id == d.isp);
 /* bridge mode: the main router's address next to the box's 192.168.100.1 (issues/0008) */
@@ -158,9 +158,9 @@ const STEPS = {
 			];
 			return [
 				h('div', { class: 'space-y-3' },
-					card('pihole', '1', 'Yes, turn on Pi-hole (Recommended)',
-						'Blocks ads and malicious domains automatically across all your devices using Hagezi blocklists.',
-						h('span', { class: 'badge badge-soft badge-primary badge-sm' }, 'Recommended')),
+					card('pihole', '1', lowMem ? 'Yes, turn on Pi-hole' : 'Yes, turn on Pi-hole (Recommended)',
+						lowMem ? 'Blocks ads and malicious domains for your devices. This box has little memory: Pi-hole uses a good share of it.' : 'Blocks ads and malicious domains automatically across all your devices using Hagezi blocklists.',
+						!lowMem && h('span', { class: 'badge badge-soft badge-primary badge-sm' }, 'Recommended')),
 					card('pihole', '0', 'No, use standard DNS',
 						'No ad blocking. You can turn it on later on the Pi-hole page.')),
 				d.mode == 'bridge' && d.pihole == '1' && note('alert-info', 'info', [
@@ -728,6 +728,9 @@ export default {
 		const conf = uci.get('xpon', 'main') ? 'xpon' : 'omci';
 		d = Object.fromEntries(IDENTITY.map(k => [ k, uci.get(conf, 'main', k) || '' ]));
 		const piholeOn = uci.get('pihole', 'main', 'enabled') == '1';
+		/* Pi-hole's lists take tens of MB: on a small box (the GN630E: 188 MB for
+		 * Linux) it is offered, not turned on by default */
+		lowMem = ((await maybe('system', 'info', {}, null))?.memory?.total || Infinity) < 300e6;
 		Object.assign(d, {
 			isp: uci.get('alphawrt', 'setup', 'isp') || '', mode, port: /^lan/.test(port) ? port : 'lan1',
 			proto: uci.get('network', 'wan', 'proto') || 'pppoe', vlan: m?.[2] || '',
@@ -735,7 +738,7 @@ export default {
 			country_saved: wifiRadios().find(r => r.country && r.country != '00')?.country,
 			country: wifiRadios().find(r => r.country && r.country != '00')?.country || 'MY',
 			wifi_keep: mode == 'bridge' && uci.get('wireless', 'default_radio0', 'disabled') != '1', tz: true, pw1: '', pw2: '', root_password: '',
-			pihole: first ? '1' : (piholeOn ? '1' : '0'),
+			pihole: first && !lowMem ? '1' : (piholeOn ? '1' : '0'),
 			pihole_preset: uci.get('pihole', 'main', 'preset') || 'multi',
 			pihole_tif: uci.get('pihole', 'main', 'tif') == '1',
 			pihole_pw: '',
