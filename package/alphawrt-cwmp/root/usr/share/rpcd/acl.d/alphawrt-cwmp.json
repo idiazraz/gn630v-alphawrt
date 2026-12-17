@@ -1,0 +1,25 @@
+{
+	"alphawrt-cwmp": {
+		"description": "TR-069 client: status and the enable setting",
+		"read": {
+			"ubus": {
+				"alphawrt.cwmp": [ "status" ],
+				"network.interface.tr069": [ "status" ],
+				"omci.agent": [ "status" ],
+				"service": [ "list" ]
+			},
+			"uci": [ "cwmp" ]
+		},
+		"write": {
+			"uci": [ "cwmp" ]
+		}
+	},
+	"alphawrt-cwmp-secrets": {
+		"description": "TR-069 client: reveal the stock ACS and connection-request passwords",
+		"read": {
+			"ubus": {
+				"alphawrt.cwmp": [ "secrets" ]
+			}
+		}
+	}
+}

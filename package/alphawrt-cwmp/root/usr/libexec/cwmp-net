@@ -1,0 +1,128 @@
+#!/usr/bin/ucode
+// cwmp-net up|down: the TR-069 management connection for cwmpd.
+//
+// up    creates (or corrects) the netifd interface "tr069" on pon0.<vid> and
+//       its firewall zone, from the stock TR069 WAN entry (VLAN, MTU). The
+//       interface has its own routing table, takes no DNS and adds no default
+//       route to main; the zone drops input except DHCP and connection
+//       requests. Works in the combo, half-bridge and bridge Quick Setup
+//       modes (only combo is tested). Refuses in router-only mode, when pon0
+//       itself is bridged (trunk: the bridge takes every frame on pon0), and
+//       when another device already uses the TR-069 VLAN.
+// down  removes them.
+//
+// Only the named sections below are touched, and network/firewall are
+// reloaded only when something changed, so the internet WAN is not bounced.
+
+'use strict';
+
+let fs = require('fs');
+let uci = require('uci');
+let stock = require('cwmp.stock');
+
+const RUN = '/tmp/cwmp';
+const TABLE = '100';
+const NET = { 'cwmp_vlan': 'device', 'tr069': 'interface' };
+const FW = { 'cwmp_zone': 'zone', 'cwmp_dhcp': 'rule', 'cwmp_connreq': 'rule' };
+
+function fail(msg) {
+	fs.mkdir(RUN);
+	fs.writefile(RUN + '/status.json', sprintf('%J', { time: time(), ok: false, events: [], error: msg, next: null, retry: 0 }));
+	system(['logger', '-t', 'cwmp-net', msg]);
+	exit(1);
+}
+
+function same(cur, want) {
+	if (cur == null) return false;
+	for (let k, v in want) {
+		let c = cur[k];
+		if (type(v) == 'array') { if (type(c) != 'array' || join(' ', c) != join(' ', v)) return false; }
+		else if (c != v) return false;
+	}
+	return true;
+}
+
+// set named section to exactly `want` (plus its type); true if anything changed
+function put(c, conf, name, stype, want) {
+	let cur = c.get_all(conf, name);
+	if (cur && cur['.type'] == stype && same(cur, want)) {
+		let extra = filter(keys(cur), (k) => substr(k, 0, 1) != '.' && !exists(want, k));
+		if (!length(extra)) return false;
+	}
+	if (cur) c.delete(conf, name);
+	c.set(conf, name, stype);
+	for (let k, v in want) c.set(conf, name, k, v);
+	return true;
+}
+
+function base_mac() {
+	return trim(fs.readfile('/sys/class/net/eth0/address') ?? '');
+}
+
+function up() {
+	let c = uci.cursor();
+	let mode = c.get('alphawrt', 'setup', 'mode');
+	if (mode == 'router')
+		fail('TR-069 needs the fibre: this box is in "Router only" mode');
+	if (mode != null && !(mode in [ 'combo', 'halfbridge', 'bridge' ]))
+		fail(sprintf('unknown Quick Setup mode %s', mode));
+	let st = stock.load();
+	if (!st.ok) fail('stock configuration unusable: ' + st.error);
+	let vid = st.mgmt.vid, dev = 'pon0.' + vid;
+
+	// trunk bridging: pon0 itself is a bridge port, so pon0.<vid> would never receive
+	let trunk = fs.access('/sys/class/net/pon0/master');
+	let used = false;
+	c.foreach('network', 'device', (d) => {
+		if (d['.name'] == 'cwmp_vlan') return;
+		let ports = type(d.ports) == 'array' ? d.ports : (d.ports ? [ d.ports ] : []);
+		if (d.type == 'bridge' && ('pon0' in ports)) trunk = true;
+		if (d.name == dev || (dev in ports)) used = true;
+	});
+	c.foreach('network', 'interface', (i) => {
+		if (i['.name'] != 'tr069' && i.device == dev) used = true;
+	});
+	if (trunk)
+		fail('pon0 is bridged as a whole (all VLANs passed to your router), so this box cannot have its own TR-069 VLAN');
+	if (used)
+		fail(sprintf('VLAN %d, the stock TR-069 VLAN, is already used by another connection on this box', vid));
+
+	let dv = { type: '8021q', ifname: 'pon0', vid: '' + vid, name: dev };
+	let mac = base_mac();
+	if (match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/)) dv.macaddr = mac;
+	if (st.mgmt.mtu) dv.mtu = '' + st.mgmt.mtu;
+
+	let changed = false;
+	changed = put(c, 'network', 'cwmp_vlan', 'device', dv) || changed;
+	changed = put(c, 'network', 'tr069', 'interface',
+		{ device: dev, proto: 'dhcp', peerdns: '0', ip4table: TABLE, delegate: '0' }) || changed;
+	let net_changed = changed;
+
+	let fw = false;
+	fw = put(c, 'firewall', 'cwmp_zone', 'zone',
+		{ name: 'tr069', network: [ 'tr069' ], input: 'DROP', output: 'ACCEPT', forward: 'DROP' }) || fw;
+	fw = put(c, 'firewall', 'cwmp_dhcp', 'rule',
+		{ name: 'Allow-TR069-DHCP-Renew', src: 'tr069', proto: 'udp', dest_port: '68', family: 'ipv4', target: 'ACCEPT' }) || fw;
+	fw = put(c, 'firewall', 'cwmp_connreq', 'rule',
+		{ name: 'Allow-TR069-ConnReq', src: 'tr069', proto: 'tcp', dest_port: '' + st.connreq.port, family: 'ipv4', target: 'ACCEPT' }) || fw;
+
+	if (net_changed) { c.commit('network'); system('ubus call network reload'); }
+	if (fw) { c.commit('firewall'); system('/etc/init.d/firewall reload >/dev/null 2>&1'); }
+	if (net_changed || fw) system(['logger', '-t', 'cwmp-net', sprintf('TR-069 connection set up on %s', dev)]);
+}
+
+function down() {
+	let c = uci.cursor();
+	let net = false, fw = false;
+	for (let n, t in NET) if (c.get('network', n) == t) { c.delete('network', n); net = true; }
+	for (let n, t in FW) if (c.get('firewall', n) == t) { c.delete('firewall', n); fw = true; }
+	if (net) { c.commit('network'); system('ubus call network reload'); }
+	if (fw) { c.commit('firewall'); system('/etc/init.d/firewall reload >/dev/null 2>&1'); }
+	if (net || fw) system(['logger', '-t', 'cwmp-net', 'TR-069 connection removed']);
+}
+
+switch (ARGV[0]) {
+case 'up': up(); break;
+case 'down': down(); break;
+default: warn('usage: cwmp-net up|down\n'); exit(2);
+}
