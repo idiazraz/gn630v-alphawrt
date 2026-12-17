@@ -33,9 +33,9 @@ console.log('line.js box clock: ok');
 const crc = { ...ln, history: [ [ t0, 5, nw(-18), null, null, null, 0, 0, 0, 0, 0, 0, 0, 0, null, null, 1000 ] ],
 	counters: { hec_uncorrectable: 0, hec_corrected_1bit: 0, hec_corrected_2bit: 0, rx_crc_errors: 40, bip_errors: 0, lof: 0, rx_frames: 501000 } };
 v = line.verdict({ state: 5, bosa_rx_power_nw: nw(-18) }, crc, 'combo', true);
-assert.equal(v.title, 'Clean fibre, damaged frames from the ISP');
+assert.equal(v.title, 'Clean fibre, frames failing their checksum');
 assert.match(v.text, /^40 frames .*\(BIP 0 over 500000 frames/);
 /* the same CRC with BIP errors is still a line fault */
 v = line.verdict({ state: 5, bosa_rx_power_nw: nw(-18) }, { ...crc, counters: { ...crc.counters, bip_errors: 1e6 } }, 'combo', true);
-assert.notEqual(v.title, 'Clean fibre, damaged frames from the ISP');
+assert.notEqual(v.title, 'Clean fibre, frames failing their checksum');
 console.log('line.js clean-fibre CRC: ok');

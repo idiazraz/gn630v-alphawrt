@@ -196,7 +196,8 @@ export default {
 		    /* BIP is judged by its rate against the OLT's alarms when the
 		     * frame count is known, else any BIP error counts */
 		    /* BIP covers every bit on the fibre: CRC errors with BIP clean
-		     * were damaged before the fibre (ISP side), not by it */
+		     * are not the fibre's fault (damaged upstream, or frames the
+		     * box could not decrypt, as the OMCC before kernel 0024) */
 		    crcOnly = ber != null && e.bip == 0 && e.hecu + e.lof == 0 && e.crc > 0,
 		    hard = e.hecu + e.lof + (crcOnly ? 0 : e.crc) + (ber == null ? e.bip : 0),
 		    light = this.fmtDbm(st.bosa_rx_power_nw), said = this.ispMessage(line),
@@ -240,8 +241,8 @@ export default {
 					text: fmt('The bit error rate (%s) in the last 15 minutes is past the ISP\'s signal-fail alarm (1e-%d) although the light is normal (%s). That points to the ISP\'s side. Download the report and send it to the ISP.', this.fmtBer(ber), thr.sf, light) };
 
 		if (crcOnly)
-			return { level: 'warn', title: 'Clean fibre, damaged frames from the ISP',
-				text: fmt('%d frames arrived with a bad checksum (CRC) in the last 15 minutes, but the fibre itself had no bit errors (BIP 0 over %d frames, light %s). The frames were damaged before they reached the fibre: the ISP\'s OLT or network, not your line or connector. Download the report and send it to the ISP.', e.crc, e.frames, light) };
+			return { level: 'warn', title: 'Clean fibre, frames failing their checksum',
+				text: fmt('%d frames failed their checksum (CRC) in the last 15 minutes, but the fibre itself had no bit errors (BIP 0 over %d frames, light %s), so your fibre and connector are fine. The frames were damaged before the fibre or the box could not decode them. If it keeps happening after an update, download the report and send it to the ISP.', e.crc, e.frames, light) };
 
 		if (hard > 0)
 			return d < RX_LOW

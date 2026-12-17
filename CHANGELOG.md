@@ -24,7 +24,7 @@ How this file is kept:
 ### Changed
 - **2.4 GHz Wi-Fi on Auto now picks channel 1, 6 or 11.** Auto could land on channel 12 or 13, which many devices sold for the US can't see and which overlaps the channel most neighbours use. A channel you picked yourself is kept.
 - **Fibre events are kept across a reboot.** The Fibre page event log used to live in memory only, so a reboot or power cut wiped what led up to it. Events are now also saved on the box (a few a day), so after a restart you can still see what happened before.
-- **Fibre page tells ISP-side damage from fibre damage.** When frames arrive with bad checksums (CRC) but the fibre itself has no bit errors, the page now says the damage happened before the fibre, at the ISP, instead of blaming your line or connector.
+- **Fibre page no longer blames your fibre for checksum errors it didn't cause.** When frames fail their checksum (CRC) but the fibre itself has no bit errors, the page says your fibre and connector are fine and the frames were damaged before the fibre or could not be decoded by the box.
 
 ## 0.5.0 (2026-11-15)
 
