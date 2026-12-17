@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: takase1121 <20792268+takase1121@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 10:30:13 +0800
+Subject: [PATCH] wifi-scripts: accept a null rtnl reply in wdev_set_up
+
+On a successful RTM_SETLINK the ucode build in this tree
+(ucode 2026.07.09) returns null and leaves rtnl.error() empty.
+wdev_set_up() treated every null as a failure, so a station
+interface created by wpa_supplicant was reported as "Failed to bring
+up device ...: Could not set the interface flags" and removed again,
+although the interface was already up (flags 0x1003). Client mode
+(wireless mode 'sta', netifd-managed) never came up.
+
+Only report a failure when rtnl.error() actually has an error.
+---
+ .../config/wifi-scripts/files/usr/share/hostap/common.uc        | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/package/network/config/wifi-scripts/files/usr/share/hostap/common.uc b/package/network/config/wifi-scripts/files/usr/share/hostap/common.uc
+index a7a829bd04..50dc7c9a9d 100644
+--- a/package/network/config/wifi-scripts/files/usr/share/hostap/common.uc
++++ b/package/network/config/wifi-scripts/files/usr/share/hostap/common.uc
+@@ -178,7 +178,7 @@ function wdev_set_mesh_params(name, data)
+ function wdev_set_up(name, up)
+ {
+ 	let ret = rtnl.request(rtnl.const.RTM_SETLINK, 0, { dev: name, change: 1, flags: up ? 1 : 0 });
+-	if (!ret)
++	if (!ret && rtnl.error())
+ 		return rtnl.error() ?? "Could not set the interface flags";
+ 
+ 	return null;
+-- 
+2.53.0
+
