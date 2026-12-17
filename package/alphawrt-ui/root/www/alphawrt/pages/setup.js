@@ -247,7 +247,7 @@ const STEPS = {
 						for (const k of IDENTITY) if (r[k]) d[k] = r[k];
 						draw();
 					} }, icon('key', 'size-4'), 'Use the saved stock identity'),
-					h('p', { class: 'text-xs opacity-70 mt-2' }, 'The identity the stock firmware kept. Only if your provider supplied this GN630V itself (Unifi does).'),
+					h('p', { class: 'text-xs opacity-70 mt-2' }, 'The identity the stock firmware kept. Only if your provider supplied this box itself (Unifi does).'),
 					h('div', { class: 'divider text-xs opacity-60' }, 'or copy it from your old box')),
 				models.length > 0 && (() => {
 					const el = pick('Your provider’s fibre box', 'ont', [ [ '', 'Choose the model' ], ...models.map(t => [ t.id, t.name ]) ]);
@@ -300,7 +300,7 @@ const STEPS = {
 					text('PPPoE username', 'username', { placeholder: 'name@unifi', autocomplete: 'username', hint: 'From your provider’s welcome email or self-care portal.' }),
 					text('PPPoE password', 'ppp_password', { password: true, autocomplete: 'current-password', hint: 'Capital letters matter.' })
 				],
-				routed() && d.iptv_vlan && h('div', { class: 'mt-4' }, sw('IPTV box on LAN 4', 'iptv',
+				routed() && d.iptv_vlan && LAN_PORTS.includes(IPTV_PORT) && h('div', { class: 'mt-4' }, sw('IPTV box on LAN 4', 'iptv',
 					`For a TV box. LAN 4 then carries the provider’s IPTV VLAN (${d.iptv_vlan}) only; the other ports and Wi-Fi stay on the Internet. Leave off if you have no TV box.`)),
 				h('details', { class: 'collapse collapse-arrow bg-base-100 border border-base-300 mt-4' },
 					h('summary', { class: 'collapse-title text-sm font-medium' }, `VLAN: ${d.vlan || 'none'}${p.vlan && d.vlan == String(p.vlan) ? ` (from ${p.name})` : ''}`),
@@ -382,7 +382,7 @@ const STEPS = {
 					[ 'Provider', p?.name || '—' ],
 					d.mode != 'router' && [ 'Serial number', d.serial || '—' ],
 					wanPort() ? [ 'Provider’s box on', '2.5G WAN port (restarts when you finish)' ] : d.mode != 'combo' && [ d.mode == 'router' ? 'Provider’s box on' : 'Your router on', d.port.replace(/^lan/, 'LAN ') ],
-					routed() && d.iptv && [ 'IPTV', `LAN 4 · VLAN ${d.iptv_vlan}` ],
+					routed() && d.iptv && LAN_PORTS.includes(IPTV_PORT) && [ 'IPTV', `LAN 4 · VLAN ${d.iptv_vlan}` ],
 					d.mode != 'bridge' && [ 'Internet', d.proto == 'pppoe' ? `PPPoE as ${d.username}` : 'Automatic' ],
 					[ 'VLAN', d.mode == 'bridge' && d.trunk ? 'All, passed to your router' : d.vlan || 'none' ],
 					wifiRadios().length && [ 'Country', countryName(d.country) ],
@@ -451,7 +451,7 @@ function pollFibre() {
 
 /* --- writing the configuration (quicksetup.js writeNetwork / apply) --- */
 function networkOps() {
-	const ops = [], vlan = +d.vlan || 0, iptv = routed() && d.iptv && +d.iptv_vlan;
+	const ops = [], vlan = +d.vlan || 0, iptv = routed() && d.iptv && LAN_PORTS.includes(IPTV_PORT) && +d.iptv_vlan;
 	const devices = uci.sections('network', 'device'), has = s => !!uci.get('network', s);
 	const setOrAdd = (config, section, type, values) => ops.push(uci.get(config, section) ? [ 'set', config, section, values ] : [ 'add', config, type, values, section ]);
 

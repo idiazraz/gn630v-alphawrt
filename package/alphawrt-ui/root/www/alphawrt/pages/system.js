@@ -96,7 +96,7 @@ export default {
 			if (!valid.valid || test.code != 0) {
 				await call('file', 'remove', { path: FW }).catch(() => {});
 				return modal('This firmware can’t be installed', h('div', { class: 'space-y-2 text-sm' },
-					h('p', {}, 'It isn’t a sysupgrade image for the Skyworth GN630V. Use the file named …gn630v…sysupgrade.bin from the AlphaWRT release.'),
+					h('p', {}, 'It isn’t a sysupgrade image for this box. Use the …sysupgrade.bin file made for your model.'),
 					test.stderr && h('pre', { class: 'text-xs whitespace-pre-wrap opacity-70' }, test.stderr)));
 			}
 
