@@ -1,0 +1,13 @@
+# Read-only TR-069 client: reports to the ISP's management server (ACS) and
+# refuses every change it asks for. Each option below overrides the stock
+# settings, the OLT's (OMCI) and DHCP option 43; see docs/TR-069.md.
+#	option vlan '209'	TR-069 VLAN (Quick Setup presets set it)
+#	option url ''		ACS URL
+#	option username ''	ACS login
+#	option password ''
+#	option connreq_username ''	connection-request login
+#	option connreq_password ''
+#	option interval '3600'	periodic inform, seconds
+
+config cwmp 'main'
+	option enabled '1'
