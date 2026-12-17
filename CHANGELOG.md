@@ -31,6 +31,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- Half-bridge on a one-port box (GN630E): your router now gets the public IPv6 prefix when the ISP gives only a /64 (TIME), instead of the box keeping it.
 - Half-bridge: switching to half-bridge while the fibre is already connected now hands the public address to your router at once, without a reconnect.
 - Half-bridge: the box's page at 192.168.100.1 now opens from behind your router, also when the router keeps an address in 192.168.100.x on its WAN.
 - Half-bridge: when your provider gives a new IP address, your router now gets it again. Before, it was refused as "in use" and the router stayed offline until the next reconnect.

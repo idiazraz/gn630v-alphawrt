@@ -521,6 +521,10 @@ function networkOps() {
 			ops.push([ 'add', 'firewall', 'rule', { name: 'Allow-Halfbridge-Router', src: 'wan', dest: 'halfbridge', target: 'ACCEPT' } ]);
 		}
 		if (wanZone) ops.push([ 'set', 'firewall', wanZone['.name'], { masq: '0' } ]);
+		/* one port: nothing is on the LAN bridge, and an ISP /64 (TIME) would
+		 * go to it, not to the router. Limit: on boxes with more ports a /64
+		 * stays on the LAN; a /56 or bigger serves both. */
+		if (LAN_PORTS.length == 1 && has('lan')) ops.push([ 'set', 'network', 'lan', { ip6class: [ 'local' ] } ]);
 	}
 	else {
 		if (has('halfbridge')) ops.push([ 'remove', 'network', 'halfbridge' ]);
@@ -528,6 +532,7 @@ function networkOps() {
 		if (hbZone) ops.push([ 'remove', 'firewall', hbZone['.name'] ]);
 		for (const x of hbRules) ops.push([ 'remove', 'firewall', x['.name'] ]);
 		if (hbZone && wanZone) ops.push([ 'set', 'firewall', wanZone['.name'], { masq: '1' } ]);
+		if (String(uci.get('network', 'lan', 'ip6class')) == 'local') ops.push([ 'unset', 'network', 'lan', 'ip6class' ]);
 	}
 	return ops;
 }
