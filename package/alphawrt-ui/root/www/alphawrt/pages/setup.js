@@ -50,6 +50,24 @@ function normalizeSerial(v) {
 	return /^[A-Za-z0-9]{4}[0-9A-Fa-f]{8}$/.test(v) ? v.toUpperCase() : v;
 }
 
+/* A preset with stock_prefill (Converge) fills the GPON serial and the Internet VLAN from the
+ * stock firmware's romfile, when it is still in the other bank (rpcd stock_identity and
+ * stock_wan). Only the serial is taken from stock_identity, not the OMCI identity it reports
+ * for TM's units. The serial only when empty; the VLAN replaces the preset's default, except
+ * in Router only, where the provider's box handles it. Returns what it filled. */
+export function stockPrefill(d, id, wan) {
+	const got = [], serial = normalizeSerial(id?.serial || '');
+	if (!d.serial && /^[A-Z0-9]{4}[0-9A-F]{8}$/.test(serial)) { d.serial = serial; got.push('serial number'); }
+	const vlan = +wan?.vlan || 0;
+	if (d.mode != 'router' && vlan >= 1 && vlan <= 4094) { d.vlan = String(vlan); got.push(`Internet VLAN (${vlan})`); }
+	return got;
+}
+async function prefillFromStock() {
+	const [ id, wan ] = await Promise.all([ maybe('alphawrt', 'stock_identity', {}, null), maybe('alphawrt', 'stock_wan', {}, null) ]);
+	d.prefilled = stockPrefill(d, id?.error ? null : id, wan?.error ? null : wan);
+	draw();
+}
+
 let wanSwitch = {};
 let d, presets, onts, phStatus, phPresets, first, noPassword, cur, err, fibre, root;
 
@@ -206,6 +224,8 @@ const STEPS = {
 				Object.assign(d, { proto: q.proto, vlan: q.vlan && d.mode != 'router' ? String(q.vlan) : '', omcc_version: q.omcc_version || d.omcc_version,
 					olt_profile: q.olt_profile || '', trunk: !!q.bridge_trunk, iptv_vlan: q.iptv_vlan ? String(q.iptv_vlan) : '' });
 				if (!q.iptv_vlan) d.iptv = false;
+				d.prefilled = [];
+				if (q.stock_prefill) prefillFromStock();
 			}))),
 		check: () => d.isp ? null : 'Choose your provider, or Other.'
 	},
@@ -219,6 +239,7 @@ const STEPS = {
 			const p = preset() || {}, models = onts.filter(t => !t.isps || t.isps.includes(p.id) || p.id == 'other');
 			return [
 				p.note && h('p', { class: 'text-xs opacity-70 mb-3' }, p.note),
+				p.stock_prefill && d.prefilled?.length > 0 && note('alert-info', 'info', `Filled in from this box’s stock firmware: ${d.prefilled.join(' and ')}. Check it against the label.`),
 				p.stock_identity && h('div', {},
 					h('button', { type: 'button', class: 'btn btn-outline btn-primary w-full', onclick: async () => {
 						const r = await maybe('alphawrt', 'stock_identity');
