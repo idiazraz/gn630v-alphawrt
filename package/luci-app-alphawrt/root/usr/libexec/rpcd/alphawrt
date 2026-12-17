@@ -52,8 +52,13 @@ stock_identity() {
 		# Version RP0201 and OMCCVersion A0 are not what goes on the wire):
 		# vendor CWTC, model GN630V, hardware CW1.0, OMCC 150. TM's Nokia OLT
 		# provisions nothing when they differ. The serial is the box's own.
+		# The GN630E's stock firmware has the same layout: ModelName GN630E,
+		# CustomerHWVersion CW1.0, so its equipment ID is its own model.
 		json_add_string vendor_id CWTC
-		json_add_string equipment_id GN630V
+		case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+		*gn630e) json_add_string equipment_id GN630E ;;
+		*) json_add_string equipment_id GN630V ;;
+		esac
 		json_add_string hardware_version CW1.0
 		# installing AlphaWRT from the stock web UI records "AlphaWRT" as that
 		# slot's version: report the stock version for both slots instead
