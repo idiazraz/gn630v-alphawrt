@@ -90,7 +90,7 @@ function routerPick() {
 	if (d.hb_router && !seen.some(c => c.mac == d.hb_router)) opts.push([ d.hb_router, `Saved router (${d.hb_router})` ]);
 	return [ pick('Your router', 'hb_router', opts),
 		h('p', { class: 'text-xs opacity-70 mt-1 mb-3' }, seen.length
-			? 'Devices that asked this box for an address on that port. Pick your router so only it gets the public address, even if a laptop is plugged in too.'
+			? 'Devices that asked this box for an address on that port. Pick your router so only it gets the public address, even if a laptop is plugged in too. A laptop on that port then gets a 192.168.100.x address and opens this box at 192.168.100.1.'
 			: 'No device has asked on that port yet. Plug your router in, then come back here to pick it.') ];
 }
 /* bridge mode: the main router's address next to the box's 192.168.100.1 (issues/0008) */

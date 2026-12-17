@@ -17,7 +17,8 @@
 #  - 192.168.100.1 (the ONT address) answers on the port too: a router with
 #    an alias in 192.168.100.0/24 on its WAN asks for it there. Connections
 #    that come in on the port are answered through the router (mark 0x8a,
-#    table 138), not through br-lan, which has no port in this mode.
+#    table 138), not through br-lan, which has no port in this mode;
+#    replies to 192.168.100.0/24 (a laptop on the port) go straight out.
 # Limit: G is someone else's address in P's subnet; the box and the router
 # can't reach that one host.
 
@@ -76,6 +77,10 @@ halfbridge_net() {
 # (alphawrt.setup.hb_router, its MAC) only that device gets P, so a laptop on
 # the same port or switch never takes it. Without one, first to ask gets it,
 # for 2 minutes at a time so a device that left frees it soon.
+# With a router picked, any other device on the port (a laptop) gets a
+# management address, 192.168.100.100-199 with no gateway or DNS, so the box
+# stays reachable at 192.168.100.1 without the router. Only then: with both
+# ranges and no pick, the first device could get the wrong one.
 halfbridge_dhcp() {
 	local d mac=$(uci -q get alphawrt.setup.hb_router | tr A-F a-f)
 	echo "$mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || mac=
@@ -85,6 +90,9 @@ halfbridge_dhcp() {
 			if [ -n "$mac" ]; then
 				echo "dhcp-range=set:halfbridge,$P,static,$mask,10m"
 				echo "dhcp-host=$mac,$P"
+				echo "dhcp-range=tag:$port,set:hbmgmt,192.168.100.100,192.168.100.199,255.255.255.0,10m"
+				echo "dhcp-option=tag:hbmgmt,option:router"
+				echo "dhcp-option=tag:hbmgmt,option:dns-server"
 			else
 				echo "dhcp-range=set:halfbridge,$P,$P,$mask,2m"
 			fi
@@ -123,6 +131,7 @@ ifup|ifupdate)
 	ip addr add 192.168.100.1/32 dev "$port"
 	ip route replace "$P/32" dev "$port"
 	ip route replace default via "$P" dev "$port" onlink table 138
+	ip route replace 192.168.100.0/24 dev "$port" table 138
 	ip rule show | grep -q "fwmark 0x8a lookup 138" || ip rule add fwmark 0x8a lookup 138 priority 138
 	echo 1 > /proc/sys/net/ipv4/conf/$port/proxy_arp
 	echo "$P" > $state
@@ -156,6 +165,7 @@ EOF
 		# proxy-ARPs for P and the router declines the address
 		ip route replace "$P/32" dev "$port"
 		ip route replace default via "$P" dev "$port" onlink table 138
+		ip route replace 192.168.100.0/24 dev "$port" table 138
 	fi
 	;;
 dhcp)
