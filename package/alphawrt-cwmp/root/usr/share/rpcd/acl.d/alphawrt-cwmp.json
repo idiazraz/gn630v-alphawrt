@@ -5,7 +5,7 @@
 			"ubus": {
 				"alphawrt.cwmp": [ "status" ],
 				"network.interface.tr069": [ "status" ],
-				"omci.agent": [ "status" ],
+				"alphawrt.fibre": [ "status" ],
 				"service": [ "list" ]
 			},
 			"uci": [ "cwmp" ]
@@ -15,7 +15,7 @@
 		}
 	},
 	"alphawrt-cwmp-secrets": {
-		"description": "TR-069 client: reveal the stock ACS and connection-request passwords",
+		"description": "TR-069 client: reveal the ACS and connection-request passwords in use",
 		"read": {
 			"ubus": {
 				"alphawrt.cwmp": [ "secrets" ]

@@ -3,13 +3,13 @@
 //
 // Informs the ISP's management server (ACS) as the stock Skyworth GN630V
 // (TR-098 InternetGatewayDevice root, stock DeviceId), so the ISP's app and
-// support tools see live fibre telemetry: GPON optics from omci.agent, LAN
+// support tools see live fibre telemetry: GPON optics from the PON driver, LAN
 // hosts, uptime, CPU and WAN counters.
 //
-// All CWMP settings and the DeviceId are read from the stock partitions
-// (cwmp/stock.uc): ACS URL and credentials, connection-request settings and
-// periodic inform from the stock romfile, identity from reservearea and the
-// bank A header. The only local setting is cwmp.main.enabled.
+// The CWMP settings come from cwmp/config.uc: the preset or UCI, the stock
+// romfile, what the OLT wrote over OMCI, or DHCP option 43 (first that has
+// it). The identity is the stock one where the stock bank has it, else the
+// board's own. On by default; cwmp.main.enabled=0 turns it off.
 //
 // ISP-initiated changes are always refused: SetParameterValues (every
 // parameter is read-only), Download, Reboot, FactoryReset, Add/DeleteObject,
@@ -23,7 +23,7 @@ let fs = require('fs');
 let uci = require('uci');
 let ubus = require('ubus');
 let math = require('math');
-let stock = require('cwmp.stock');
+let config = require('cwmp.config');
 
 function min(a, b) { return a < b ? a : b; }
 function round(x) { return int(x < 0 ? x - 0.5 : x + 0.5); }
@@ -65,7 +65,7 @@ function syslog(msg) {
 
 function load_cfg() {
 	let enabled = uci.cursor().get('cwmp', 'main', 'enabled') == '1';
-	let st = stock.load();
+	let st = config.load();
 	cfg = {
 		enabled, ok: st.ok, error: st.error, iface: IFACE,
 		url: st.acs?.url, username: st.acs?.username, password: st.acs?.password,
@@ -73,10 +73,10 @@ function load_cfg() {
 		connreq_path: st.connreq?.path, connreq_port: st.connreq?.port, connreq_user: st.connreq?.username,
 		manufacturer: st.id?.manufacturer, oui: st.id?.oui, product_class: st.id?.product_class,
 		serial: st.id?.serial, model: st.id?.model, hw: st.id?.hardware_version, sw: st.id?.software_version,
-		description: '', summary: stock.summary(st), acs_ip: null,
+		description: '', summary: config.summary(st), acs_ip: null,
 		wans: st.wans ?? [], mgmt: st.mgmt,
 	};
-	// test override (mock ACS): CWMP_URL replaces the stock URL, no VLAN 100 routing
+	// test override (mock ACS): CWMP_URL replaces the stock URL, no TR-069 VLAN routing
 	if (getenv('CWMP_URL')) { cfg.url = getenv('CWMP_URL'); cfg.enabled = true; cfg.mock = true; }
 }
 
@@ -109,8 +109,18 @@ function xml_unesc(s) {
 
 // ---------------------------------------------------------------- data sources
 
+// PON state and optics in omci-agent's status names: from the xpon module
+// (xpon-agent kernels), else from omci.agent over ubus (omci-agent kernels)
 function omci() {
-	cache.omci ??= bus().call('omci.agent', 'status', { device: 0 })?.status ?? {};
+	if (cache.omci) return cache.omci;
+	let x;
+	try { x = require('xpon'); } catch (e) {}
+	if (x) {
+		let p = x.ploam(0) ?? {}, t = x.telemetry(0) ?? {};
+		cache.omci = { state: p.state, bosa_rx_power_nw: t.rx_power_nw, bosa_tx_power_nw: t.tx_power_nw,
+			bosa_temperature_mc: t.bosa_temp_mc ?? t.temp_mc, bosa_voltage_uv: t.voltage_uv, bosa_bias_ua: t.bias_ua };
+	} else
+		cache.omci = bus().call('omci.agent', 'status', { device: 0 })?.status ?? {};
 	return cache.omci;
 }
 
@@ -454,10 +464,11 @@ function handle(body) {
 
 // ---------------------------------------------------------------- HTTP
 
-// A records for host from the VLAN 100 DNS servers (DHCP-provided; peerdns
-// is off, so they sit under "inactive"), queried from the tr069 address so
-// the source rule routes the query out VLAN 100.
+// A records for host from the TR-069 VLAN's DNS servers (DHCP-provided;
+// peerdns is off, so they sit under "inactive"), queried from the tr069
+// address so the source rule routes the query out that VLAN.
 function resolve_mgmt(host) {
+	if (match(host, /^[0-9]+(\.[0-9]+){3}$/)) return host;
 	let socket = require('socket');
 	let st = bus().call('network.interface.' + cfg.iface, 'status') ?? {};
 	let src = st['ipv4-address']?.[0]?.address;
@@ -522,7 +533,7 @@ function session(events) {
 	if (!cfg.mock) {
 		let host = match(cfg.url, /^https?:\/\/([^\/:]+)/)?.[1];
 		cfg.acs_ip = resolve_mgmt(host) ?? cfg.acs_ip;
-		if (!cfg.acs_ip) { last_err = 'cannot resolve ' + host + ' via the VLAN 100 DNS'; syslog(last_err); return false; }
+		if (!cfg.acs_ip) { last_err = 'cannot resolve ' + host + ' via the TR-069 VLAN\'s DNS'; syslog(last_err); return false; }
 	}
 	let r = post(msg);
 	log_rpc(sprintf('ACS %d', r.code), r.body);
@@ -554,11 +565,18 @@ function write_status(o) {
 	fs.writefile(RUN + '/config.json', sprintf('%J', { ...cfg.summary, acs_ip: cfg.acs_ip }));
 }
 if (!cfg.enabled && !dry) { syslog('disabled (cwmp.main.enabled)'); exit(0); }
-if (!cfg.ok) {
-	syslog('stock configuration unusable: ' + cfg.error);
-	write_status({ time: time(), ok: false, events: [], error: cfg.error, next: null, retry: 0 });
+// Not ready (no VLAN or ACS URL yet, PON down, router-only mode): exit, and
+// procd starts us again in 60 s. Logged only when the reason changes.
+function not_ready(msg) {
+	let prev = json(fs.readfile(RUN + '/status.json') ?? 'null');
+	if (prev?.error != msg) syslog(msg);
+	write_status({ time: time(), ok: false, events: [], error: msg, next: time() + 60, retry: 0 });
 	exit(1);
 }
+if (!cfg.ok) not_ready(cfg.error);
+if (!cfg.mock && !dry && system('/usr/libexec/cwmp-net up') != 0)
+	exit(1);   // cwmp-net wrote the reason
+if (!cfg.url) not_ready('no ACS URL yet: not in the preset, the stock settings, the OLT\'s (OMCI) or the TR-069 VLAN\'s DHCP (option 43)');
 
 let boot = !fs.access(RUN + '/booted');
 let retry = 0;

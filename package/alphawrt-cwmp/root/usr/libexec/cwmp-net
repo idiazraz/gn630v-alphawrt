@@ -18,7 +18,7 @@
 
 let fs = require('fs');
 let uci = require('uci');
-let stock = require('cwmp.stock');
+let config = require('cwmp.config');
 
 const RUN = '/tmp/cwmp';
 const TABLE = '100';
@@ -27,8 +27,9 @@ const FW = { 'cwmp_zone': 'zone', 'cwmp_dhcp': 'rule', 'cwmp_connreq': 'rule' };
 
 function fail(msg) {
 	fs.mkdir(RUN);
+	let prev = json(fs.readfile(RUN + '/status.json') ?? 'null');
 	fs.writefile(RUN + '/status.json', sprintf('%J', { time: time(), ok: false, events: [], error: msg, next: null, retry: 0 }));
-	system(['logger', '-t', 'cwmp-net', msg]);
+	if (prev?.error != msg) system(['logger', '-t', 'cwmp-net', msg]);
 	exit(1);
 }
 
@@ -66,26 +67,24 @@ function up() {
 		fail('TR-069 needs the fibre: this box is in "Router only" mode');
 	if (mode != null && !(mode in [ 'combo', 'halfbridge', 'bridge' ]))
 		fail(sprintf('unknown Quick Setup mode %s', mode));
-	let st = stock.load();
-	if (!st.ok) fail('stock configuration unusable: ' + st.error);
+	let st = config.load();
+	if (!st.ok) fail(st.error);
 	let vid = st.mgmt.vid, dev = 'pon0.' + vid;
 
-	// trunk bridging: pon0 itself is a bridge port, so pon0.<vid> would never receive
-	let trunk = fs.access('/sys/class/net/pon0/master');
+	// Trunk bridging (pon0 itself in a bridge) is fine: the kernel hands frames
+	// tagged <vid> to pon0.<vid> before the bridge sees them, so the router
+	// behind stops getting the TR-069 VLAN and the box answers the ACS itself.
 	let used = false;
 	c.foreach('network', 'device', (d) => {
 		if (d['.name'] == 'cwmp_vlan') return;
 		let ports = type(d.ports) == 'array' ? d.ports : (d.ports ? [ d.ports ] : []);
-		if (d.type == 'bridge' && ('pon0' in ports)) trunk = true;
 		if (d.name == dev || (dev in ports)) used = true;
 	});
 	c.foreach('network', 'interface', (i) => {
 		if (i['.name'] != 'tr069' && i.device == dev) used = true;
 	});
-	if (trunk)
-		fail('pon0 is bridged as a whole (all VLANs passed to your router), so this box cannot have its own TR-069 VLAN');
 	if (used)
-		fail(sprintf('VLAN %d, the stock TR-069 VLAN, is already used by another connection on this box', vid));
+		fail(sprintf('VLAN %d, the TR-069 VLAN, is already used by another connection on this box', vid));
 
 	let dv = { type: '8021q', ifname: 'pon0', vid: '' + vid, name: dev };
 	let mac = base_mac();
@@ -95,7 +94,8 @@ function up() {
 	let changed = false;
 	changed = put(c, 'network', 'cwmp_vlan', 'device', dv) || changed;
 	changed = put(c, 'network', 'tr069', 'interface',
-		{ device: dev, proto: 'dhcp', peerdns: '0', ip4table: TABLE, delegate: '0' }) || changed;
+		{ device: dev, proto: 'dhcp', peerdns: '0', ip4table: TABLE, delegate: '0',
+		  vendorid: 'dslforum.org', reqopts: [ '43' ] }) || changed;
 	let net_changed = changed;
 
 	let fw = false;

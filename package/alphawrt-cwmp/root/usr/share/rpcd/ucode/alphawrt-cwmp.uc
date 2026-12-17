@@ -7,7 +7,7 @@
 'use strict';
 
 let fs = require('fs');
-let stock = require('cwmp.stock');
+let config = require('cwmp.config');
 
 const RUN = '/tmp/cwmp';
 
@@ -28,14 +28,14 @@ const methods = {
 			return {
 				status: rjson('status.json'),
 				connreq: rjson('connreq.json'),
-				config: rjson('config.json') ?? stock.summary(stock.load()),
+				config: rjson('config.json') ?? config.summary(config.load()),
 				log: tail(RUN + '/rpc.log', 300),
 			};
 		}
 	},
 	secrets: {
 		call: function() {
-			let r = stock.load();
+			let r = config.load();
 			system(['logger', '-t', 'alphawrt-cwmp', 'TR-069 passwords revealed in the web interface']);
 			return { acs_password: r.acs?.password ?? null, connreq_password: r.connreq?.password ?? null };
 		}

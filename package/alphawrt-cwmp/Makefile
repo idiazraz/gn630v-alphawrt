@@ -1,8 +1,8 @@
 #
 # AlphaWRT TR-069 client: reports the box to the ISP's management server
-# (ACS) as the stock GN630V, so the ISP's app and support tools see live
-# fibre telemetry. Read-only towards the ISP, off by default, and configured
-# entirely from the stock firmware's partitions. See docs/TR-069.md.
+# (ACS), so the ISP's app and support tools see live fibre telemetry.
+# Read-only towards the ISP and on by default. Settings come from the
+# preset, the stock firmware, the OLT (OMCI) or DHCP. See docs/TR-069.md.
 #
 # This is free software, licensed under the GNU General Public License v2.
 #
@@ -10,7 +10,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=alphawrt-cwmp
-PKG_VERSION:=1
+PKG_VERSION:=2
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-only
 

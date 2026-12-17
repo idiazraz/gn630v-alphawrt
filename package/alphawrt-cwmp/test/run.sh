@@ -1,0 +1,36 @@
+#!/bin/sh
+# Host test for alphawrt-cwmp: config sources, then a full session against
+# mock_acs.py (every RPC type; the refused ones must fault). Needs host ucode
+# with fs/math/socket (OpenWrt staging_dir/hostpkg), python3 and curl.
+#   UCODE_LIB=.../staging_dir/hostpkg/lib/ucode sh test/run.sh
+set -e
+T=$(cd "$(dirname "$0")" && pwd); R="$T/../root"
+UC="${UCODE:-$(dirname "$UCODE_LIB")/../bin/ucode}"
+L="-L $T/stubs -L $R/usr/share/ucode -L $UCODE_LIB"
+export CWMP_FIXTURE=$(mktemp)
+
+echo "== config sources"
+"$UC" $L "$T/config_test.uc"
+
+echo "== session against mock ACS"
+cat > "$CWMP_FIXTURE" <<J
+{"uci":{"cwmp":{"main":{".type":"cwmp","enabled":"1","vlan":"209"}}},
+ "ubus":{"network.interface.tr069 status":{"up":true,"ipv4-address":[{"address":"127.0.0.1"}]}},
+ "xpon":{"ploam":{"state":5},"telemetry":{"rx_power_nw":20000,"tx_power_nw":2000000,"temp_mc":45000,"voltage_uv":3300000,"bias_ua":12000}}}
+J
+python3 -u "$T/mock_acs.py" 18089 > /tmp/cwmp-mock.out 2>&1 & M=$!
+sleep 1
+CWMP_URL=http://127.0.0.1:18089/acs "$UC" $L "$R/usr/sbin/cwmpd" --once 2>/dev/null || true
+sleep 1; kill $M
+out=/tmp/cwmp-mock.out; bad=0
+want() { grep -q -- "$2" "$out" && echo "ok   $1" || { echo "FAIL $1"; bad=1; }; }
+want 'session ran to the end'      '=== session end (204)'
+want 'optics in GPV'               'RXPower</Name><Value xsi:type="xsd:int">-17.0'
+want 'SPV refused (9003/9008)'     '<FaultCode>9008</FaultCode>'
+want 'Download refused (9001)'     'reply to \[Download (refused)\] -> Fault'
+want 'Reboot refused'              'reply to \[Reboot (refused)\] -> Fault'
+want 'FactoryReset refused'        'reply to \[FactoryReset (refused)\] -> Fault'
+want 'AddObject refused'           'reply to \[AddObject (refused)\] -> Fault'
+want 'no XML parse errors' '=== reply' ; ! grep -q 'XML PARSE ERROR' "$out" || { echo "FAIL xml"; bad=1; }
+rm -f "$CWMP_FIXTURE"
+exit $bad

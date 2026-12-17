@@ -7,13 +7,13 @@
 'require ui';
 'require dom';
 
-// Services > TR-069: the enable switch, the settings read from the stock
-// firmware, live status and the ACS exchange log.
+// Services > TR-069: the enable switch and settings, the settings in use and
+// where each came from, live status and the ACS exchange log.
 
 var callStatus = rpc.declare({ object: 'alphawrt.cwmp', method: 'status', expect: { '': {} } });
 var callSecrets = rpc.declare({ object: 'alphawrt.cwmp', method: 'secrets', expect: { '': {} } });
 var callIfStatus = rpc.declare({ object: 'network.interface.tr069', method: 'status', expect: { '': {} } });
-var callOmci = rpc.declare({ object: 'omci.agent', method: 'status', params: [ 'device' ], expect: { status: {} } });
+var callOmci = rpc.declare({ object: 'alphawrt.fibre', method: 'status', params: [ 'device' ], expect: { status: {} } });
 var callServices = rpc.declare({ object: 'service', method: 'list', params: [ 'name' ], expect: { '': {} } });
 
 var MASK = '••••••••';
@@ -90,20 +90,24 @@ function statusTable(d) {
 function stockTable(cfg) {
 	if (!cfg) return E('p', {}, _('Not read yet.'));
 	var acs = cfg.acs || {}, cr = cfg.connreq || {}, p = cfg.periodic || {}, id = cfg.id || {}, m = cfg.mgmt || {};
+	var src = cfg.source || {}, from = function(k) {
+		return { setting: _('this page or the Quick Setup preset'), stock: _('the stock firmware'), olt: _('the ISP\'s OLT (OMCI)'), dhcp: _('DHCP on the TR-069 VLAN') }[k] || _('nowhere yet');
+	};
 	var t = table([
-		[ _('ACS URL'), acs.url ],
+		[ _('ACS URL'), acs.url ? _('%s (from %s)').format(acs.url, from(src.acs)) : _('Not known yet') ],
 		[ _('ACS username'), acs.username ],
 		[ _('ACS password'), secretCell('acs_password') ],
 		[ _('Connection request'), cr.username ? _('%s on port %d, path %s').format(cr.username, cr.port, cr.path) : null ],
 		[ _('Connection-request password'), secretCell('connreq_password') ],
 		[ _('Periodic inform'), p.enable ? _('every %d s').format(p.interval) : _('off') ],
-		[ _('TR-069 VLAN'), m.vid ? _('%d (MTU %s), stock connection %s').format(m.vid, m.mtu || '-', m.name) : null ],
+		[ _('TR-069 VLAN'), m.vid ? _('%d (from %s)').format(m.vid, from(src.vlan)) : _('Not known yet') ],
+		[ _('Stock settings'), src.stock_error ? _('not used: %s').format(src.stock_error) : _('used') ],
 		[ _('Manufacturer / OUI'), (id.manufacturer || '-') + ' / ' + (id.oui || '-') ],
 		[ _('Product class / serial'), (id.product_class || '-') + ' / ' + (id.serial || '-') ],
 		[ _('Hardware / software version'), (id.hardware_version || '-') + ' / ' + (id.software_version || '-') ]
 	]);
 	return cfg.ok === false
-		? E([], [ E('div', { 'class': 'alert-message warning' }, _('TR-069 cannot run: %s').format(cfg.error || '?')), t ])
+		? E([], [ E('div', { 'class': 'alert-message warning' }, _('TR-069 is waiting: %s').format(cfg.error || '?')), t ])
 		: t;
 }
 
@@ -135,15 +139,29 @@ return view.extend({
 		}, 10);
 
 		m = new form.Map('cwmp', _('TR-069'),
-			_('Reports this box to your ISP\'s management server (ACS) the way the stock firmware did, so the ISP\'s app and support tools can see the fibre signal, optics temperature and connected devices. The ACS settings, passwords, TR-069 VLAN and device identity are read from the stock firmware\'s partitions, which AlphaWRT never changes. Anything the ISP tries to change is refused: settings, firmware updates, reboots and factory resets.'));
+			_('Reports this box to your ISP\'s management server (ACS) the way the stock firmware did, so the ISP\'s app and support tools can see the fibre signal, optics temperature and connected devices. Read-only: anything the ISP tries to change is refused (settings, firmware updates, reboots, factory resets). On by default. Each setting comes from the first of: this page, the stock firmware\'s own settings, what the ISP\'s OLT sends (OMCI), DHCP on the TR-069 VLAN.'));
 
 		s = m.section(form.NamedSection, 'main', 'cwmp');
 		s.anonymous = true;
 		s.addremove = false;
 
 		o = s.option(form.Flag, 'enabled', _('Enable'),
-			_('Sets up the TR-069 VLAN from the stock settings and starts reporting. Works in the "Fibre and router" mode; "Fibre and your router" and "Fibre only" should work but are untested. Not available in "Router only" mode, or when the whole fibre connection is passed to your router.'));
+			_('Sets up the TR-069 VLAN and starts reporting. Not available in "Router only" mode. When the whole fibre connection is passed to your router, the TR-069 VLAN stays with this box.'));
 		o.rmempty = false;
+
+		o = s.option(form.Value, 'vlan', _('TR-069 VLAN'), _('Leave empty to use the stock firmware\'s or the OLT\'s. Quick Setup presets fill it in.'));
+		o.datatype = 'range(1,4094)';
+		o.placeholder = _('automatic');
+		o = s.option(form.Value, 'url', _('ACS URL'), _('Leave empty to use the stock firmware\'s, the OLT\'s or DHCP\'s.'));
+		o.placeholder = _('automatic');
+		o = s.option(form.Value, 'username', _('ACS username'));
+		o.depends({ url: '', '!reverse': true });
+		o = s.option(form.Value, 'password', _('ACS password'));
+		o.password = true;
+		o.depends({ url: '', '!reverse': true });
+		o = s.option(form.Value, 'connreq_username', _('Connection-request username'), _('Lets the ISP ask for a report now. Without it, the box reports on its own schedule only.'));
+		o = s.option(form.Value, 'connreq_password', _('Connection-request password'));
+		o.password = true;
 
 		return m.render().then(function(mapEl) {
 			return E([], [
@@ -151,7 +169,7 @@ return view.extend({
 				errBox,
 				E('div', { 'class': 'cbi-section' }, [ E('h3', {}, _('Status')), statusBox ]),
 				E('div', { 'class': 'cbi-section' }, [
-					E('h3', {}, _('From the stock firmware')),
+					E('h3', {}, _('Settings in use')),
 					E('p', { 'class': 'cbi-section-descr' }, _('Passwords stay hidden until you click Show; each reveal is written to the system log.')),
 					stockTable(s0.config)
 				]),

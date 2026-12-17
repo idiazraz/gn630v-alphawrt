@@ -1,9 +1,9 @@
 #!/usr/bin/ucode
 // cwmpd-connreq: TR-069 connection-request listener for cwmpd.
 //
-// Port, path, username and password come from the stock romfile
-// (cwmp/stock.uc). Answers only on the tr069 (VLAN 100) address, checks HTTP
-// Digest auth, then touches /tmp/cwmp/connreq so cwmpd opens a
+// Port, path, username and password come from cwmp/config.uc. Listens only
+// on the tr069 interface's address (and restarts when it changes), checks
+// HTTP Digest auth with one-time nonces, then touches /tmp/cwmp/connreq so cwmpd opens a
 // "6 CONNECTION REQUEST" session within a few seconds.
 
 'use strict';
@@ -11,13 +11,13 @@
 let fs = require('fs');
 let socket = require('socket');
 let digest = require('digest');
-let stock = require('cwmp.stock');
+let config = require('cwmp.config');
 let ubus = require('ubus');
 
 const RUN = '/tmp/cwmp';
 const REALM = 'IGD';
 
-let st = stock.load();
+let st = config.load();
 let port = st.connreq?.port ?? 7547;
 let path = st.connreq?.path ?? '/tr69';
 let user = st.connreq?.username ?? '';
@@ -62,6 +62,7 @@ function authorized(method, hdr) {
 	if (!m || pass == '') return false;
 	let a = parse_auth(m[1]);
 	if (a.username != user || a.realm != REALM || !exists(nonces, a.nonce)) return false;
+	delete nonces[a.nonce];   // one use per nonce: a replayed request gets a new challenge
 	let ha1 = digest.md5(sprintf('%s:%s:%s', user, REALM, pass));
 	let ha2 = digest.md5(sprintf('%s:%s', method, a.uri));
 	let want = a.qop
@@ -71,14 +72,23 @@ function authorized(method, hdr) {
 }
 
 fs.mkdir(RUN);
-if (user == '' || pass == '') { syslog('no connection-request credentials in the stock romfile'); exit(1); }
-let srv = socket.listen('0.0.0.0', port, null, 8, true);   // reuseaddr: rebind through TIME_WAIT
+// Note: without credentials (none in UCI or stock) the ACS cannot make
+// connection requests; cwmpd still informs periodically. Check again hourly.
+if (user == '' || pass == '') { system('sleep 3600'); exit(0); }
+let addr = iface_ip();
+if (!addr) { system('sleep 10'); exit(0); }
+let srv = socket.listen(addr, port, null, 8, true);   // reuseaddr: rebind through TIME_WAIT
 if (!srv) { syslog('listen failed: ' + socket.error()); exit(1); }
-syslog(sprintf('listening on :%d%s', port, path));
+// accept() wakes every 30 s so a new DHCP address is noticed
+srv.setopt(socket.SOL_SOCKET, socket.SO_RCVTIMEO, { tv_sec: 30, tv_usec: 0 });
+syslog(sprintf('listening on %s:%d%s', addr, port, path));
 
 while (true) {
 	let s = srv.accept();
-	if (!s) continue;
+	if (!s) {
+		if (iface_ip() != addr) { syslog('tr069 address changed, restarting'); exit(0); }
+		continue;
+	}
 	s.setopt(socket.SOL_SOCKET, socket.SO_RCVTIMEO, { tv_sec: 5, tv_usec: 0 });
 	let req = '';
 	while (length(req) < 8192 && index(req, '\r\n\r\n') < 0) {
@@ -86,14 +96,10 @@ while (true) {
 		if (chunk == null || chunk == '') break;
 		req += chunk;
 	}
-	let local = s.sockname()?.address;
 	let peer = s.peername()?.address;
 	let rl = match(req, /^([A-Z]+) ([^ ]+) HTTP\/1\.[01]\r\n/);
 	let result;
-	if (local != iface_ip()) {
-		reply(s, '403 Forbidden');
-		result = 'forbidden (not on the tr069 address)';
-	} else if (!rl || (rl[1] != 'GET' && rl[1] != 'POST') || split(rl[2], '?')[0] != path) {
+	if (!rl || (rl[1] != 'GET' && rl[1] != 'POST') || split(rl[2], '?')[0] != path) {
 		reply(s, '404 Not Found');
 		result = 'not found';
 	} else if (!authorized(rl[1], req)) {

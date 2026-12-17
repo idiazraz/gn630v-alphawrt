@@ -1,7 +1,8 @@
 #!/bin/sh /etc/rc.common
-# TR-069 client (cwmpd) and its connection-request listener. Off by default:
-# enabling it sets up the TR-069 VLAN interface from the stock settings
-# (/usr/libexec/cwmp-net); disabling it removes that interface.
+# TR-069 client (cwmpd) and its connection-request listener. On by default.
+# cwmpd sets up the TR-069 VLAN interface (/usr/libexec/cwmp-net) and, until
+# a VLAN and ACS URL are known, exits and is started again every 60 s.
+# Disabling removes the interface.
 
 START=99
 USE_PROCD=1
@@ -11,8 +12,6 @@ start_service() {
 		/usr/libexec/cwmp-net down
 		return 0
 	fi
-	/usr/libexec/cwmp-net up || return 0
-
 	procd_open_instance cwmpd
 	procd_set_param command /usr/bin/ucode /usr/sbin/cwmpd
 	procd_set_param respawn 3600 60 0

@@ -581,6 +581,8 @@ function allOps() {
 			tif: d.pihole_tif ? '1' : '0'
 		} ]);
 	}
+	/* the preset's TR-069 VLAN, for the read-only TR-069 client (alphawrt-cwmp) */
+	if (preset()?.tr069_vlan && uci.get('cwmp', 'main')) ops.push([ 'set', 'cwmp', 'main', { vlan: String(preset().tr069_vlan) } ]);
 	ops.push([ 'set', 'alphawrt', 'setup', { isp: d.isp || '', mode: d.mode, port: wanPort() ? '' : d.port || '', done: '1' } ]);
 	return ops;
 }
@@ -741,7 +743,7 @@ export default {
 				if (lan.length) LAN_PORTS = lan;
 				PORTS = LAN_PORTS.map(PORT_LABEL);
 			}),
-			uci.load('alphawrt', 'dhcp', 'firewall', 'network', 'omci', 'xpon', 'system', 'wireless', 'pihole')
+			uci.load('alphawrt', 'dhcp', 'firewall', 'network', 'omci', 'xpon', 'system', 'wireless', 'pihole', 'cwmp')
 		]);
 		wanSwitch = ws;
 		presets = pr.presets || [];
