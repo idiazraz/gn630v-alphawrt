@@ -14,6 +14,10 @@
 #    pick a private source). The router's flows pass without NAT, so the
 #    flowtable can put them in the PPE.
 #  - When P changes, the port goes down for 3 s so the router asks again.
+#  - 192.168.100.1 (the ONT address) answers on the port too: a router with
+#    an alias in 192.168.100.0/24 on its WAN asks for it there. Connections
+#    that come in on the port are answered through the router (mark 0x8a,
+#    table 138), not through br-lan, which has no port in this mode.
 # Limit: G is someone else's address in P's subnet; the box and the router
 # can't reach that one host.
 
@@ -49,6 +53,8 @@ halfbridge_stop() {
 	nft delete table inet alphawrt_hb 2>/dev/null
 	rm -f /tmp/dnsmasq*.d/$conf
 	ip -4 addr flush dev "$port" 2>/dev/null
+	ip rule del fwmark 0x8a lookup 138 2>/dev/null
+	ip route flush table 138 2>/dev/null
 	# the state file stays, so a new address after a redial restarts the port
 	[ -s $state ] && ip route del "$(cat $state)/32" dev "$port" 2>/dev/null
 	/etc/init.d/dnsmasq restart
@@ -68,7 +74,10 @@ ifup|ifupdate)
 	[ -n "$old" ] && [ "$old" != "$P" ] && ip route del "$old/32" dev "$port" 2>/dev/null
 	ip -4 addr flush dev "$port"
 	ip addr add "$G/32" dev "$port"
+	ip addr add 192.168.100.1/32 dev "$port"
 	ip route replace "$P/32" dev "$port"
+	ip route replace default via "$P" dev "$port" onlink table 138
+	ip rule show | grep -q "fwmark 0x8a lookup 138" || ip rule add fwmark 0x8a lookup 138 priority 138
 	echo 1 > /proc/sys/net/ipv4/conf/$port/proxy_arp
 	echo "$P" > $state
 
@@ -79,6 +88,14 @@ table inet alphawrt_hb {
 	chain srcnat {
 		type nat hook postrouting priority srcnat; policy accept;
 		oifname "$dev" ip saddr != $P snat ip to $P
+	}
+	chain mgmt_in {
+		type filter hook prerouting priority mangle; policy accept;
+		iifname "$port" fib daddr type local ct state new ct mark set 0x8a
+	}
+	chain mgmt_out {
+		type route hook output priority mangle; policy accept;
+		ct mark 0x8a meta mark set 0x8a
 	}
 }
 EOF
@@ -99,6 +116,7 @@ EOF
 		# taking the port down drops its routes: without this one the box
 		# proxy-ARPs for P and the router declines the address
 		ip route replace "$P/32" dev "$port"
+		ip route replace default via "$P" dev "$port" onlink table 138
 	fi
 	;;
 ifdown)
