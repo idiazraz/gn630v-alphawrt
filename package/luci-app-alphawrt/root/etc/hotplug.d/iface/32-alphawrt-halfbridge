@@ -2,7 +2,7 @@
 # Half-bridge mode (Quick Setup "Fibre + your router"): the box dials PPPoE
 # and gives the public IPv4 address to one router on the half-bridge port.
 #
-# On each wan ifup/ifupdate, with the PPPoE address P:
+# On each wan ifup/ifupdate (and halfbridge ifup), with the PPPoE address P:
 #  - P leaves pppoe-wan, so packets to P are forwarded to the router instead
 #    of being taken by the box. The default route stays on pppoe-wan.
 #  - The port gets the gateway address G/32 and a route to P/32. DHCP offers
@@ -21,7 +21,13 @@
 # Limit: G is someone else's address in P's subnet; the box and the router
 # can't reach that one host.
 
-[ "$INTERFACE" = wan ] || exit 0
+# halfbridge comes up when the mode is saved, with PPPoE maybe already up:
+# that runs the same handover, which an ifup of wan alone would wait for
+case "$INTERFACE" in
+wan) ;;
+halfbridge) [ "$ACTION" = ifup ] || exit 0 ;;
+*) exit 0 ;;
+esac
 [ "$(uci -q get alphawrt.setup.mode)" = halfbridge ] || exit 0
 port=$(uci -q get network.halfbridge.device)
 [ -n "$port" ] || exit 0
