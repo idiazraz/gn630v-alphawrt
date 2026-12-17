@@ -1,6 +1,7 @@
 // rpcd plugin alphawrt.cwmp, for the TR-069 page.
 //   status   client status, last connection request, the values read from
-//            stock (no passwords) and the tail of the ACS exchange log
+//            stock (no passwords), the tail of the ACS exchange log and the
+//            last 20 refused requests (names only)
 //   secrets  the stock ACS and connection-request passwords, for the page's
 //            Show button; own ACL group, and every call is logged
 
@@ -30,6 +31,7 @@ const methods = {
 				connreq: rjson('connreq.json'),
 				config: rjson('config.json') ?? config.summary(config.load()),
 				log: tail(RUN + '/rpc.log', 300),
+				refused: rjson('refused.json') ?? [],
 			};
 		}
 	},

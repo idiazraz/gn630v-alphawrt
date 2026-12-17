@@ -13,6 +13,7 @@ How this file is kept:
 
 ### Added
 - **TR-069, read-only, on by default: your ISP's app can show the fibre again.** The box reports the fibre signal, optics temperature and connected devices to the ISP's management server and refuses anything the ISP tries to change (settings, firmware updates, reboots, factory resets). The TR-069 VLAN and server come from the Quick Setup preset (Unifi: VLAN 209), the stock firmware's settings, the ISP's OLT or DHCP; Advanced > Services > TR-069 shows where each came from, lets you set them, and turns it off. Contributed by marfillaster (#19). Tested on a build host and, with stock settings, on one GN630V; not yet on this model. See docs/TR-069.md in the main AlphaWRT repo.
+- **ISP management card on the Fibre page.** Shows whether TR-069 is talking to your ISP, its VLAN and server address and where each came from, and the last 20 changes the ISP tried to make, all refused (only what it tried to change is kept, never the values). Turn it off, or set the VLAN, server address and logins, from the same card.
 
 ### Fixed
 - **Wi-Fi client mode works.** A Wi-Fi interface set to client (station) mode, used to get the internet from another Wi-Fi network, never came up: the log said "Could not set the interface flags" and the interface was removed again, though it had come up fine. It now connects and gets an address ([#24](https://github.com/idiazraz/gn630v-alphawrt/issues/24)).

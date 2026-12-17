@@ -61,6 +61,12 @@
 				],
 				"tailscale": [
 					"get_status"
+				],
+				"alphawrt.cwmp": [
+					"status"
+				],
+				"network.interface.tr069": [
+					"status"
 				]
 			},
 			"uci": [
@@ -74,7 +80,8 @@
 				"system",
 				"omci",
 				"xpon",
-				"pihole"
+				"pihole",
+				"cwmp"
 			],
 			"cgi-io": [
 				"backup"
@@ -174,7 +181,8 @@
 				"system",
 				"network",
 				"alphawrt",
-				"pihole"
+				"pihole",
+				"cwmp"
 			]
 		}
 	}

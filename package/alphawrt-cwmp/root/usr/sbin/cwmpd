@@ -415,20 +415,30 @@ function rpc_get_attrs(id, body) {
 	return envelope(id, sprintf('<cwmp:GetParameterAttributesResponse><ParameterList soap-enc:arrayType="cwmp:ParameterAttributeStruct[%d]">%s</ParameterList></cwmp:GetParameterAttributesResponse>', length(list), s));
 }
 
+// The last 20 refused requests, for the web pages: method and parameter
+// names, never values. In /tmp, so since the last start.
+function refused(meth, names) {
+	let f = RUN + '/refused.json', l = json(fs.readfile(f) ?? '[]') ?? [];
+	push(l, { time: time(), method: meth, params: names ?? [] });
+	fs.writefile(f, sprintf('%J', slice(l, length(l) > 20 ? length(l) - 20 : 0)));
+}
+
 // ISP-initiated configuration changes are always refused: every parameter is
 // read-only (9008), unknown names get 9005.
 function rpc_set_values(id, body) {
-	let m = model(), faults = '';
+	let m = model(), faults = '', names = [];
 	for (let chunk in split(body, /ParameterValueStruct>/)) {
 		let n = match(chunk, /<Name>([^<]*)<\/Name>/);
 		if (!n) continue;
 		let name = xml_unesc(n[1]);
+		push(names, name);
 		let sel = select(m, name);
 		let known = length(sel) == 1 && sel[0][0] == name;
 		faults += sprintf('<SetParameterValuesFault><ParameterName>%s</ParameterName><FaultCode>%d</FaultCode><FaultString>%s</FaultString></SetParameterValuesFault>',
 			xml_esc(name), known ? 9008 : 9005, known ? 'Attempt to set a non-writable parameter' : 'Invalid parameter name');
 	}
 	syslog('refused SetParameterValues');
+	refused('SetParameterValues', names);
 	return fault(id, 9003, 'Invalid arguments', faults);
 }
 
@@ -456,8 +466,10 @@ function handle(body) {
 	case 'AddObject': case 'DeleteObject': case 'ScheduleInform': case 'ChangeDUState': case 'CancelTransfer':
 	case 'SetVouchers': case 'GetOptions': case 'GetQueuedTransfers': case 'GetAllQueuedTransfers':
 		syslog(sprintf('refused %s', meth));
+		refused(meth);
 		return fault(id, 9001, 'Request denied');
 	default:
+		refused(meth ?? '?');
 		return fault(id, 9000, 'Method not supported');
 	}
 }

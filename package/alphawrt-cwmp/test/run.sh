@@ -19,6 +19,7 @@ cat > "$CWMP_FIXTURE" <<J
  "ubus":{"network.interface.tr069 status":{"up":true,"ipv4-address":[{"address":"127.0.0.1"}]}},
  "xpon":{"ploam":{"state":5},"telemetry":{"rx_power_nw":20000,"tx_power_nw":2000000,"temp_mc":45000,"voltage_uv":3300000,"bias_ua":12000}}}
 J
+rm -f /tmp/cwmp/refused.json
 python3 -u "$T/mock_acs.py" 18089 > /tmp/cwmp-mock.out 2>&1 & M=$!
 sleep 1
 CWMP_URL=http://127.0.0.1:18089/acs "$UC" $L "$R/usr/sbin/cwmpd" --once 2>/dev/null || true
@@ -33,5 +34,9 @@ want 'Reboot refused'              'reply to \[Reboot (refused)\] -> Fault'
 want 'FactoryReset refused'        'reply to \[FactoryReset (refused)\] -> Fault'
 want 'AddObject refused'           'reply to \[AddObject (refused)\] -> Fault'
 want 'no XML parse errors' '=== reply' ; ! grep -q 'XML PARSE ERROR' "$out" || { echo "FAIL xml"; bad=1; }
+out=/tmp/cwmp/refused.json
+want 'refusals logged: SPV names'  'PeriodicInformInterval'
+want 'refusals logged: Reboot'     '"method": "Reboot"'
+! grep -q hunter2 "$out" && echo "ok   refusal log has no values" || { echo "FAIL refusal log has values"; bad=1; }
 rm -f "$CWMP_FIXTURE" "$CWMP_ISP_JSON"
 exit $bad
