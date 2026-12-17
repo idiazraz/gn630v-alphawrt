@@ -28,13 +28,28 @@ wan) ;;
 halfbridge) [ "$ACTION" = ifup ] || exit 0 ;;
 *) exit 0 ;;
 esac
-[ "$(uci -q get alphawrt.setup.mode)" = halfbridge ] || exit 0
-port=$(uci -q get network.halfbridge.device)
-[ -n "$port" ] || exit 0
-
-. /lib/functions/network.sh
 state=/tmp/alphawrt-halfbridge
 conf=alphawrt-halfbridge.conf
+port=$(uci -q get network.halfbridge.device)
+if [ "$(uci -q get alphawrt.setup.mode)" != halfbridge ] || [ -z "$port" ]; then
+	# the mode was left (bridge, router...): undo on the old port, once, only
+	# what an earlier ifup added there; the new mode may use that port
+	[ -s $state.port ] || exit 0
+	read -r port G < $state.port
+	rm -f $state.port
+	nft delete table inet alphawrt_hb 2>/dev/null
+	ip rule del fwmark 0x8a lookup 138 2>/dev/null
+	ip route flush table 138 2>/dev/null
+	ip addr del "$G/32" dev "$port" 2>/dev/null
+	ip addr del 192.168.100.1/32 dev "$port" 2>/dev/null
+	[ -s $state ] && ip route del "$(cat $state)/32" dev "$port" 2>/dev/null
+	echo 0 > /proc/sys/net/ipv4/conf/$port/proxy_arp
+	rm -f $state /tmp/dnsmasq*.d/$conf
+	/etc/init.d/dnsmasq restart
+	exit 0
+fi
+
+. /lib/functions/network.sh
 
 ip2n() { local IFS=.; set -- $1; echo $(( ($1 << 24) | ($2 << 16) | ($3 << 8) | $4 )); }
 n2ip() { echo $(( $1 >> 24 & 255 )).$(( $1 >> 16 & 255 )).$(( $1 >> 8 & 255 )).$(( $1 & 255 )); }
@@ -86,6 +101,7 @@ ifup|ifupdate)
 	ip rule show | grep -q "fwmark 0x8a lookup 138" || ip rule add fwmark 0x8a lookup 138 priority 138
 	echo 1 > /proc/sys/net/ipv4/conf/$port/proxy_arp
 	echo "$P" > $state
+	echo "$port $G" > $state.port
 
 	nft -f - <<EOF
 table inet alphawrt_hb
