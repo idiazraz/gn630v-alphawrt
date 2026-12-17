@@ -21,7 +21,7 @@ define Package/alphawrt-cwmp
   CATEGORY:=Network
   TITLE:=Read-only TR-069 client for AlphaWRT
   DEPENDS:=+curl +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus \
-	+ucode-mod-socket +ucode-mod-digest +ucode-mod-math +xpon-agent
+	+ucode-mod-socket +ucode-mod-digest +ucode-mod-math
   PKGARCH:=all
 endef
 
