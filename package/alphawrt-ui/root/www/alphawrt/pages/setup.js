@@ -79,9 +79,20 @@ async function prefillFromStock() {
 }
 
 let wanSwitch = {};
+let hbc = null;
 let d, presets, onts, phStatus, phPresets, first, noPassword, lowMem, cur, err, fibre, root;
 
 const preset = () => presets.find(p => p.id == d.isp);
+/* half-bridge: the router that gets the public address. "" = first device to ask */
+function routerPick() {
+	const seen = (hbc?.port == d.port ? hbc.clients : []) || [];
+	const opts = [ [ '', 'Any device (first to ask)' ], ...seen.map(c => [ c.mac, `${c.name || 'Unnamed device'} (${c.mac})` ]) ];
+	if (d.hb_router && !seen.some(c => c.mac == d.hb_router)) opts.push([ d.hb_router, `Saved router (${d.hb_router})` ]);
+	return [ pick('Your router', 'hb_router', opts),
+		h('p', { class: 'text-xs opacity-70 mt-1 mb-3' }, seen.length
+			? 'Devices that asked this box for an address on that port. Pick your router so only it gets the public address, even if a laptop is plugged in too.'
+			: 'No device has asked on that port yet. Plug your router in, then come back here to pick it.') ];
+}
 /* bridge mode: the main router's address next to the box's 192.168.100.1 (issues/0008) */
 const gwError = v => /^192\.168\.100\.(\d{1,3})$/.test(v) && +v.split('.')[3] > 1 && +v.split('.')[3] < 255 ? null
 	: 'Enter your router’s address on the 192.168.100.x network (2 to 254), for example 192.168.100.2.';
@@ -304,7 +315,8 @@ const STEPS = {
 				];
 			return [
 				d.mode == 'halfbridge' && [ pick('Plug your router’s WAN port into', 'port', PORTS),
-					h('p', { class: 'text-xs opacity-70 mt-1 mb-3' }, (LAN_PORTS.length == 1 ? 'This box has one port: finish setup, then plug your router into it.' : 'Not the port your computer is on.') + ' Set your router’s WAN to DHCP: it gets the public address, and gets a new one by itself when the address changes.') ],
+					h('p', { class: 'text-xs opacity-70 mt-1 mb-3' }, (LAN_PORTS.length == 1 ? 'This box has one port: finish setup, then plug your router into it.' : 'Not the port your computer is on.') + ' Set your router’s WAN to DHCP: it gets the public address, and gets a new one by itself when the address changes.'),
+					!first && routerPick() ],
 				d.mode == 'router' && !wanPort() && [ pick('Plug your provider’s fibre box into', 'port', PORTS),
 					h('p', { class: 'text-xs opacity-70 mt-1 mb-3' }, 'Not the port your computer is on.') ],
 				h('div', { class: 'grid grid-cols-2 gap-2 mb-2' }, card('proto', 'pppoe', 'PPPoE', 'Username and password'), card('proto', 'dhcp', 'Automatic', 'No login (DHCP)')),
@@ -599,7 +611,8 @@ function allOps() {
 			tif: d.pihole_tif ? '1' : '0'
 		} ]);
 	}
-	ops.push([ 'set', 'alphawrt', 'setup', { isp: d.isp || '', mode: d.mode, port: wanPort() ? '' : d.port || '', done: '1' } ]);
+	ops.push([ 'set', 'alphawrt', 'setup', { isp: d.isp || '', mode: d.mode, port: wanPort() ? '' : d.port || '', done: '1',
+		hb_router: d.mode == 'halfbridge' ? d.hb_router || '' : '' } ]);
 	return ops;
 }
 
@@ -630,6 +643,8 @@ async function finish() {
 		ok = await save(ops, { rollback: false, what: 'Applying your settings' }).catch(e => { toast('bad', e.message); return null; });
 		if (ok == null) return;
 	}
+	/* a changed router pick only rewrites the half-bridge DHCP (no port or route change) */
+	if (d.mode == 'halfbridge') await call('alphawrt', 'hb_apply').catch(() => {});
 	if (phStatus) {
 		const pw = d.pihole_pw || d.root_password || undefined;
 		await call('alphawrt-pihole', 'set', {
@@ -754,6 +769,7 @@ export default {
 			maybe('alphawrt-pihole', 'status', {}, null),
 			maybe('alphawrt-pihole', 'presets', {}, { presets: [] }),
 			maybe('alphawrt', 'wan_mode'),
+			maybe('alphawrt', 'hb_clients', {}, null).then(r => { hbc = r?.error ? null : r; }),
 			maybe('luci-rpc', 'getNetworkDevices').then(devs => {
 				const lan = Object.keys(devs || {}).filter(n => /^lan\d+$/.test(n)).sort((a, b) => a.slice(3) - b.slice(3));
 				if (lan.length) LAN_PORTS = lan;
@@ -791,7 +807,8 @@ export default {
 			pihole_preset: uci.get('pihole', 'main', 'preset') || 'multi',
 			pihole_tif: uci.get('pihole', 'main', 'tif') == '1',
 			pihole_pw: '',
-			pihole_gw: uci.get('network', 'gnmgmt', 'gateway') || ''
+			pihole_gw: uci.get('network', 'gnmgmt', 'gateway') || '',
+			hb_router: uci.get('alphawrt', 'setup', 'hb_router') || ''
 		});
 		/* the VLAN is on the WAN device (combo/router) or on the bridge's pon0 port (bridge) */
 		for (const s of uci.sections('network', 'device'))

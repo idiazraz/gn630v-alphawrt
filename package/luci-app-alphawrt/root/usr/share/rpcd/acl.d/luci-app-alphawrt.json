@@ -11,7 +11,8 @@
 					"stock_wan",
 					"pon_info",
 					"line",
-					"cpu"
+					"cpu",
+					"hb_clients"
 				],
 				"iwinfo": [
 					"assoclist",
@@ -62,7 +63,8 @@
 				"alphawrt": [
 					"set_bank",
 					"set_wan_mode",
-					"set_identity"
+					"set_identity",
+					"hb_apply"
 				]
 			},
 			"uci": [

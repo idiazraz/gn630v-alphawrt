@@ -12,6 +12,7 @@ How this file is kept:
 ## Unreleased
 
 ### Added
+- **Half-bridge: pick your router.** Quick Setup lists the devices that asked for an address on the router port; pick yours and only it gets the public address, even with a laptop plugged in too. Until you pick one, the first device to ask gets it, now for 2 minutes at a time (was 10), so a laptop that was plugged in first frees it quickly.
 - **Converge (Philippines) preset in Quick Setup.** Automatic IP (DHCP) on VLAN 10, tested on a live Converge line with a Converge-supplied GN630V. When the stock firmware is still in the other bank, choosing it fills in the GPON serial and the Internet VLAN from the stock settings. (#20)
 - **TR-069, read-only, on by default: your ISP's app can show the fibre again.** ISP apps that show the fibre signal, optics temperature or connected devices get them from the box over TR-069. AlphaWRT now reports them the way the stock firmware did, and refuses anything the ISP tries to change (settings, firmware updates, reboots, factory resets). The TR-069 VLAN and server come from the Quick Setup preset (Unifi 209, Converge 100), the stock firmware's settings, the ISP's OLT or DHCP; Advanced > Services > TR-069 shows where each came from, lets you set them, and turns it off. Contributed by marfillaster (#19). See [docs/TR-069.md](docs/TR-069.md).
 - **ISP management card on the Fibre page.** Shows whether TR-069 is talking to your ISP, its VLAN and server address and where each came from, and the last 20 changes the ISP tried to make, all refused (only what it tried to change is kept, never the values). Turn it off, or set the VLAN, server address and logins, from the same card.
@@ -35,7 +36,6 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
-- Half-bridge: a device plugged into the router port first (a laptop, say) could hold the box's one public address for 10 minutes and leave the router without internet. It now holds it for 2 minutes at most, then the router gets it.
 - Leaving half-bridge mode now removes its addresses and rules from the router's port right away; before, they stayed until a reboot.
 - Switching from half-bridge to bridge mode now removes the half-bridge settings from the router's port; before, both stayed on it.
 - Bridge mode on one-port boxes (GN630E): Quick Setup says the box is then reachable only at 192.168.100.1 from your router, and no longer points to ports the box doesn't have.

@@ -25,7 +25,9 @@
 # that runs the same handover, which an ifup of wan alone would wait for
 case "$INTERFACE" in
 wan) ;;
-halfbridge) [ "$ACTION" = ifup ] || exit 0 ;;
+# ACTION=dhcp (rpcd hb_apply): rewrite only the DHCP side, after the router
+# was picked in Quick Setup
+halfbridge) [ "$ACTION" = ifup ] || [ "$ACTION" = dhcp ] || exit 0 ;;
 *) exit 0 ;;
 esac
 state=/tmp/alphawrt-halfbridge
@@ -68,6 +70,29 @@ halfbridge_net() {
 	g=$(( net + 1 ))
 	[ $g -eq $p ] && g=$(( net + 2 ))
 	echo "$(n2ip $g) $(n2ip $(( ~host & 0xffffffff )))"
+}
+
+# The DHCP side for P (mask, dns set). With the router picked in Quick Setup
+# (alphawrt.setup.hb_router, its MAC) only that device gets P, so a laptop on
+# the same port or switch never takes it. Without one, first to ask gets it,
+# for 2 minutes at a time so a device that left frees it soon.
+halfbridge_dhcp() {
+	local d mac=$(uci -q get alphawrt.setup.hb_router | tr A-F a-f)
+	echo "$mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || mac=
+	for d in /tmp/dnsmasq*.d; do
+		[ -d "$d" ] || continue
+		{
+			if [ -n "$mac" ]; then
+				echo "dhcp-range=set:halfbridge,$P,static,$mask,10m"
+				echo "dhcp-host=$mac,$P"
+			else
+				echo "dhcp-range=set:halfbridge,$P,$P,$mask,2m"
+			fi
+			echo "dhcp-option=tag:halfbridge,option:mtu,1492"
+			[ -n "$dns" ] && echo "dhcp-option=tag:halfbridge,option:dns-server,$(echo $dns | tr ' ' ,)"
+		} > "$d/$conf"
+	done
+	/etc/init.d/dnsmasq restart
 }
 
 halfbridge_stop() {
@@ -122,17 +147,7 @@ table inet alphawrt_hb {
 }
 EOF
 	# the range's own netmask makes dnsmasq serve it from the G/32 on the port
-	for d in /tmp/dnsmasq*.d; do
-		[ -d "$d" ] || continue
-		{
-			# 2 min: another device plugged in first (a laptop) holds the one
-			# address only briefly, then the router gets it
-			echo "dhcp-range=set:halfbridge,$P,$P,$mask,2m"
-			echo "dhcp-option=tag:halfbridge,option:mtu,1492"
-			[ -n "$dns" ] && echo "dhcp-option=tag:halfbridge,option:dns-server,$(echo $dns | tr ' ' ,)"
-		} > "$d/$conf"
-	done
-	/etc/init.d/dnsmasq restart
+	halfbridge_dhcp
 
 	if [ -n "$old" ] && [ "$old" != "$P" ]; then
 		logger -t alphawrt-halfbridge "address changed $old -> $P: restarting $port"
@@ -142,6 +157,14 @@ EOF
 		ip route replace "$P/32" dev "$port"
 		ip route replace default via "$P" dev "$port" onlink table 138
 	fi
+	;;
+dhcp)
+	[ -s $state ] || exit 0
+	P=$(cat $state)
+	network_get_dnsserver dns wan
+	set -- $(halfbridge_net "$P")
+	mask=$2
+	halfbridge_dhcp
 	;;
 ifdown)
 	halfbridge_stop

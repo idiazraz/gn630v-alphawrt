@@ -16,6 +16,11 @@
 #                   came from (never the serial itself: pages poll this)
 #   set_identity    {serial, password, ...}: write and apply the GPON
 #                   identity at once (before the fibre goes in)
+#   hb_clients      half-bridge: the devices that asked for an address on the
+#                   router port (MAC, name, last seen), the picked router and
+#                   the address it gets
+#   hb_apply        rewrite the half-bridge DHCP after alphawrt.setup.hb_router
+#                   changed (only that MAC gets the address; empty: first to ask)
 #   line            line counters, the OLT's SD/SF and light thresholds,
 #                   24 h history and events (alphawrt-linemon)
 #   cpu             {"cpu": [[busy, total], ...]} in jiffies from /proc/stat:
@@ -240,6 +245,57 @@ set_identity() {
 }
 
 # file -> JSON array of its lines
+# "mac name lease_until" per device that asked on port $1, newest last: dnsmasq's
+# log (DISCOVER, REQUEST, ACK; a name only comes with an ACK) and its leases
+hb_seen() {
+	{
+		logread 2>/dev/null | awk -v want="($1)" '
+			{
+				for (i = 1; i <= NF; i++)
+					if (substr($i, 1, 4) == "DHCP" && substr($i, length($i) - length(want) + 1) == want) break
+				if (i > NF) next
+				mac = ""; name = ""
+				for (j = i + 1; j <= NF; j++)
+					if ($j ~ /^[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]$/) { mac = $j; name = $(j + 1); break }
+				if (mac == "") next
+				if (substr($i, 1, 7) != "DHCPACK") name = ""
+				print mac, (name == "" ? "-" : name), "log"
+			}'
+		[ -s /tmp/alphawrt-halfbridge ] && awk -v a="$(cat /tmp/alphawrt-halfbridge)" '$3 == a { print $2, $4, $1 }' /tmp/dhcp.leases 2>/dev/null
+	} | awk '
+		{ if (!($1 in o)) { o[$1] = ++c; m[c] = $1 }
+		  if ($2 != "-" && $2 != "*") n[$1] = $2
+		  if ($3 != "log") t[$1] = $3 }
+		END { for (k = 1; k <= c; k++) { x = m[k]; print x, ((x in n) ? n[x] : "-"), ((x in t) ? t[x] : 0) } }'
+}
+
+hb_clients() {
+	local port=$(uci -q get network.halfbridge.device) mac name t f=/tmp/alphawrt-hb-seen
+	[ -n "$port" ] && hb_seen "$port" > $f || : > $f
+	json_init
+	json_add_string port "$port"
+	json_add_string router "$(uci -q get alphawrt.setup.hb_router)"
+	json_add_string address "$(cat /tmp/alphawrt-halfbridge 2>/dev/null)"
+	json_add_array clients
+	while read -r mac name t; do
+		json_add_object
+		json_add_string mac "$mac"
+		[ "$name" = - ] || json_add_string name "$name"
+		json_add_int lease_until "$t"
+		json_close_object
+	done < $f
+	rm -f $f
+	json_close_array
+	json_dump
+}
+
+hb_apply() {
+	ACTION=dhcp INTERFACE=halfbridge sh /etc/hotplug.d/iface/32-alphawrt-halfbridge >/dev/null 2>&1
+	json_init
+	json_add_boolean ok 1
+	json_dump
+}
+
 json_lines() {
 	[ -f "$1" ] && awk '{ gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); printf "%s\"%s\"", (NR > 1 ? "," : ""), $0 }' "$1"
 }
@@ -259,7 +315,7 @@ cpu() {
 
 case "$1" in
 list)
-	echo '{ "presets": {}, "stock_identity": {}, "stock_wan": {}, "banks": {}, "set_bank": { "bank": "a" }, "wan_mode": {}, "set_wan_mode": { "mode": "fibre" }, "pon_info": {}, "line": {}, "cpu": {},
+	echo '{ "presets": {}, "stock_identity": {}, "stock_wan": {}, "banks": {}, "set_bank": { "bank": "a" }, "wan_mode": {}, "set_wan_mode": { "mode": "fibre" }, "pon_info": {}, "line": {}, "cpu": {}, "hb_clients": {}, "hb_apply": {},
 		"set_identity": { "serial": "", "password": "", "equipment_id": "", "hardware_version": "",
 			"software_version_0": "", "software_version_1": "", "omcc_version": "",
 			"traffic_management_option": "", "olt_profile": "" } }'
@@ -282,7 +338,7 @@ call)
 	set_bank)
 		set_bank
 		;;
-	pon_info|set_identity|line|cpu|wan_mode|set_wan_mode)
+	pon_info|set_identity|line|cpu|wan_mode|set_wan_mode|hb_clients|hb_apply)
 		$2
 		;;
 	esac
