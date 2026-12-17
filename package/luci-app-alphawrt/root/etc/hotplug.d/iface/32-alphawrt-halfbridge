@@ -125,7 +125,9 @@ EOF
 	for d in /tmp/dnsmasq*.d; do
 		[ -d "$d" ] || continue
 		{
-			echo "dhcp-range=set:halfbridge,$P,$P,$mask,10m"
+			# 2 min: another device plugged in first (a laptop) holds the one
+			# address only briefly, then the router gets it
+			echo "dhcp-range=set:halfbridge,$P,$P,$mask,2m"
 			echo "dhcp-option=tag:halfbridge,option:mtu,1492"
 			[ -n "$dns" ] && echo "dhcp-option=tag:halfbridge,option:dns-server,$(echo $dns | tr ' ' ,)"
 		} > "$d/$conf"

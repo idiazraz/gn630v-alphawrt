@@ -35,6 +35,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- Half-bridge: a device plugged into the router port first (a laptop, say) could hold the box's one public address for 10 minutes and leave the router without internet. It now holds it for 2 minutes at most, then the router gets it.
 - Leaving half-bridge mode now removes its addresses and rules from the router's port right away; before, they stayed until a reboot.
 - Switching from half-bridge to bridge mode now removes the half-bridge settings from the router's port; before, both stayed on it.
 - Bridge mode on one-port boxes (GN630E): Quick Setup says the box is then reachable only at 192.168.100.1 from your router, and no longer points to ports the box doesn't have.
