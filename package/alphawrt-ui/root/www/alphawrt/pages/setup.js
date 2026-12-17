@@ -464,7 +464,12 @@ function networkOps() {
 	const lanBr = devices.find(s => s.name == 'br-lan');
 	/* bridge_empty: on a one-port box (GN630E) the bridge keeps its addresses with
 	 * no port left, so the router side still reaches this box at 192.168.100.1 */
-	if (lanBr) ops.push([ 'set', 'network', lanBr['.name'], { ports: LAN_PORTS.filter(p => !(iptv && p == IPTV_PORT) && (d.mode == 'combo' || wanPort() || p != d.port)), bridge_empty: '1' } ]);
+	if (lanBr) {
+		const ports = LAN_PORTS.filter(p => !(iptv && p == IPTV_PORT) && (d.mode == 'combo' || wanPort() || p != d.port));
+		/* uci.set refuses an empty list: no port left is an unset */
+		ops.push([ 'set', 'network', lanBr['.name'], ports.length ? { ports, bridge_empty: '1' } : { bridge_empty: '1' } ]);
+		if (!ports.length) ops.push([ 'unset', 'network', lanBr['.name'], 'ports' ]);
+	}
 
 	if (d.mode == 'bridge') {
 		/* trunk: pon0 itself passes every ISP VLAN tagged; else only the Internet VLAN, untagged */
