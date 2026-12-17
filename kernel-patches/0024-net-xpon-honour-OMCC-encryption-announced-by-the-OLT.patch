@@ -1,0 +1,71 @@
+From efc3a69d7b64752a0a0c633ac714624f760b209a Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 00:43:48 +0800
+Subject: [PATCH] net: xpon: honour OMCC encryption announced by the OLT
+
+A Huawei OLT with OMCC encryption on sends Encrypted_Port-ID for the
+OMCC port and encrypts every downstream OMCI message after the first key
+switch. The PLOAM FSM forced the OMCC to clear, so each message reached
+the OMCI core as ciphertext: the GPON MAC counted it as a CRC error
+(with BIP 0), the OMCI core dropped it and the OLT retried once a second
+with no answer. Seen on a TIME line (OLT vendor HWTC): OMCI rx and the CRC
+counter rose by exactly the same amount, OMCI tx did not move.
+
+Honour the announcement for the OMCC. Keep Port-ID 0 clear for the ALCL
+OLT that announces it, and keep the bit when the OMCC is set up again.
+The vendor SDK applies Encrypted_Port-ID to every port, OMCC included.
+---
+ drivers/net/ethernet/airoha/airoha_xpon.c | 8 ++++++--
+ net/xpon/ploam/fsm.c                      | 9 +++++++--
+ 2 files changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_xpon.c b/drivers/net/ethernet/airoha/airoha_xpon.c
+index cd841af2e..6e2eb7bf3 100644
+--- a/drivers/net/ethernet/airoha/airoha_xpon.c
++++ b/drivers/net/ethernet/airoha/airoha_xpon.c
+@@ -1944,8 +1944,12 @@ static int airoha_mac_set_omcc(struct xpon_device *xpon, u16 gem_port_id,
+ 				return -EINVAL;
+ 			}
+ 			ret = gpon_set_tcont_hw(p, 0, onu_id, true);
++			/* keep an OMCC encryption the OLT already announced */
+ 			if (!ret)
+-				ret = gpon_set_gem_hw(p, gem_port_id, true, false);
++				ret = gpon_set_gem_hw(p, gem_port_id, true,
++						      gem_port_id < GPON_MAX_GEM_ID &&
++						      test_bit(gem_port_id,
++							       p->encrypted_gems));
+ 			if (!ret) {
+ 				gpon_wr(p, GPON_OMCI_ID,
+ 					OMCI_PORT_VLD | (gem_port_id & OMCI_GPID_MASK));
+@@ -1983,7 +1987,7 @@ static int airoha_mac_set_port_crypto(struct xpon_device *xpon,
+ 	bool enc = (cfg->status == XPON_UAPI_CRYPTO_ACTIVE);
+ 	int ret = 0;
+ 
+-	/* G.984.3 §12.2: OMCC (GEM 0) is never encrypted even if OLT announces it. */
++	/* Port-ID 0 is never encrypted, even if the OLT announces it. */
+ 	if (p->mode.tech == XPON_TECH_GPON && !cfg->port_id)
+ 		enc = false;
+ 
+diff --git a/net/xpon/ploam/fsm.c b/net/xpon/ploam/fsm.c
+index 6fe1d3480..ff6fc5602 100644
+--- a/net/xpon/ploam/fsm.c
++++ b/net/xpon/ploam/fsm.c
+@@ -915,8 +915,13 @@ void xpon_ploam_gpon_rx(struct xpon_device *xpon,
+ 
+ 		if (msg->onu_id != p->onu_id || p->state != GPON_O5_OPERATION)
+ 			break;
+-		/* G.984.3 §12.2: OMCC is never encrypted */
+-		if (!port_id || (p->omcc_valid && port_id == p->omcc_gem_port))
++		/*
++		 * Port-ID 0 stays clear (an ALCL OLT announces it with its
++		 * service ports). The OMCC is honoured: a Huawei OLT with OMCC
++		 * encryption on sends every OMCI message after the key switch
++		 * encrypted. Left clear, each one fails CRC and goes unanswered.
++		 */
++		if (!port_id)
+ 			encrypted = false;
+ 
+ 		ci = (struct xpon_crypto_port_info){
+-- 
+2.54.0 (Apple Git-157)
+

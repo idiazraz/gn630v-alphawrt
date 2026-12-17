@@ -21,7 +21,7 @@ How this file is kept:
 ### Changed
 - **2.4 GHz Wi-Fi on Auto now picks channel 1, 6 or 11.** Auto could land on channel 12 or 13, which many devices sold for the US can't see and which overlaps the channel most neighbours use. A channel you picked yourself is kept.
 - **Fibre events are kept across a reboot.** The Fibre page event log used to live in memory only, so a reboot or power cut wiped what led up to it. Events are now also saved on the box (a few a day), so after a restart you can still see what happened before.
-- **Fibre page tells ISP-side damage from fibre damage.** When frames arrive with bad checksums (CRC) but the fibre itself has no bit errors, the page now says the damage happened before the fibre, at the ISP, instead of blaming your line or connector.
+- **Fibre page no longer blames your fibre for checksum errors it didn't cause.** When frames fail their checksum (CRC) but the fibre itself has no bit errors, the page says your fibre and connector are fine and the frames were damaged before the fibre or could not be decoded by the box.
 - **Fibre registration follows the GPON timing rules more closely** (from the upstream airoha kernel): the box repeats its acknowledgements to the provider's OLT three times as the standard asks, answers the OLT's password request one step earlier, and no longer pauses to print log lines while it registers. Test build: this targets the fibre dropping right after it connects on the new base.
 - **New base: the latest upstream EN7523 OpenWrt and kernel.** AlphaWRT now builds on Sirherobrine23's current airoha OpenWrt branch and its airoha_all kernel (6.18.64), with the open fibre (GPON) stack that is now maintained upstream. Fibre registration, OMCI and the NPU come from upstream; AlphaWRT keeps its own fixes on top.
 - **The NPU runs open firmware (OpenNPU)** built from source, instead of the stock firmware blobs.
@@ -32,6 +32,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- **Bad-checksum (CRC) errors on Huawei OLTs, and the provider's management messages going unanswered.** Some Huawei OLTs (seen on TIME) encrypt their management channel (OMCI) after the first key exchange, and the box never decrypted it. Each message then counted as a damaged frame, got no answer, and the OLT resent it every second, so the Fibre page showed a steady stream of CRC errors on a clean line. The box now decrypts it when the OLT asks for it.
 - Half-bridge on a one-port box (GN630E): your router now gets the public IPv6 prefix when the ISP gives only a /64 (TIME), instead of the box keeping it.
 - Half-bridge: switching to half-bridge while the fibre is already connected now hands the public address to your router at once, without a reconnect.
 - Half-bridge: the box's page at 192.168.100.1 now opens from behind your router, also when the router keeps an address in 192.168.100.x on its WAN.
