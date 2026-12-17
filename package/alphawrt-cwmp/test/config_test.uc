@@ -75,5 +75,23 @@ r = load({ uci: setup, xpon: { mib } });
 check('preset: olt vlan wins', r.mgmt.vid, 209);
 check('preset: olt url+login win', r.acs.username, 'acsuser');
 
+// 8. cloned ONT model: its TR-069 identity, or none at all when not known
+fs.writefile(getenv('CWMP_ONT_JSON'), sprintf('%J', [
+	{ name: 'Huawei X', vendor_id: 'HWTC', equipment_id: 'HGX', hardware_version: 'H1', software_version_0: 'S1', tr069_id: null },
+	{ name: 'Known Y', vendor_id: 'ABCD', equipment_id: 'Y1', hardware_version: 'H2', software_version_0: 'S2',
+	  tr069_id: { manufacturer: 'Y Corp', oui: '00AABB', product_class: 'Y1', model: 'Y1' } } ]));
+let xp = (v, e) => ({ xpon: { main: { '.type': 'agent', vendor_id: v, equipment_id: e, serial: v + '12345678' } } });
+let vl = { cwmp: { main: { '.type': 'cwmp', vlan: '209' } } };
+r = load({ uci: { ...vl, ...xp('HWTC', 'HGX') } });
+check('clone, id unknown: not ok', r.ok, false);
+check('clone, id unknown: no board id', r.id.manufacturer, null);
+r = load({ uci: { ...vl, ...xp('ABCD', 'Y1') } });
+check('clone, id known: ok', r.ok, true);
+check('clone, id known: manufacturer', r.id.manufacturer, 'Y Corp');
+check('clone, id known: OMCI serial', r.id.serial, 'ABCD12345678');
+check('clone, id known: sw', r.id.software_version, 'S2');
+r = load({ uci: { ...vl, ...xp('CWTC', 'GN630V') } });
+check('own board: ok', r.ok, true);
+
 fs.unlink('/tmp/cwmp/opt43');
 exit(fails ? 1 : 0);

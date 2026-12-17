@@ -50,6 +50,15 @@ let wanSwitch = {};
 let d, presets, onts, phStatus, phPresets, first, cur, err, fibre, root;
 
 const preset = () => presets.find(p => p.id == d.isp);
+/* The provider's own ONT model, when ont.json lists exactly one for it and the preset has no
+ * stock identity to use instead (TIME -> its Huawei): the box then answers the OLT as that model,
+ * not as this board. */
+export function ispOnt(q, onts) {
+	if (!q || q.stock_identity) return null;
+	const m = (onts || []).filter(t => t.isps?.includes(q.id));
+	return m.length == 1 ? m[0] : null;
+}
+const useOnt = t => { d.ont = t.id; for (const k of ONT_FIELDS) d[k] = t[k] || ''; if (t.omcc_version) d.omcc_version = t.omcc_version; };
 /* bridge mode: the main router's address next to the box's 192.168.100.1 (issues/0008) */
 const gwError = v => /^192\.168\.100\.(\d{1,3})$/.test(v) && +v.split('.')[3] > 1 && +v.split('.')[3] < 255 ? null
 	: 'Enter your router’s address on the 192.168.100.x network (2 to 254), for example 192.168.100.2.';
@@ -201,6 +210,8 @@ const STEPS = {
 				Object.assign(d, { proto: q.proto, vlan: q.vlan && d.mode != 'router' ? String(q.vlan) : '', omcc_version: q.omcc_version || d.omcc_version,
 					olt_profile: q.olt_profile || '', trunk: !!q.bridge_trunk, iptv_vlan: q.iptv_vlan ? String(q.iptv_vlan) : '' });
 				if (!q.iptv_vlan) d.iptv = false;
+				const t = ispOnt(q, onts);
+				if (t) useOnt(t);
 			}))),
 		check: () => d.isp ? null : 'Choose your provider, or Other.'
 	},
@@ -227,7 +238,7 @@ const STEPS = {
 					const el = pick('Your provider’s fibre box', 'ont', [ [ '', 'Choose the model' ], ...models.map(t => [ t.id, t.name ]) ]);
 					el.input.addEventListener('change', () => {
 						const t = onts.find(x => x.id == el.input.value);
-						if (t) { for (const k of ONT_FIELDS) d[k] = t[k] || ''; if (t.omcc_version) d.omcc_version = t.omcc_version; }
+						if (t) useOnt(t);
 						draw();
 					});
 					return el;
