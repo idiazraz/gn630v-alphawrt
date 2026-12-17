@@ -3,6 +3,9 @@
 #   presets         ISP and ONT-model presets (/usr/share/alphawrt/*.json)
 #   stock_identity  the GPON identity the stock firmware saved in its
 #                   "romfile" (gzip XML), so a unit the ISP registered keeps it
+#   stock_wan       the Internet connection in the stock romfile: proto
+#                   (dhcp, static or pppoe) and VLAN, so Quick Setup can
+#                   offer the provider's own settings first
 #   banks           what each flash bank holds, which one runs and which one
 #                   U-Boot boots next (alphawrt-bootbank)
 #   set_bank        {"bank": "a"|"b"}: boot that bank from the next boot
@@ -66,6 +69,50 @@ stock_identity() {
 		json_add_string error "no stock configuration found"
 	fi
 	rm -f "$XML"
+	json_dump
+}
+
+# stock_wan_xml <romfile.xml>: "<proto> <vlan>" of the stock Internet
+# connection: the first active <Wan> entry whose ServiceList includes
+# INTERNET, preferring a routed one. ISP is 0 DHCP, 1 static, 2 PPPoE,
+# 3 bridge; the VLAN counts only when VLANMode is TAG.
+stock_wan_xml() {
+	awk '
+		function attr(name,   i, v) {
+			if (!(i = index($0, " " name "=\""))) return ""
+			v = substr($0, i + length(name) + 3); return substr(v, 1, index(v, "\"") - 1)
+		}
+		index($0, "<Wan>") { f = 1 }
+		index($0, "</Wan>") { f = 0 }
+		f && $0 ~ /<Entry[0-9]* / && attr("Active") == "Yes" && attr("ServiceList") ~ /INTERNET/ {
+			isp = attr("ISP")
+			proto = isp == "2" ? "pppoe" : isp == "1" ? "static" : isp == "0" ? "dhcp" : ""
+			vlan = attr("VLANMode") == "TAG" ? attr("VLANID") + 0 : 0
+			if (proto == "") next
+			if (attr("WanMode") == "Route") { print proto, vlan; done = 1; exit }
+			if (!other) other = proto " " vlan
+		}
+		END { if (!done && other) print other }' "$1"
+}
+
+stock_wan() {
+	local mtdnum xml r
+
+	json_init
+	mtdnum=$(find_mtd_index romfile)
+	xml=/tmp/alphawrt-romfile-wan.xml
+	if [ -n "$mtdnum" ] && zcat "/dev/mtd$mtdnum" > "$xml" 2>/dev/null; then
+		r=$(stock_wan_xml "$xml")
+		if [ -n "$r" ]; then
+			json_add_string proto "${r%% *}"
+			json_add_int vlan "${r##* }"
+		else
+			json_add_string error "no Internet connection in the stock configuration"
+		fi
+	else
+		json_add_string error "no stock configuration found"
+	fi
+	rm -f "$xml"
 	json_dump
 }
 
@@ -207,7 +254,7 @@ cpu() {
 
 case "$1" in
 list)
-	echo '{ "presets": {}, "stock_identity": {}, "banks": {}, "set_bank": { "bank": "a" }, "wan_mode": {}, "set_wan_mode": { "mode": "fibre" }, "pon_info": {}, "line": {}, "cpu": {},
+	echo '{ "presets": {}, "stock_identity": {}, "stock_wan": {}, "banks": {}, "set_bank": { "bank": "a" }, "wan_mode": {}, "set_wan_mode": { "mode": "fibre" }, "pon_info": {}, "line": {}, "cpu": {},
 		"set_identity": { "serial": "", "password": "", "equipment_id": "", "hardware_version": "",
 			"software_version_0": "", "software_version_1": "", "omcc_version": "",
 			"traffic_management_option": "", "olt_profile": "" } }'
@@ -220,6 +267,9 @@ call)
 		;;
 	stock_identity)
 		stock_identity
+		;;
+	stock_wan)
+		stock_wan
 		;;
 	banks)
 		banks
