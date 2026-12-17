@@ -96,6 +96,9 @@ EOF
 	if [ -n "$old" ] && [ "$old" != "$P" ]; then
 		logger -t alphawrt-halfbridge "address changed $old -> $P: restarting $port"
 		ip link set "$port" down; sleep 3; ip link set "$port" up
+		# taking the port down drops its routes: without this one the box
+		# proxy-ARPs for P and the router declines the address
+		ip route replace "$P/32" dev "$port"
 	fi
 	;;
 ifdown)

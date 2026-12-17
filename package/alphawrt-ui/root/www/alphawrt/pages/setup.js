@@ -271,7 +271,7 @@ const STEPS = {
 				];
 			return [
 				d.mode == 'halfbridge' && [ pick('Plug your router’s WAN port into', 'port', PORTS),
-					h('p', { class: 'text-xs opacity-70 mt-1 mb-3' }, 'Not the port your computer is on. Set your router’s WAN to DHCP: it gets the public address, and gets a new one by itself when the address changes.') ],
+					h('p', { class: 'text-xs opacity-70 mt-1 mb-3' }, (LAN_PORTS.length == 1 ? 'This box has one port: finish setup, then plug your router into it.' : 'Not the port your computer is on.') + ' Set your router’s WAN to DHCP: it gets the public address, and gets a new one by itself when the address changes.') ],
 				d.mode == 'router' && !wanPort() && [ pick('Plug your provider’s fibre box into', 'port', PORTS),
 					h('p', { class: 'text-xs opacity-70 mt-1 mb-3' }, 'Not the port your computer is on.') ],
 				h('div', { class: 'grid grid-cols-2 gap-2 mb-2' }, card('proto', 'pppoe', 'PPPoE', 'Username and password'), card('proto', 'dhcp', 'Automatic', 'No login (DHCP)')),
@@ -462,7 +462,9 @@ function networkOps() {
 
 	/* LAN bridge: every port except the one this mode takes */
 	const lanBr = devices.find(s => s.name == 'br-lan');
-	if (lanBr) ops.push([ 'set', 'network', lanBr['.name'], { ports: LAN_PORTS.filter(p => !(iptv && p == IPTV_PORT) && (d.mode == 'combo' || wanPort() || p != d.port)) } ]);
+	/* bridge_empty: on a one-port box (GN630E) the bridge keeps its addresses with
+	 * no port left, so the router side still reaches this box at 192.168.100.1 */
+	if (lanBr) ops.push([ 'set', 'network', lanBr['.name'], { ports: LAN_PORTS.filter(p => !(iptv && p == IPTV_PORT) && (d.mode == 'combo' || wanPort() || p != d.port)), bridge_empty: '1' } ]);
 
 	if (d.mode == 'bridge') {
 		/* trunk: pon0 itself passes every ISP VLAN tagged; else only the Internet VLAN, untagged */
