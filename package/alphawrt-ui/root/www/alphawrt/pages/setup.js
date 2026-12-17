@@ -96,8 +96,8 @@ const STEPS = {
 			h('ul', { class: 'mt-4 space-y-3' }, [
 				[ 'key', 'Your Internet login', 'The PPPoE username and password from your provider’s welcome email or self-care portal.' ],
 				[ 'fibre', 'Your old fibre box', 'Its serial number (“GPON SN”) and PLOAM password, from its label or status page.' ],
-				[ 'wifi', 'A Wi-Fi name and password', 'Keep your old ones and your devices reconnect by themselves.' ]
-			].map(([ ic, t, x ]) => h('li', { class: 'flex gap-3' },
+				wifiRadios().length && [ 'wifi', 'A Wi-Fi name and password', 'Keep your old ones and your devices reconnect by themselves.' ]
+			].filter(Boolean).map(([ ic, t, x ]) => h('li', { class: 'flex gap-3' },
 				h('span', { class: 'grid place-items-center size-9 shrink-0 rounded-full bg-base-100 text-primary' }, icon(ic)),
 				h('span', {}, h('b', {}, t), h('span', { class: 'block text-sm opacity-70' }, x))))),
 			note('alert-warning', 'warn', [ h('b', {}, 'Don’t plug in the fibre yet. '),
@@ -300,6 +300,7 @@ const STEPS = {
 	wifi: {
 		rail: 'Wi-Fi',
 		title: 'Your Wi-Fi',
+		skip: () => !wifiRadios().length,
 		lead: () => d.mode == 'bridge' ? null : 'Use the name and password of your old Wi-Fi and your phones and TV reconnect by themselves.',
 		body() {
 			const fields = [
@@ -364,7 +365,7 @@ const STEPS = {
 					d.mode != 'bridge' && [ 'Internet', d.proto == 'pppoe' ? `PPPoE as ${d.username}` : 'Automatic' ],
 					[ 'VLAN', d.mode == 'bridge' && d.trunk ? 'All, passed to your router' : d.vlan || 'none' ],
 					wifiRadios().length && [ 'Country', countryName(d.country) ],
-					[ 'Wi-Fi', wifi ],
+					wifiRadios().length && [ 'Wi-Fi', wifi ],
 					phStatus && [ 'Ad blocking', d.pihole == '1' ? `On · Pi-hole (${phPresets.find(p => p.id == d.pihole_preset)?.name || 'Normal'})` : 'Off' ]
 				]))),
 				d.country == 'MY' && h('div', { class: 'mt-4' }, sw('Malaysian time zone (UTC+8)', 'tz')),

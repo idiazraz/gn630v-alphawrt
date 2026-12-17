@@ -114,7 +114,7 @@ export default {
 			cards.replaceChildren(...[
 				this.internet(mode, port, dev, wan, wanUp, registered, ln, isp, pon),
 				mode != 'router' && this.fibre(mode, st, v, ln, pon),
-				this.wifi(mode, wifiIfaces, assoc, radios),
+				wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc, radios),
 				this.devices(mode, port, leases, wifiMacs),
 				this.adblock(mode, pi, piPresets?.presets || [], tick),
 				card('system', 'CPU and memory', null, u.el, [ 'System', '#/system' ]),

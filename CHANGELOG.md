@@ -31,6 +31,8 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- **Quick Setup opens on every login until it’s done.** Before, it opened once per browser tab, so a tab that had already skipped it never showed it again.
+- **No Wi-Fi on screen for boxes without Wi-Fi** (GN630E): the Wi-Fi page, its dock tab (Fibre takes its place), the Home card and the Quick Setup Wi-Fi step are hidden.
 - **Wi-Fi client mode works.** A Wi-Fi interface set to client (station) mode, used to get the internet from another Wi-Fi network, never came up: the log said "Could not set the interface flags" and the interface was removed again, though it had come up fine. It now connects and gets an address ([#24](https://github.com/idiazraz/gn630v-alphawrt/issues/24)).
 - **Apps no longer hang after the internet reconnects.** Each time TIME reconnects you (a fibre drop, a reboot), it gives the router a new IPv6 address range. Phones and computers kept their open connections on the old range, which TIME silently drops, so things like YouTube comments or a half-loaded page hung until the app gave up. The router now refuses traffic from the old range straight away, so apps reconnect within a second.
 - **After a power cut the clock starts close to the right time.** With no clock battery, the router guessed the time from its newest saved file, and after one power cut it started 17 hours behind until it reached the internet. Every event during an outage got the wrong time. The router now saves a time marker every 30 minutes.

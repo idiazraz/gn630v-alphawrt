@@ -28,7 +28,10 @@ const app = document.getElementById('app');
 let timer = null;
 
 /* the Phone page only on boards with a TEL port (alphawrt-voice sets alphawrt.board.voice) */
-const nav = () => NAV.filter(n => n[0] != 'phone' || uci.get('alphawrt', 'board', 'voice') == '1');
+const nav = () => NAV.filter(n => (n[0] != 'phone' || uci.get('alphawrt', 'board', 'voice') == '1') && (n[0] != 'wifi' || hasWifi()));
+/* the Wi-Fi page only on boards with a radio (the GN630E has none); the dock shows Fibre in its place */
+const hasWifi = () => uci.sections('wireless', 'wifi-device').length > 0;
+const dock = () => hasWifi() ? DOCK : DOCK.map(id => id == 'wifi' ? 'fibre' : id);
 
 /* light/dark: Auto (follow the system), Light, Dark; stored per browser and
  * shared with LuCI's header button (same key, same origin) */
@@ -66,9 +69,9 @@ function shell(page, main) {
 				h('a', { href: '#/setup', class: 'btn btn-ghost btn-sm ml-auto text-primary' }, icon('wand'), 'Quick Setup'),
 				h('span', { class: '-mr-2' }, themeButton())),
 			main),
-		h('nav', { class: 'dock lg:hidden bg-base-100 border-t border-base-300', 'aria-label': 'Main' }, DOCK.map(id => {
+		h('nav', { class: 'dock lg:hidden bg-base-100 border-t border-base-300', 'aria-label': 'Main' }, dock().map(id => {
 			const [ , label, ic ] = NAV.find(n => n[0] == id) || [ 'more', 'More', 'more' ];
-			const on = id == page || (id == 'more' && !DOCK.includes(page));
+			const on = id == page || (id == 'more' && !dock().includes(page));
 			return h('a', { href: `#/${id}`, class: on ? 'dock-active text-primary' : null, 'aria-current': on ? 'page' : null },
 				icon(ic), h('span', { class: 'dock-label' }, label));
 		})));
@@ -91,8 +94,10 @@ function loginView(error) {
 	form.addEventListener('submit', async e => {
 		e.preventDefault();
 		form.querySelector('.btn-primary').classList.add('btn-disabled');
-		if (await login(pw.value))
+		if (await login(pw.value)) {
+			sessionStorage.removeItem('alphawrt-setup-offered');	// each login offers Quick Setup until it's done
 			start();
+		}
 		else
 			app.replaceChildren(loginView('That password didn’t work.'));
 	});
@@ -105,7 +110,7 @@ const more = {
 	render(main) {
 		main.append(h('h1', { class: 'text-2xl font-bold' }, 'More'),
 			h('ul', { class: 'menu w-full bg-base-100 rounded-box border border-base-300 text-base' },
-				nav().filter(n => !DOCK.includes(n[0])).map(([ id, label, ic ]) => h('li', {}, h('a', { href: `#/${id}` }, icon(ic), label))),
+				nav().filter(n => !dock().includes(n[0])).map(([ id, label, ic ]) => h('li', {}, h('a', { href: `#/${id}` }, icon(ic), label))),
 				h('li', {}, h('a', { href: LUCI }, icon('external'), 'Advanced settings (LuCI)')),
 				h('li', {}, h('a', { href: '#/logout' }, icon('logout'), 'Log out'))));
 	}
@@ -174,7 +179,7 @@ async function syncClock() {
 
 async function start() {
 	/* first run: Quick Setup, as the stock firmware does (once per tab, so Home stays reachable) */
-	await uci.load('alphawrt');
+	await uci.load('alphawrt', 'wireless');
 	syncClock();
 	/* a reload after setup's restart lands here: Quick Setup only opens from its button */
 	if (uci.get('alphawrt', 'setup', 'done') == '1' && route() == 'setup') return location.hash = '#/home';
