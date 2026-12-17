@@ -150,7 +150,10 @@ load() { # <mode> [hold]
 	X rtr nft -f "$WWW/table.nft"
 }
 flood() { # <seconds>: spoofed SYNs, about 1000 a second, in the background
-	X cli timeout "$1" hping3 -q -S -p 443 --rand-source -i u1000 203.0.113.1 >/dev/null 2>&1 &
+	# not through X: a backgrounded function runs in a subshell, so $! would
+	# be that subshell and killing it would leave hping3 flooding. ip netns
+	# exec execs timeout, which passes the kill on to hping3.
+	ip netns exec cli timeout "$1" hping3 -q -S -p 443 --rand-source -i u1000 203.0.113.1 >/dev/null 2>&1 &
 	FLOOD_PID=$!
 }
 # fetch <url> <label>: 20 MB download, checked byte for byte. Gives up after

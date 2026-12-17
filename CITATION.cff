@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: If you use this work, please cite it as below.
+title: "gn630v-alphawrt"
+abstract: "AlphaWRT: OpenWrt for the Skyworth GN630V GPON ONT (Airoha AN7529CT)"
+type: software
+authors:
+  - alias: idiazraz
+repository-code: "https://github.com/idiazraz/gn630v-alphawrt"
+license: GPL-2.0
