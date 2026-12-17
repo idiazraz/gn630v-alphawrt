@@ -492,6 +492,23 @@ function networkOps() {
 		if (!ports.length) ops.push([ 'unset', 'network', lanBr['.name'], 'ports' ]);
 	}
 
+	const hbZone = uci.sections('firewall', 'zone').find(z => z.name == 'halfbridge'), wanZone = uci.sections('firewall', 'zone').find(z => z.name == 'wan');
+	const hbRules = [ ...uci.sections('firewall', 'forwarding').filter(f => f.src == 'halfbridge' && f.dest == 'wan'),
+		...uci.sections('firewall', 'rule').filter(r => r.src == 'wan' && r.dest == 'halfbridge') ];
+	/* leaving half-bridge, bridge mode included: drop its port, zone and rules */
+	if (d.mode != 'halfbridge') {
+		if (has('halfbridge')) ops.push([ 'remove', 'network', 'halfbridge' ]);
+		if (uci.get('dhcp', 'halfbridge')) ops.push([ 'remove', 'dhcp', 'halfbridge' ]);
+		if (hbZone) ops.push([ 'remove', 'firewall', hbZone['.name'] ]);
+		for (const x of hbRules) ops.push([ 'remove', 'firewall', x['.name'] ]);
+		if (hbZone && wanZone) ops.push([ 'set', 'firewall', wanZone['.name'], { masq: '1' } ]);
+		if (String(uci.get('network', 'lan', 'ip6class')) == 'local') ops.push([ 'unset', 'network', 'lan', 'ip6class' ]);
+	}
+	/* bridge mode puts 192.168.100.1 on br-wan (gnmgmt): any other interface
+	 * with it (a second LAN-side management address) is off meanwhile */
+	for (const i of uci.sections('network', 'interface').filter(i => i['.name'] != 'gnmgmt' && String(i.ipaddr).split('/')[0] == '192.168.100.1'))
+		ops.push(d.mode == 'bridge' ? [ 'set', 'network', i['.name'], { disabled: '1' } ] : [ 'unset', 'network', i['.name'], 'disabled' ]);
+
 	if (d.mode == 'bridge') {
 		/* trunk: pon0 itself passes every ISP VLAN tagged; else only the Internet VLAN, untagged */
 		const bv = { type: 'bridge', name: 'br-wan', ports: [ d.port, vlan && !d.trunk ? `pon0.${vlan}` : 'pon0' ] };
@@ -528,9 +545,6 @@ function networkOps() {
 	 * address over DHCP and SNATs the box's own traffic, so the wan zone's
 	 * masquerade is off. IPv6: a /64 on the port, and odhcpd delegates what is
 	 * left of the provider's prefix to the router (DHCPv6-PD). */
-	const hbZone = uci.sections('firewall', 'zone').find(z => z.name == 'halfbridge'), wanZone = uci.sections('firewall', 'zone').find(z => z.name == 'wan');
-	const hbRules = [ ...uci.sections('firewall', 'forwarding').filter(f => f.src == 'halfbridge' && f.dest == 'wan'),
-		...uci.sections('firewall', 'rule').filter(r => r.src == 'wan' && r.dest == 'halfbridge') ];
 	if (d.mode == 'halfbridge') {
 		setOrAdd('network', 'halfbridge', 'interface', { proto: 'static', device: d.port, ip6assign: '64' });
 		setOrAdd('dhcp', 'halfbridge', 'dhcp', { interface: 'halfbridge', dhcpv4: 'disabled', dhcpv6: 'server', ra: 'server' });
@@ -546,14 +560,6 @@ function networkOps() {
 		 * go to it, not to the router. Limit: on boxes with more ports a /64
 		 * stays on the LAN; a /56 or bigger serves both. */
 		if (LAN_PORTS.length == 1 && has('lan')) ops.push([ 'set', 'network', 'lan', { ip6class: [ 'local' ] } ]);
-	}
-	else {
-		if (has('halfbridge')) ops.push([ 'remove', 'network', 'halfbridge' ]);
-		if (uci.get('dhcp', 'halfbridge')) ops.push([ 'remove', 'dhcp', 'halfbridge' ]);
-		if (hbZone) ops.push([ 'remove', 'firewall', hbZone['.name'] ]);
-		for (const x of hbRules) ops.push([ 'remove', 'firewall', x['.name'] ]);
-		if (hbZone && wanZone) ops.push([ 'set', 'firewall', wanZone['.name'], { masq: '1' } ]);
-		if (String(uci.get('network', 'lan', 'ip6class')) == 'local') ops.push([ 'unset', 'network', 'lan', 'ip6class' ]);
 	}
 	return ops;
 }
