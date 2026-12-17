@@ -9,6 +9,7 @@ UC="${UCODE:-$(dirname "$UCODE_LIB")/../bin/ucode}"
 L="-L $T/stubs -L $R/usr/share/ucode -L $UCODE_LIB"
 export CWMP_FIXTURE=$(mktemp)
 export CWMP_ISP_JSON=$(mktemp)
+export CWMP_ONT_JSON=$(mktemp)
 
 echo "== config sources"
 "$UC" $L "$T/config_test.uc"
@@ -38,5 +39,5 @@ out=/tmp/cwmp/refused.json
 want 'refusals logged: SPV names'  'PeriodicInformInterval'
 want 'refusals logged: Reboot'     '"method": "Reboot"'
 ! grep -q hunter2 "$out" && echo "ok   refusal log has no values" || { echo "FAIL refusal log has values"; bad=1; }
-rm -f "$CWMP_FIXTURE" "$CWMP_ISP_JSON"
+rm -f "$CWMP_FIXTURE" "$CWMP_ISP_JSON" "$CWMP_ONT_JSON"
 exit $bad

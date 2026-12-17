@@ -8,6 +8,7 @@
 		"software_version_0": "V5R020C10S202",
 		"software_version_1": "V5R020C10S202",
 		"traffic_management_option": "2",
+		"tr069_id": null,
 		"isps": [
 			"time"
 		],

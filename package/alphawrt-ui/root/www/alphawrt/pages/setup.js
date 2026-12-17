@@ -62,6 +62,16 @@ export function stockPrefill(d, id, wan) {
 	if (d.mode != 'router' && vlan >= 1 && vlan <= 4094) { d.vlan = String(vlan); got.push(`Internet VLAN (${vlan})`); }
 	return got;
 }
+/* The provider's own ONT model, when ont.json lists exactly one for it and the preset has no
+ * stock identity to use instead (TIME -> its Huawei): the box then answers the OLT as that model,
+ * not as this board. */
+export function ispOnt(q, onts) {
+	if (!q || q.stock_identity) return null;
+	const m = (onts || []).filter(t => t.isps?.includes(q.id));
+	return m.length == 1 ? m[0] : null;
+}
+const useOnt = t => { d.ont = t.id; for (const k of ONT_FIELDS) d[k] = t[k] || ''; if (t.omcc_version) d.omcc_version = t.omcc_version; };
+
 async function prefillFromStock() {
 	const [ id, wan ] = await Promise.all([ maybe('alphawrt', 'stock_identity', {}, null), maybe('alphawrt', 'stock_wan', {}, null) ]);
 	d.prefilled = stockPrefill(d, id?.error ? null : id, wan?.error ? null : wan);
@@ -225,6 +235,8 @@ const STEPS = {
 					olt_profile: q.olt_profile || '', trunk: !!q.bridge_trunk, iptv_vlan: q.iptv_vlan ? String(q.iptv_vlan) : '' });
 				if (!q.iptv_vlan) d.iptv = false;
 				d.prefilled = [];
+				const t = ispOnt(q, onts);
+				if (t) useOnt(t);
 				if (q.stock_prefill) prefillFromStock();
 			}))),
 		check: () => d.isp ? null : 'Choose your provider, or Other.'
@@ -253,7 +265,7 @@ const STEPS = {
 					const el = pick('Your provider’s fibre box', 'ont', [ [ '', 'Choose the model' ], ...models.map(t => [ t.id, t.name ]) ]);
 					el.input.addEventListener('change', () => {
 						const t = onts.find(x => x.id == el.input.value);
-						if (t) { for (const k of ONT_FIELDS) d[k] = t[k] || ''; if (t.omcc_version) d.omcc_version = t.omcc_version; }
+						if (t) useOnt(t);
 						draw();
 					});
 					return el;

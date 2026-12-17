@@ -104,6 +104,19 @@ function board_id() {
 	};
 }
 
+// The ONT model the box answers the OLT as, from ont.json, when it is another
+// vendor's (TIME -> its Huawei). Its tr069_id, when known, is what the ACS
+// sees; when not known the board's own identity must not be sent either.
+function cloned_ont() {
+	let c = uci.cursor();
+	let eq = c.get('xpon', 'main', 'equipment_id') ?? c.get('omci', 'main', 'equipment_id');
+	let vid = c.get('xpon', 'main', 'vendor_id') ?? c.get('omci', 'main', 'vendor_id');
+	for (let t in json(fs.readfile(getenv('CWMP_ONT_JSON') ?? '/usr/share/alphawrt/ont.json') || '[]') ?? [])
+		if (eq && t.equipment_id == eq && t.vendor_id == vid && exists(t, 'tr069_id'))
+			return t;
+	return null;
+}
+
 function preset() {
 	let isp = uci.cursor().get('alphawrt', 'setup', 'isp');
 	for (let p in json(fs.readfile(getenv('CWMP_ISP_JSON') ?? '/usr/share/alphawrt/isp.json') || '[]') ?? [])
@@ -151,10 +164,21 @@ function load() {
 		wans: st.wans ?? [],
 		mgmt: st.mgmt,
 	};
-	// the stock identity where the stock bank has one, else the board's own
-	let b = board_id();
-	for (let k, v in b)
-		if (!r.id[k]) r.id[k] = v;
+	let t = cloned_ont();
+	if (t?.tr069_id) {
+		// the cloned model's own TR-069 identity; the serial stays the OMCI one
+		r.id = { ...t.tr069_id, serial: board_id().serial,
+			hardware_version: t.hardware_version, software_version: t.software_version_0 };
+	} else if (t) {
+		r.id = {};
+		r.ok = false;
+		r.error = sprintf('the box answers the OLT as a %s, whose TR-069 identity is not known yet; not sending this board\'s own', t.name);
+	} else {
+		// the stock identity where the stock bank has one, else the board's own
+		let b = board_id();
+		for (let k, v in b)
+			if (!r.id[k]) r.id[k] = v;
+	}
 	if (!r.mgmt && vid != null) {
 		r.mgmt = { service: 'TR069', mode: 'Route', link: 'linkIP', addressing: '0', vlan_mode: 'TAG', vid,
 			mtu: null, ifidx: 1, wan_index: 1, entry_index: 1, name: sprintf('1_TR069_R_VID_%d', vid) };
