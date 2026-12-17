@@ -3,8 +3,7 @@
 // value the first source that has it wins:
 //
 //   1. UCI cwmp.main      url, username, password, vlan, connreq_username,
-//                         connreq_password, interval: set by a Quick Setup
-//                         preset (vlan) or by hand
+//                         connreq_password, interval: the TR-069 page
 //   2. stock romfile      the stock firmware's own settings (cwmp/stock.uc),
 //                         when this box still has them (ISP-supplied GN630V)
 //   3. OMCI               what the OLT wrote: ME 340 (TR-069 management
@@ -12,6 +11,9 @@
 //                         ME 157 (ACS URL) and ME 148 (ACS login)
 //   4. DHCP option 43     sub-option 1 (ACS URL) on the TR-069 VLAN, saved by
 //                         /etc/udhcpc.user.d/cwmp
+//   5. the ISP preset     tr069_vlan / tr069_url in isp.json, for the provider
+//                         Quick Setup was run with (alphawrt.setup.isp). Last,
+//                         so a stock URL keeps its stock login.
 //
 // load() returns the shape cwmp/stock.uc's load() has, plus `source`. ok is
 // false only when no source gives a TR-069 VLAN; a missing ACS URL is left to
@@ -102,6 +104,14 @@ function board_id() {
 	};
 }
 
+function preset() {
+	let isp = uci.cursor().get('alphawrt', 'setup', 'isp');
+	for (let p in json(fs.readfile(getenv('CWMP_ISP_JSON') ?? '/usr/share/alphawrt/isp.json') || '[]') ?? [])
+		if (isp && p.id == isp)
+			return { vid: p.tr069_vlan, url: p.tr069_url };
+	return {};
+}
+
 function first(...v) {
 	for (let x in v)
 		if (x != null && x != '')
@@ -113,16 +123,16 @@ function load() {
 	let u = uci.cursor().get_all('cwmp', 'main') ?? {};
 	let s = stock.load();
 	let st = s.ok ? s : {};
-	let o = omci(), d = opt43();
+	let o = omci(), d = opt43(), p = preset();
 
-	let vid = first(+u.vlan || null, st.mgmt?.vid, o.vid);
+	let vid = first(+u.vlan || null, st.mgmt?.vid, o.vid, p.vid);
 	// the ACS login goes with the URL's source; UCI's fills in where that has none
-	let src = u.url ? 'setting' : st.acs?.url ? 'stock' : o.url ? 'olt' : d.url ? 'dhcp' : null;
-	let a = { setting: u, stock: st.acs, olt: o, dhcp: d }[src] ?? {};
+	let src = u.url ? 'setting' : st.acs?.url ? 'stock' : o.url ? 'olt' : d.url ? 'dhcp' : p.url ? 'preset' : null;
+	let a = { setting: u, stock: st.acs, olt: o, dhcp: d, preset: p }[src] ?? {};
 	let r = {
-		ok: vid != null, error: vid != null ? null : 'no TR-069 VLAN: not in the preset, the stock settings or the OLT\'s (OMCI ME 340)',
+		ok: vid != null, error: vid != null ? null : 'no TR-069 VLAN: not set here, not in the stock settings, the OLT\'s (OMCI ME 340) or the ISP preset',
 		source: {
-			vlan: u.vlan ? 'setting' : st.mgmt ? 'stock' : o.vid ? 'olt' : null,
+			vlan: u.vlan ? 'setting' : st.mgmt ? 'stock' : o.vid ? 'olt' : p.vid ? 'preset' : null,
 			acs: src,
 			stock_error: s.ok ? null : s.error,
 		},

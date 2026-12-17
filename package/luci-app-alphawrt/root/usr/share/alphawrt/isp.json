@@ -12,6 +12,7 @@
 		"source": "GN630V stock firmware defaults (TM)",
 		"bridge_trunk": true,
 		"tr069_vlan": 209,
+		"tr069_url": "http://acs.tm.com.my:8082/tmacstr069",
 		"iptv_vlan": 600
 	},
 	{

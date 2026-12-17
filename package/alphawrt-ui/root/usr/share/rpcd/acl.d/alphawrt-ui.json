@@ -77,8 +77,7 @@
 				"system",
 				"omci",
 				"xpon",
-				"pihole",
-				"cwmp"
+				"pihole"
 			],
 			"cgi-io": [
 				"backup"
@@ -181,8 +180,7 @@
 				"system",
 				"network",
 				"alphawrt",
-				"pihole",
-				"cwmp"
+				"pihole"
 			]
 		}
 	}

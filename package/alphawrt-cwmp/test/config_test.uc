@@ -62,5 +62,18 @@ r = load({ uci: { cwmp: { main: { '.type': 'cwmp', vlan: '209' } } } });
 check('vlan only: ok', r.ok, true);
 check('vlan only: no url', r.acs.url, '');
 
+// 7. ISP preset: last source for VLAN and URL; the OLT's VLAN still wins
+fs.writefile(getenv('CWMP_ISP_JSON'), sprintf('%J', [ { id: 'unifi', tr069_vlan: 209, tr069_url: 'http://acs.isp/x' } ]));
+let setup = { alphawrt: { setup: { '.type': 'setup', isp: 'unifi' } } };
+r = load({ uci: setup });
+check('preset: vlan', r.mgmt?.vid, 209);
+check('preset: url', r.acs.url, 'http://acs.isp/x');
+check('preset: source', r.source.acs, 'preset');
+r = load({ uci: setup }, hexs('http://from-dhcp/acs'));
+check('preset: dhcp url wins', r.acs.url, 'http://from-dhcp/acs');
+r = load({ uci: setup, xpon: { mib } });
+check('preset: olt vlan wins', r.mgmt.vid, 209);
+check('preset: olt url+login win', r.acs.username, 'acsuser');
+
 fs.unlink('/tmp/cwmp/opt43');
 exit(fails ? 1 : 0);

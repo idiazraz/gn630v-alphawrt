@@ -91,7 +91,7 @@ function stockTable(cfg) {
 	if (!cfg) return E('p', {}, _('Not read yet.'));
 	var acs = cfg.acs || {}, cr = cfg.connreq || {}, p = cfg.periodic || {}, id = cfg.id || {}, m = cfg.mgmt || {};
 	var src = cfg.source || {}, from = function(k) {
-		return { setting: _('this page or the Quick Setup preset'), stock: _('the stock firmware'), olt: _('the ISP\'s OLT (OMCI)'), dhcp: _('DHCP on the TR-069 VLAN') }[k] || _('nowhere yet');
+		return { setting: _('this page'), preset: _('the Quick Setup ISP preset'), stock: _('the stock firmware'), olt: _('the ISP\'s OLT (OMCI)'), dhcp: _('DHCP on the TR-069 VLAN') }[k] || _('nowhere yet');
 	};
 	var t = table([
 		[ _('ACS URL'), acs.url ? _('%s (from %s)').format(acs.url, from(src.acs)) : _('Not known yet') ],
@@ -149,7 +149,7 @@ return view.extend({
 			_('Sets up the TR-069 VLAN and starts reporting. Not available in "Router only" mode. When the whole fibre connection is passed to your router, the TR-069 VLAN stays with this box.'));
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'vlan', _('TR-069 VLAN'), _('Leave empty to use the stock firmware\'s or the OLT\'s. Quick Setup presets fill it in.'));
+		o = s.option(form.Value, 'vlan', _('TR-069 VLAN'), _('Leave empty to use the stock firmware\'s, the OLT\'s or the Quick Setup ISP preset\'s.'));
 		o.datatype = 'range(1,4094)';
 		o.placeholder = _('automatic');
 		o = s.option(form.Value, 'url', _('ACS URL'), _('Leave empty to use the stock firmware\'s, the OLT\'s or DHCP\'s.'));

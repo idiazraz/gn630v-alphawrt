@@ -8,6 +8,7 @@ T=$(cd "$(dirname "$0")" && pwd); R="$T/../root"
 UC="${UCODE:-$(dirname "$UCODE_LIB")/../bin/ucode}"
 L="-L $T/stubs -L $R/usr/share/ucode -L $UCODE_LIB"
 export CWMP_FIXTURE=$(mktemp)
+export CWMP_ISP_JSON=$(mktemp)
 
 echo "== config sources"
 "$UC" $L "$T/config_test.uc"
@@ -32,5 +33,5 @@ want 'Reboot refused'              'reply to \[Reboot (refused)\] -> Fault'
 want 'FactoryReset refused'        'reply to \[FactoryReset (refused)\] -> Fault'
 want 'AddObject refused'           'reply to \[AddObject (refused)\] -> Fault'
 want 'no XML parse errors' '=== reply' ; ! grep -q 'XML PARSE ERROR' "$out" || { echo "FAIL xml"; bad=1; }
-rm -f "$CWMP_FIXTURE"
+rm -f "$CWMP_FIXTURE" "$CWMP_ISP_JSON"
 exit $bad
