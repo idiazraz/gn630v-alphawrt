@@ -33,6 +33,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- Bridge mode on one-port boxes (GN630E): Quick Setup says the box is then reachable only at 192.168.100.1 from your router, and no longer points to ports the box doesn't have.
 - GN630E on Unifi: "Use the saved stock identity" now sends the GN630E's own model (GN630E), as a TM-supplied GN630E does. Before, it sent GN630V, and TM's OLT can refuse to start the service when the model doesn't match.
 - One-port boxes (GN630E): Quick Setup no longer offers "IPTV box on LAN 4", a port the box doesn't have; Quick Setup and the firmware page no longer call every box a GN630V.
 - **Bad-checksum (CRC) errors on Huawei OLTs, and the provider's management messages going unanswered.** Some Huawei OLTs (seen on TIME) encrypt their management channel (OMCI) after the first key exchange, and the box never decrypted it. Each message then counted as a damaged frame, got no answer, and the OLT resent it every second, so the Fibre page showed a steady stream of CRC errors on a clean line. The box now decrypts it when the OLT asks for it.

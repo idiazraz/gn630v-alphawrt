@@ -284,7 +284,7 @@ const STEPS = {
 			if (d.mode == 'bridge')
 				return [
 					pick('Plug your router’s WAN port into', 'port', PORTS),
-					h('p', { class: 'text-xs opacity-70 mt-1' }, 'Not the port your computer is on. The other ports keep this page at 192.168.1.1; your router reaches it at 192.168.100.1.'),
+					h('p', { class: 'text-xs opacity-70 mt-1' }, LAN_PORTS.length == 1 ? 'Your router then reaches this page at 192.168.100.1 only: give your router’s WAN an address in 192.168.100.x first, or you can only get back here with a reset.' : 'Not the port your computer is on. The other ports keep this page at 192.168.1.1; your router reaches it at 192.168.100.1.'),
 					h('div', { class: 'mt-3' }, sw('Pass every provider VLAN, tagged (trunk)', 'trunk',
 						'Your router then handles Internet, IPTV and voice itself, like TM’s own bridge mode (Unifi: Internet 500, IPTV 600, voice 400). Off: only the Internet, untagged.')),
 					!d.trunk && text('Internet VLAN', 'vlan', { hint: 'Filled in from the provider. Once the fibre registers, the VLAN your provider’s equipment sends replaces it.' }),
@@ -586,7 +586,7 @@ function allOps() {
 }
 
 /* the address to open afterwards, when the computer's connection moves with the mode */
-const newAddress = () => d.mode == 'bridge' ? '192.168.100.1 (from your router) or 192.168.1.1 (from LAN 2–4)' : String(uci.get('network', 'lan', 'ipaddr') || '192.168.1.1').split('/')[0];
+const newAddress = () => d.mode == 'bridge' ? (LAN_PORTS.length == 1 ? '192.168.100.1 (from your router)' : '192.168.100.1 (from your router) or 192.168.1.1 (from LAN 2–4)') : String(uci.get('network', 'lan', 'ipaddr') || '192.168.1.1').split('/')[0];
 
 async function finish() {
 	clearInterval(fibre.timer);
