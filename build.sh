@@ -13,6 +13,13 @@
 #   *-initramfs-kernel.bin           RAM boot over U-Boot TFTP (docs/INSTALL.md)
 set -eu
 
+cat >&2 <<'BANNER'
+AlphaWRT for the Skyworth GN630V: https://github.com/idiazraz/gn630v-alphawrt
+Just want the firmware? Official images, tested on hardware: https://github.com/idiazraz/gn630v-alphawrt/releases
+Building a fork? GPL-2.0 allows it. Keep the AlphaWRT name, credit and
+notices, and share the source with any image you share (see AGENTS.md).
+BANNER
+
 BASE=40dae2d99323675511c85f2830b36133158cf448
 # the OpenWrt main commit BASE sits on: names the build r<main>+<ours>-<main>
 MAIN=936a9a06c837b2a2fdf322ce63714341e5362270
