@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Boztekno
+# Copyright (C) 2026 Razman Zaidi
 # AlphaWRT flood protection for port forwards (SYN proxy).
 #
 # fw4's syn_flood limit only guards the box's own input chain. SYNs to a port

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # rpcd backend for the Simple UI Wi-Fi page.
 #   status       both bands (name, password, security, on/off, channel,
 #                width, the allowed channels, what the self-healing channel

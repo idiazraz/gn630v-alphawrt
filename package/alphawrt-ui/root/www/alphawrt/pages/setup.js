@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
+// Copyright (C) 2026 Ken Marfilla
 /*
  * Quick Setup, one question per screen (the layout of ui-draft/setup.html):
  *   welcome -> password (only while there is none) -> country -> how you'll use it -> provider -> fibre identity

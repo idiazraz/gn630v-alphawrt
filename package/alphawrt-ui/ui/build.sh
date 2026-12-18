@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Build root/www/alphawrt/ui.css from input.css: the Tailwind CSS standalone
 # executable plus daisyUI's two plugin files, no Node. Versions are pinned and
 # every download is checked against the sha256 below (Tailwind's match its

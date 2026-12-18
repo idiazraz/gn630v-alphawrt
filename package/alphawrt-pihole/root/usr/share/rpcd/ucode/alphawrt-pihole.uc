@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 // rpcd backend for Pi-hole on AlphaWRT (Simple UI and LuCI).
 //   status      on/off, available (not in bridge mode), blocking, preset,
 //               domains on the lists, last update, admin page port

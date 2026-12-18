@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * VPN: the WireGuard server and its devices, with live handshake and
  * transfer figures and a QR code per device, drawn in the browser.

@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Boztekno
+# Copyright (C) 2026 Razman Zaidi
 # rpcd backend for the Simple UI's flood protection (Network > Port forwards).
 #   status  mode, covered ports, whether the SYN proxy is on right now and
 #           its counters (see /usr/libexec/alphawrt/synproxy)

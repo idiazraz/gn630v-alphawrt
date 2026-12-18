@@ -1,5 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# Copyright (C) 2026 Boztekno
 # Test alphawrt-synproxy's nftables table on a Linux host (as root, needs
 # nft, ip, ss, curl, python3, hping3 and the nft_synproxy module):
 #

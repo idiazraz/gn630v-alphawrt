@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # The Simple UI answers at / : luci-base owns /www/index.html (a redirect to
 # LuCI), so put the app shell over it. Runs again after every sysupgrade.
 cp /www/alphawrt/index.html /www/index.html

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # AlphaWRT 0.3.0 Wi-Fi defaults, once (also on boxes upgraded from 0.2.x):
 # 802.11k neighbour reports and 802.11v BSS transition on every AP (what
 # usteer's band steering uses), and 2.4 GHz at 40 MHz like stock (hostapd

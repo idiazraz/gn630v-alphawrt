@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Local mirrors of the sources OpenNPU builds from, which only
 # sirherobrine23.com.br serves (a full clone from there takes hours). The
 # GCC and binutils forks share their history with the GitHub mirrors of

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Split FILE into 32 KiB chunkNNN files in DIR for tools/tftp_chunk_boot.py.
 # Usage: sh tools/stage_chunks.sh FILE [DIR]   (DIR defaults to tftp/chunks)
 set -eu

@@ -1,4 +1,7 @@
 #!/usr/bin/ucode
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Ken Marfilla
+// Copyright (C) 2026 Razman Zaidi
 // cwmpd-connreq: TR-069 connection-request listener for cwmpd.
 //
 // Port, path, username and password come from cwmp/config.uc. Listens only

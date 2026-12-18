@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Building blocks for the pages: an h() element helper, inline icons, the
  * logo, and the daisyUI pieces every page uses. Class names are written out

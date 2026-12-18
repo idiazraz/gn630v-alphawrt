@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * App shell: login, the hash router (#/home, #/wifi …), the sidebar (laptop)
  * and dock (phone), and the page lifecycle. Each page is an ES module in

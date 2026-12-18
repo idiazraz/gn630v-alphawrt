@@ -1,4 +1,6 @@
 {#
+ SPDX-License-Identifier: Apache-2.0
+ Copyright (C) 2026 Razman Zaidi
  AlphaWRT theme footer, based on the LuCI Bootstrap theme:
  Copyright 2008 Steven Barth <steven@midlink.org>
  Copyright 2012 David Menting <david@nut-bolt.nl>

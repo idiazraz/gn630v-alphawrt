@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Fibre line monitor for the AlphaWRT diagnostics pages and the PON and
 # Internet LEDs. Every 2 s it sets the LEDs and notes changes worth an
 # event (registration state, PLOAM and OMCI news from the xpon driver,

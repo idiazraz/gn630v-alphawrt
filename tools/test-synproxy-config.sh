@@ -1,5 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# Copyright (C) 2026 Boztekno
 # Test which port forwards alphawrt-synproxy covers, and which it leaves to
 # fw4, on an OpenWrt root filesystem (uci, /lib/functions.sh, busybox ip).
 # Reads a throwaway config directory, never /etc/config:

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # When the ISP hands out a new IPv6 prefix (TIME does on every PPPoE
 # reconnect: a fibre drop, a reboot), odhcpd marks the old one deprecated,
 # but devices keep their open connections on it. The ISP drops everything

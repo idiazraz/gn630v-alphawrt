@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Development loop: copy the Simple UI onto a box's overlay over SSH (wiped by
 # the next sysupgrade). ui/deploy.sh [ssh-host], default gn630v.
 #

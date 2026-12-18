@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Home lab (under More): services, remote syslog and SSH keys (port
  * forwards and local names are on the Network page), on WS4's alphawrt-homelab backend (contract:

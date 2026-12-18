@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Automatic channel on 2.4 GHz picks from 1-13, once per box (new installs and
 # upgrades). wireless-regdb allows channel 14 in some countries (MY among
 # them), ACS may choose it, and hostapd can't start an 802.11g/n/ax/be AP

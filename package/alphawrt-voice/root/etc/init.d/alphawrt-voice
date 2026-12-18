@@ -1,4 +1,6 @@
 #!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Phone line: renders /etc/config/voice into a baresip config in /var and
 # runs it. The TEL port is baresip's audio device through the fxs module
 # (src/fxs.c), loaded when the FXS driver's /dev/en75xx-fxs0 is there;

@@ -1,4 +1,6 @@
 #!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # iperf3 server for LAN and Wi-Fi tests: runs only while
 # alphawrt.homelab.iperf3=1 (Simple UI Home lab page). fw4 keeps it off wan.
 

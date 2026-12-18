@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Ken Marfilla
+// Copyright (C) 2026 Razman Zaidi
 // cwmp/stock.uc: the TR-069 (CWMP) settings and DeviceId of the stock
 // firmware, read from the stock partitions AlphaWRT never writes.
 //

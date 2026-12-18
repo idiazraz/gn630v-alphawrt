@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # rpcd backend for the Simple UI "Home lab" page.
 #   status       mode, the optional services, remote syslog, SSH access,
 #                UPnP port mappings

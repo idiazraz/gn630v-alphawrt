@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Stock vs AlphaWRT capture, run on the wired test client (macOS or Linux).
 # See docs/STOCK-VS-ALPHAWRT.md.
 #   sh compare-test.sh stock                       # while stock runs

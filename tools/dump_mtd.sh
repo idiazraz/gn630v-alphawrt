@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Dump every MTD partition of a running OpenWrt over SSH and verify each copy
 # against a SHA-256 computed on the device. Read-only (uses /dev/mtdNro).
 # Usage: sh tools/dump_mtd.sh OUTDIR [host]

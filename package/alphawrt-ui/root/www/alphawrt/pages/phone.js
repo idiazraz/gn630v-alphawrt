@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Phone: the TEL port as a home phone line over SIP (alphawrt-voice:
  * /etc/config/voice, rendered into baresip). Shown only on boards with a

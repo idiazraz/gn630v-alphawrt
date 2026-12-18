@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Build AlphaWRT for the Skyworth GN630V: Sirherobrine23's airoha OpenWrt
 # branch at a pinned commit plus patches/, on his airoha_all kernel (open
 # GPON stack, net/xpon) at a pinned commit plus kernel-patches/. Needs the

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # GPON line counters as key=value lines in the old xmac gpon_counters names,
 # from either kernel: the AlphaWRT xmac driver (omci-agent builds) or the
 # upstream xpon class (xpon-agent builds, one line each, other names).

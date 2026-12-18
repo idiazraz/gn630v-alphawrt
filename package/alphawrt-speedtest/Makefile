@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 #
 # AlphaWRT speed test: download, upload, ping and jitter from the box itself
 # against Speedtest.net (Ookla) servers, for the Simple UI's Speed test page.

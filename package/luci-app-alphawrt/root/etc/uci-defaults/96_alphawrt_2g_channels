@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # 2.4 GHz on "auto" may land on channel 12 or 13 (the Black did, in MY). Many
 # devices sold for the US can't use them and never see the network, and 12/13
 # overlap 11, where most neighbours sit. Auto picks from 1, 6 and 11 only (the

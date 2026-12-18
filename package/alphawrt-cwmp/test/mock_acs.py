@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Ken Marfilla
+# Copyright (C) 2026 Razman Zaidi
 """Mock ACS for testing cwmpd (Digest challenge, credentials not checked): replays a fixed RPC script, checks each CPE
 reply parses as XML and prints what came back. No auth.
 Usage: mock_acs.py [port]   (then point cwmpd at it with CWMP_URL)"""

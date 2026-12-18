@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Ken Marfilla
+// Copyright (C) 2026 Razman Zaidi
 // cwmp/config.uc: the TR-069 settings cwmpd, cwmp-net and the connection-
 // request listener run with, merged from every source the box has. For each
 // value the first source that has it wins:

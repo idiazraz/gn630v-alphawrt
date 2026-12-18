@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # End PPPoE sessions properly before a sysupgrade. Stage2 sends TERM to
 # netifd, and netifd SIGKILLs its pppd, so the ISP never hears the session
 # end (no LCP Terminate, no PADT). TIME allows one session per account and

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Ken Marfilla
+// Copyright (C) 2026 Razman Zaidi
 // Checks cwmp/config.uc's source order and OMCI / option 43 decoding.
 // Run by run.sh under host ucode with the stubs.
 'use strict';

@@ -1,4 +1,6 @@
 #!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 
 # Hardware offload mask for the EN7523 PPE, before bridger (START=19) adds its
 # flows: 1 = IPv4 TCP, 2 = IPv4 UDP, 4 = IPv6 TCP, 8 = IPv6 UDP (routed),

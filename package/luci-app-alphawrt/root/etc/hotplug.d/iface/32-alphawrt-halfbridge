@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Half-bridge mode (Quick Setup "Fibre + your router"): the box dials PPPoE
 # and gives the public IPv4 address to one router on the half-bridge port.
 #

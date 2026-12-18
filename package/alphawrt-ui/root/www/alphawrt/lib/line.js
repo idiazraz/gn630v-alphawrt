@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Fibre line data and the plain-language verdict, ported from
  * luci-app-alphawrt's alphawrt/line.js (keep the two in step until the LuCI

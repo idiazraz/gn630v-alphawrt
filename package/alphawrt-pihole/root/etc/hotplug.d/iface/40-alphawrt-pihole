@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Gravity is in RAM: rebuild it once the box can reach the internet after a
 # boot: wan in combo/router mode, gnmgmt (via its gateway) in bridge mode.
 [ "$ACTION" = ifup ] || exit 0

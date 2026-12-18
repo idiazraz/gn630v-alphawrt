@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # issues/0024: guest pools made before the fix had no dhcpv4=server, and
 # dnsmasq.init treats a missing dhcpv4 as disabled, so guests got no address
 uci -q get dhcp.guest >/dev/null || exit 0

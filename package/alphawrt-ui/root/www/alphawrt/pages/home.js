@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Home: one verdict banner, then one card per subject (Internet, Fibre,
  * Wi-Fi, Devices, This box). Read-only; refreshed every 5 s. Ported from

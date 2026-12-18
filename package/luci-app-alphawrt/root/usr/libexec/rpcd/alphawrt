@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# Copyright (C) 2026 Ken Marfilla
 # rpcd backend for the AlphaWRT Quick Setup.
 #   presets         ISP and ONT-model presets (/usr/share/alphawrt/*.json)
 #   stock_identity  the GPON identity the stock firmware saved in its

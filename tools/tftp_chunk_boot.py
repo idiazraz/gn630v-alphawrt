@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 """RAM-boot a FIT image on the GN630V by TFTP-loading it in 32 KiB chunks.
 
 The vendor U-Boot's TFTP stalls on large files, so each chunk is its own

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Boztekno
+# Copyright (C) 2026 Razman Zaidi
 #
 # AlphaWRT flood protection for port forwards: fw4's syn_flood limit only
 # guards the box itself, so SYNs to a port forward reach the LAN server.

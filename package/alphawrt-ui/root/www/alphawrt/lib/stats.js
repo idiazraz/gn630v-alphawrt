@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * CPU and memory, shared by Home and System: per-core CPU from two samples
  * of alphawrt.cpu ([busy, total] jiffies, index 0 = all cores; the same call

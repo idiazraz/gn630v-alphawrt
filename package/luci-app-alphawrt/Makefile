@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 #
 # AlphaWRT backend (rpcd, ACLs, line monitor) and the Advanced pages: Fibre
 # diagnostics, CPU and memory, PON and CPU cards on Status > Overview, and

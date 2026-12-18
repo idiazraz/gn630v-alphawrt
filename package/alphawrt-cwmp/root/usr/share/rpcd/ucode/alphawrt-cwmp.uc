@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Ken Marfilla
+// Copyright (C) 2026 Razman Zaidi
 // rpcd plugin alphawrt.cwmp, for the TR-069 page.
 //   status   client status, last connection request, the values read from
 //            stock (no passwords), the tail of the ACS exchange log and the

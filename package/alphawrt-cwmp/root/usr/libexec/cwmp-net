@@ -1,4 +1,7 @@
 #!/usr/bin/ucode
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Ken Marfilla
+// Copyright (C) 2026 Razman Zaidi
 // cwmp-net up|down: the TR-069 management connection for cwmpd.
 //
 // up    creates (or corrects) the netifd interface "tr069" on pon0.<vid> and

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 #
 # AlphaWRT phone line: the TEL (FXS) port as a SIP phone through baresip,
 # set up from the Simple UI's Phone page. Only for boards with an FXS port

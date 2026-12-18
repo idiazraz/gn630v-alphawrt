@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 """Syntax checks for every tracked script: Python compiles, shell parses, JS parses."""
 import shutil
 import subprocess

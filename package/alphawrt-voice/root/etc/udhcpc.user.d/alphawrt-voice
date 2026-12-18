@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # The voice interface has no default route, and the provider's SIP proxy
 # sits outside its subnet (TM: lease 10.112.x, proxy 10.225.x), so send the
 # provider's private network through the voice gateway.

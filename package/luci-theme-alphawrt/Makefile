@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Razman Zaidi
 #
 # LuCI AlphaWRT theme. Component styles derived from luci-theme-bootstrap.
 #

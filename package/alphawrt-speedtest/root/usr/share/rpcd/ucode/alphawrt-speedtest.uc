@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 // rpcd backend for the Simple UI Speed test page.
 //   servers  nearby Speedtest.net (Ookla) servers, from their public list
 //   start    run alphawrt-speedtest in the background, on {host} or the
