@@ -1,0 +1,85 @@
+From af815f51ba1164c5213fb7a77f9f9ec19909006a Mon Sep 17 00:00:00 2001
+From: Benjamin Larsson <banan@ludd.ltu.se>
+Date: Mon, 14 Dec 2026 10:20:45 +0100
+Subject: [PATCH 26/27] net: airoha: en7523: back-pressure QDMA TX instead of
+ dropping
+
+A QDMA TX channel is flow controlled by the PSE output queue that its
+QDMA FC mapping register names. At reset EN7523 maps channel n to
+queue n of the GDM (0x20 + n for GDM1 behind the first QDMA, 0x40 + n
+for GDM2 behind the second), but the driver sends every frame of a
+GDM to its output queue nbq, which is 0. The congested queue then
+never pauses the channel: on a Genexis E650 forwarding to a LAN port,
+which uses channel 3, frames were dropped in the PSE (PSE_DROP_CNT)
+instead.
+
+Point the FC mapping of every channel at output queue 0 of the GDM,
+for both QDMAs.
+
+With back-pressure working, the QDMA congestion control dropped the
+waiting CPU frames instead (TXQ_CNGST_DROP_EN), again without a
+counter. Leave congestion drop off on EN7523, so that the TX ring
+fills and the stack stops the queue.
+
+Signed-off-by: Benjamin Larsson <banan@ludd.ltu.se>
+(cherry picked from commit 58c59825c7f3dcb171d276fa63f998496d389b81)
+Note: backported onto fcecadf417, whose airoha_is() compares enum airoha_ids
+values, so the bare 7523 of the original is written airoha_en7523 here
+(7523 != 0x7523 would never match).
+---
+ drivers/net/ethernet/airoha/airoha_eth.c  | 22 ++++++++++++++++++++--
+ drivers/net/ethernet/airoha/airoha_regs.h |  1 +
+ 2 files changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_eth.c b/drivers/net/ethernet/airoha/airoha_eth.c
+index 6be5d2697..6e129719f 100644
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -3825,8 +3825,13 @@ static int airoha_qdma_modern_hw_init(struct airoha_qdma *qdma)
+ 	/* qdma rx delay interrupt, off unless rx_delay_int is set */
+ 	airoha_qdma_set_rx_delay_int(qdma);
+ 
+-	airoha_qdma_set(qdma, REG_TXQ_CNGST_CFG,
+-			TXQ_CNGST_DROP_EN | TXQ_CNGST_DEI_DROP_EN);
++	/* EN7523: block on congestion; dropping costs TCP retransmits. */
++	if (airoha_is(qdma->eth, airoha_en7523))
++		airoha_qdma_clear(qdma, REG_TXQ_CNGST_CFG,
++				  TXQ_CNGST_DROP_EN | TXQ_CNGST_DEI_DROP_EN);
++	else
++		airoha_qdma_set(qdma, REG_TXQ_CNGST_CFG,
++				TXQ_CNGST_DROP_EN | TXQ_CNGST_DEI_DROP_EN);
+ 	airoha_qdma_init_qos_stats(qdma);
+ 
+ 	return 0;
+@@ -6068,6 +6073,19 @@ static int airoha_fe_init(struct airoha_eth *eth)
+ 	if (airoha_is(eth, airoha_an7552))
+ 		airoha_fe_wr(eth, AN7552_QDMA2_FC_MAPPING5, 0x004b004a);
+ 
++	if (airoha_is(eth, airoha_en7523)) {
++		int i;
++
++		/* TX uses OQ 0 of GDM1 (LAN) and GDM2 (WAN) for every channel:
++		 * flow control the QDMA channels on it.
++		 */
++		for (i = 0; i < 4; i++) {
++			airoha_fe_wr(eth, EN7523_QDMA_FC_MAPPING(i), 0x00200020);
++			airoha_fe_wr(eth, EN7523_QDMA_FC_MAPPING(i) + 0x2000,
++				     0x00400040);
++		}
++	}
++
+ 	airoha_fe_clear(eth, REG_FE_CPORT_CFG, FE_CPORT_QUEUE_XFC_MASK);
+ 	if (!airoha_is(eth, airoha_en7523))
+ 		airoha_fe_set(eth, REG_FE_CPORT_CFG, FE_CPORT_PORT_XFC_MASK);
+diff --git a/drivers/net/ethernet/airoha/airoha_regs.h b/drivers/net/ethernet/airoha/airoha_regs.h
+index 3313d2083..d156080d5 100644
+--- a/drivers/net/ethernet/airoha/airoha_regs.h
++++ b/drivers/net/ethernet/airoha/airoha_regs.h
+@@ -213,6 +213,7 @@
+ #define PSE_CFG_OQ_RSV_MASK		GENMASK(13, 0)
+ #define AN7552_PSE_SHARE_USED_THD	0x00d0
+ #define AN7552_QDMA2_FC_MAPPING5		0x21c4
++#define EN7523_QDMA_FC_MAPPING(_n)	(0x01b0 + ((_n) << 2))
+ 
+ #define PSE_FQ_CFG			0x014c
+ #define PSE_FQ_CFG_EN7523		0x008c
