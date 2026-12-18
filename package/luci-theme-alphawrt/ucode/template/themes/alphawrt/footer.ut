@@ -7,6 +7,7 @@
 -#}
 
 		{% if (!blank_page): %}
+		{% const credit = (!version.disturl || match(version.disturl, /openwrt\.org/)) ? 'https://github.com/idiazraz/gn630v-alphawrt' : version.disturl; %}
 		</div>
 		<footer>
 			<span>
@@ -19,6 +20,10 @@
 				{% if (lua_active): %}
 					/ {{ _('Lua compatibility mode active') }}
 				{% endif %}
+			</span>
+			<span class="alphawrt-credit">
+				{{ _('AlphaWRT is free and open source:') }}
+				<a href="{{ entityencode(credit, true) }}" target="_blank" rel="noreferrer">{{ entityencode(replace(credit, /^https?:\/\/|\/$/g, '')) }}</a>
 			</span>
 			<ul class="breadcrumb pull-right" id="modemenu" style="display:none"></ul>
 		</footer>
