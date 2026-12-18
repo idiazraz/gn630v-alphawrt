@@ -125,6 +125,12 @@ anig() {
 	[ $sd -ge 4 ] && [ $sd -le 10 ] || sd=9
 	[ $lo -gt 0 ] && [ $lo -lt 255 ] && lo=$((lo * -5)) || lo=-280
 	[ $hi -gt 0 ] && [ $hi -lt 255 ] && hi=$((hi * -5)) || hi=-80
+	# Some OLTs (Huawei, on Unifi) send these as signed numbers, which read
+	# as above give nonsense like -120 dBm for -8, and every light then
+	# shows as too strong. Keep only limits a GPON receiver can have
+	# (low -35 to -20 dBm, high -15 to 0 dBm), else the receiver's own.
+	[ $lo -ge -350 ] && [ $lo -le -200 ] || lo=-280
+	[ $hi -ge -150 ] && [ $hi -le 0 ] || hi=-80
 	echo "$sf $sd $lo $hi"
 }
 

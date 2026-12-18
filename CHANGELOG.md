@@ -39,6 +39,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- Fibre: normal light (for example -18.8 dBm) no longer shows as "Light too strong" on lines whose OLT sends its light limits in a different format (Unifi). Limits that make no sense are ignored and the receiver's own -28 to -8 dBm are used.
 - Bridge mode with "Pass every provider VLAN, tagged" (Unifi): the router could not reach the box at 192.168.100.1. The box now passes only tagged VLANs between the fibre and the router port, like the provider's own ONT, so the provider's untagged traffic no longer reaches the router either. On a box already set up this way, save Quick Setup again once after updating.
 - Leaving half-bridge mode now removes its addresses and rules from the router's port right away; before, they stayed until a reboot.
 - Switching from half-bridge to bridge mode now removes the half-bridge settings from the router's port; before, both stayed on it.
