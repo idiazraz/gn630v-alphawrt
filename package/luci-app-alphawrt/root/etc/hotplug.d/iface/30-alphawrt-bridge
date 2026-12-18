@@ -44,8 +44,22 @@ EOF
 	# bridge (trunk, also on boxes set up before the trunk flag existed) is
 	# bridged by the CPU until the L2B binder handles tags; routed offload
 	# (1-8) stays.
-	case " $ports " in *" pon0 "*)
-	echo 15 > /sys/module/airoha_eth/parameters/en7523_offload 2>/dev/null ;;
+	# bridger's fast path loses trunked frames the same way (PPPoE discovery
+	# failed until it was stopped), so br-wan is on its blacklist in trunk;
+	# the LAN bridge keeps it.
+	bl=$(uci -q get bridger.@defaults[0].blacklist)
+	case " $ports " in
+	*" pon0 "*)
+		echo 15 > /sys/module/airoha_eth/parameters/en7523_offload 2>/dev/null
+		case " $bl " in *" br-wan "*) ;; *)
+			uci -q add_list bridger.@defaults[0].blacklist=br-wan
+			uci -q commit bridger
+			/etc/init.d/bridger reload ;; esac ;;
+	*)
+		case " $bl " in *" br-wan "*)
+			uci -q del_list bridger.@defaults[0].blacklist=br-wan
+			uci -q commit bridger
+			/etc/init.d/bridger reload ;; esac ;;
 	esac
 	[ "$(uci -q get alphawrt.setup.trunk)" = 1 ] && case " $ports " in *" pon0 "*)
 	nft -f - 2>/dev/null <<EOF
