@@ -1,0 +1,64 @@
+From 75f45972ae359f73c6eb0d50b3704302b5ec66ef Mon Sep 17 00:00:00 2001
+From: Benjamin Larsson <banan@ludd.ltu.se>
+Date: Mon, 14 Dec 2026 10:20:55 +0100
+Subject: [PATCH 27/27] net: airoha: en7523: pace the frame engine into the
+ switch
+
+The embedded switch buffers little per port and never sends PAUSE to
+the frame engine (its CPU port TxPause counter stays 0, whatever the
+FE_CPC flow control bits). When the CPU forwards to a LAN port, a NAPI
+batch of TSO frames leaves the frame engine faster than the 1 Gbps
+port drains it, and the switch drops the excess at CPU port ingress
+(RxCtrlDrop): 600-900 frames in 8 s of a single TCP stream at
+~920 Mbit/s.
+
+Shaping each QDMA channel does not help, since TSO segments still
+leave in bursts after the shaper. Enable the shaper of the CPU port
+(FE_CPORT_SHPR_CFG) instead, at 2500 bytes per 20 us tick, which is
+1 Gbps of frame bytes, with a 32 KiB bucket. 2550 bytes already let
+drops through.
+
+The shaper also applies to frames forwarded by the PPE, so all traffic
+from the frame engine to the LAN ports together is capped at 1 Gbps.
+Hardware-offloaded WAN->LAN still runs at line rate (939-940 Mbit/s).
+
+Tested on a Genexis E650 forwarding WAN->LAN with iperf3 (one TCP
+stream, 8 s, rx-gro-hw on), together with the previous commit:
+
+                      switch drops   retransmits   Mbit/s
+  before                   600-900       600-1000  916-922
+  after                          0         40-180  919-927
+
+Signed-off-by: Benjamin Larsson <banan@ludd.ltu.se>
+(cherry picked from commit 09aa9003085d4fa32dfc6d7f74bdf8e7c7814be6)
+---
+ drivers/net/ethernet/airoha/airoha_eth.c  | 3 +++
+ drivers/net/ethernet/airoha/airoha_regs.h | 1 +
+ 2 files changed, 4 insertions(+)
+
+diff --git a/drivers/net/ethernet/airoha/airoha_eth.c b/drivers/net/ethernet/airoha/airoha_eth.c
+index 6e129719f..5ec5444bf 100644
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -6084,6 +6084,9 @@ static int airoha_fe_init(struct airoha_eth *eth)
+ 			airoha_fe_wr(eth, EN7523_QDMA_FC_MAPPING(i) + 0x2000,
+ 				     0x00400040);
+ 		}
++		/* The switch never pauses the FE: pace it to 1G (2500 B/20 us). */
++		airoha_fe_wr(eth, REG_FE_CPORT_SHPR_CFG,
++			     BIT(31) | (2500 << 8) | (1 << 1));
+ 	}
+ 
+ 	airoha_fe_clear(eth, REG_FE_CPORT_CFG, FE_CPORT_QUEUE_XFC_MASK);
+diff --git a/drivers/net/ethernet/airoha/airoha_regs.h b/drivers/net/ethernet/airoha/airoha_regs.h
+index d156080d5..1b671c0e4 100644
+--- a/drivers/net/ethernet/airoha/airoha_regs.h
++++ b/drivers/net/ethernet/airoha/airoha_regs.h
+@@ -214,6 +214,7 @@
+ #define AN7552_PSE_SHARE_USED_THD	0x00d0
+ #define AN7552_QDMA2_FC_MAPPING5		0x21c4
+ #define EN7523_QDMA_FC_MAPPING(_n)	(0x01b0 + ((_n) << 2))
++#define REG_FE_CPORT_SHPR_CFG		(GDM1_BASE + 0x48)
+ 
+ #define PSE_FQ_CFG			0x014c
+ #define PSE_FQ_CFG_EN7523		0x008c
