@@ -39,8 +39,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
-- Fewer dropped packets and TCP retransmits when the router itself forwards at full speed to a LAN port: the frame engine now waits when the LAN side is full instead of dropping, and is paced to the 1 Gbps ports. Backported from the upstream Airoha kernel (Benjamin Larsson).
-- Bridge mode with VLAN trunk (Unifi): the router's PPPoE couldn't find the provider, or connected but received no data. Trunked traffic is now bridged by the CPU, without the bridge accelerator or hardware offload.
+- Bridge mode with VLAN trunk (Unifi): the router's PPPoE couldn't find the provider, or connected but received no data. The bridge accelerator now keeps the VLAN tag, so trunked traffic runs at full speed in hardware.
 - Fibre: normal light (for example -18.8 dBm) no longer shows as "Light too strong" on lines whose OLT sends its light limits in a different format (Unifi). Limits that make no sense are ignored and the receiver's own -28 to -8 dBm are used.
 - Bridge mode with "Pass every provider VLAN, tagged" (Unifi): the router could not reach the box at 192.168.100.1. The box now passes only tagged VLANs between the fibre and the router port, like the provider's own ONT, so the provider's untagged traffic no longer reaches the router either. On a box already set up this way, save Quick Setup again once after updating.
 - Leaving half-bridge mode now removes its addresses and rules from the router's port right away; before, they stayed until a reboot.

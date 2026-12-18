@@ -1,0 +1,46 @@
+From c716e8e625bff62aa2ded911c50734e861727e65 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 01:01:58 +0800
+Subject: [PATCH] bridger: keep the VLAN tag on a bridge without VLAN filtering
+
+Bridge mode with VLAN trunk (Unifi): bridger's fast path popped the tag of
+every tagged frame on a bridge without VLAN filtering, so the router's
+PPPoE on VLAN 500 found no provider or received nothing. Keep the
+frame's own tag. Tested on a Unifi line with bridger and hardware
+offload on.
+---
+ ...g-on-a-bridge-without-vlan-filtering.patch | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+ create mode 100644 package/network/services/bridger/patches/102-keep-the-tag-on-a-bridge-without-vlan-filtering.patch
+
+diff --git a/package/network/services/bridger/patches/102-keep-the-tag-on-a-bridge-without-vlan-filtering.patch b/package/network/services/bridger/patches/102-keep-the-tag-on-a-bridge-without-vlan-filtering.patch
+new file mode 100644
+index 0000000..61145da
+--- /dev/null
++++ b/package/network/services/bridger/patches/102-keep-the-tag-on-a-bridge-without-vlan-filtering.patch
+@@ -0,0 +1,22 @@
++From: idiazraz <100824525+idiazraz@users.noreply.github.com>
++Subject: [PATCH] flow: keep the tag on a bridge without VLAN filtering
++
++On a bridge without VLAN filtering the output VLAN is always 0, so the
++fast path popped the tag of every tagged frame it forwarded. A trunk
++bridge (pon0 bridged whole, the router's PPPoE on VLAN 500) lost all
++its tagged traffic. Keep the frame's own tag there.
++---
++--- a/flow.c
+++++ b/flow.c
++@@ -169,6 +169,11 @@
++ 	if (out_vlan < 0)
++ 		return;
++ 
+++	/* A bridge without VLAN filtering forwards a tagged frame as it is:
+++	 * keep its tag instead of popping it. */
+++	if (!br->vlan_enabled)
+++		out_vlan = key->vlan & (BRIDGER_VLAN_FLAGS | BRIDGER_VLAN_ID);
+++
++ 	target_port = device_ifindex(fdb_out->dev);
++ 	redirect_flags = fdb_out->dev->br ? BPF_F_INGRESS : 0;
++ 	if (!bridge_local_rx && fdb_out->dev->br)
+-- 
+2.54.0 (Apple Git-157)
+
