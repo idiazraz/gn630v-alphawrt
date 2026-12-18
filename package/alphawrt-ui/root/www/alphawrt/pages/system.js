@@ -98,7 +98,7 @@ export default {
 			if (!valid.valid || test.code != 0) {
 				await call('file', 'remove', { path: FW }).catch(() => {});
 				return modal('This firmware can’t be installed', h('div', { class: 'space-y-2 text-sm' },
-					h('p', {}, 'It isn’t a sysupgrade image for this box. Use the …sysupgrade.bin file made for your model.'),
+					h('p', {}, 'It isn’t an image for this box. Use the …tclinux-factory.bin file made for your model (an older …sysupgrade.bin works too).'),
 					test.stderr && h('pre', { class: 'text-xs whitespace-pre-wrap opacity-70' }, test.stderr)));
 			}
 
