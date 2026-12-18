@@ -7,6 +7,12 @@
 #    again for pon0, which has no segmentation offload (about +20% upload).
 #  - Frames for the box itself that arrive from the fibre side are dropped,
 #    so the management address (192.168.100.1) answers only the router.
+#  - Trunk (pon0 itself in the bridge): only VLAN-tagged frames cross
+#    between pon0 and the router port, as on the provider's own ONT. Untagged
+#    frames from the fibre are dropped before the bridge learns their source:
+#    the router's untagged broadcasts coming back down the fibre (Unifi)
+#    taught the bridge that the router was on pon0, so the box's replies for
+#    192.168.100.1 went into the fibre and the router never reached it.
 #  - TCP between the box's own network (Wi-Fi, LAN 2-4) and the router, which
 #    Quick Setup NATs to 192.168.100.1 when the box's Wi-Fi stays on, is
 #    clamped to MSS 1452. The router's PPPoE link (MTU 1492) is past a 1500
@@ -32,6 +38,20 @@ table bridge alphawrt_guard {
 	}
 }
 EOF
+	[ "$(uci -q get alphawrt.setup.trunk)" = 1 ] && case " $ports " in *" pon0 "*)
+	nft -f - 2>/dev/null <<EOF
+table bridge alphawrt_guard {
+	chain prerouting {
+		type filter hook prerouting priority -200; policy accept;
+		iifname "pon0" ether type != 8021q drop
+	}
+	chain forward {
+		type filter hook forward priority 0; policy accept;
+		oifname "pon0" ether type != 8021q drop
+	}
+}
+EOF
+	;; esac
 	nft -f - 2>/dev/null <<EOF
 table inet alphawrt_mss
 delete table inet alphawrt_mss

@@ -615,7 +615,9 @@ function allOps() {
 		} ]);
 	}
 	ops.push([ 'set', 'alphawrt', 'setup', { isp: d.isp || '', mode: d.mode, port: wanPort() ? '' : d.port || '', done: '1',
-		hb_router: d.mode == 'halfbridge' ? d.hb_router || '' : '' } ]);
+		hb_router: d.mode == 'halfbridge' ? d.hb_router || '' : '',
+		/* read by the bridge hotplug: trunk passes tagged frames only */
+		trunk: d.mode == 'bridge' && d.trunk ? '1' : '' } ]);
 	return ops;
 }
 
