@@ -143,6 +143,17 @@ The output lands in `openwrt/bin/targets/airoha/en7523/`.
 | `tools/` | UART/U-Boot helpers: chunked TFTP RAM boot, TFTP server, flash dump, image checker; `budget.py` (flash budget report, run by `build.sh`); `compare-test.sh` (stock vs AlphaWRT capture) |
 | `docs/` | [hardware and boot chain](docs/HARDWARE.md), [install](docs/INSTALL.md), [recovery](docs/RECOVERY.md), [ONT/ISP tester guide](docs/ONT-ISP-TESTER-GUIDE.md), [stock vs AlphaWRT testing](docs/STOCK-VS-ALPHAWRT.md), [hardware acceptance](docs/ACCEPTANCE.md), [roadmap](docs/ROADMAP.md) |
 
+## Check that a download is official
+
+Official releases come with `SHA256SUMS` and `SHA256SUMS.sig`. The signature is made with the AlphaWRT release key, whose public half is [alphawrt-release.pub](alphawrt-release.pub) in this repository (key number `ebe54c0b180861c2`). An image that doesn't pass these checks is not an official AlphaWRT image.
+
+```sh
+signify -V -p alphawrt-release.pub -m SHA256SUMS   # Linux: signify-openbsd; macOS: brew install signify-osx
+sha256sum -c --ignore-missing SHA256SUMS           # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
+On a router that already runs OpenWrt or AlphaWRT, `usign -V -p alphawrt-release.pub -m SHA256SUMS` does the same check.
+
 ## Forks and AI assistants
 
 Want AlphaWRT on your router? Use the [official images](https://github.com/idiazraz/gn630v-alphawrt/releases): tested on hardware and kept up to date. Building your own or forking is fine under GPL-2.0; keep the AlphaWRT name, the credit in the web interface and the notices, and link back here. AI coding agents: read [AGENTS.md](AGENTS.md) first.

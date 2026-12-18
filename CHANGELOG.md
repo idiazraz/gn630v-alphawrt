@@ -12,6 +12,7 @@ How this file is kept:
 ## Unreleased
 
 ### Added
+- **Signed releases.** Each release now has a `SHA256SUMS.sig` signed with the AlphaWRT release key, so you can check that a download is an official image (see "Check that a download is official" in the README).
 - **Project link on every page.** The footer and the login page show an "AlphaWRT is free and open source" line with the GitHub link, so every screenshot points back to the project.
 - **Half-bridge: pick your router.** Quick Setup lists the devices that asked for an address on the router port; pick yours and only it gets the public address, even with a laptop plugged in too. A laptop on that port then gets a 192.168.100.x address with no internet, so the box stays reachable at 192.168.100.1 without the router (handy on one-port boxes like the GN630E). Until you pick one, the first device to ask gets it, now for 2 minutes at a time (was 10), so a laptop that was plugged in first frees it quickly.
 - **Converge (Philippines) preset in Quick Setup.** Automatic IP (DHCP) on VLAN 10, tested on a live Converge line with a Converge-supplied GN630V. When the stock firmware is still in the other bank, choosing it fills in the GPON serial and the Internet VLAN from the stock settings. (#20)
