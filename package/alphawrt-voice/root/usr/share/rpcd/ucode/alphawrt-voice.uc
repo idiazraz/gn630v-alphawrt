@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 // rpcd backend for the phone line (Simple UI Phone page).
 //   status   ports (TEL ports the FXS driver exposes), driver (fxs baresip
 //            module present), running, registered (null when unknown)

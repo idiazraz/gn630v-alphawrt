@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Ken Marfilla
+# Copyright (C) 2026 Razman Zaidi
 #
 # AlphaWRT TR-069 client: reports the box to the ISP's management server
 # (ACS), so the ISP's app and support tools see live fibre telemetry.

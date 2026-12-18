@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # The Simple UI's only way to flash or restore (issue 0005): one fixed verb,
 # fixed paths, the image checked here before anything is written, and never
 # --force (forcing stays in LuCI's Advanced > Flash).

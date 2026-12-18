@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Saving uci changes. ops: [ 'set', config, section, values ] |
  * [ 'unset', config, section, option ] | [ 'add', config, type, values, name? ] |

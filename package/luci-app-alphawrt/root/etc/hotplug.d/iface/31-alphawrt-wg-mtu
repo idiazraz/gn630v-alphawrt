@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # WireGuard tunnels without their own MTU get 1412 instead of the kernel's
 # 1420: PPPoE caps the WAN at 1492 (TIME refuses a larger MRU), and 1492
 # minus the 80 bytes of WireGuard over IPv6 is 1412. An MTU set on the

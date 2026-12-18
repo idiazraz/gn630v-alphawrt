@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 """Non-destructive rehearsal (RECOVERY.md section 7): read partitions with U-Boot
 `flash read` into RAM and compare U-Boot's `crc32` with the Linux dumps.
 Proves that U-Boot's view of flash (through its BMT) matches the backup.

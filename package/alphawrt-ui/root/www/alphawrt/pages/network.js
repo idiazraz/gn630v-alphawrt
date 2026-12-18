@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Network: everything about the home network in one place. This box's
  * address and the DHCP range, where names are looked up (DNS), local names

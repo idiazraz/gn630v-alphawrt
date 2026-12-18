@@ -1,4 +1,7 @@
 #!/usr/bin/ucode
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Ken Marfilla
+// Copyright (C) 2026 Razman Zaidi
 // cwmpd: minimal TR-069 (CWMP) client for the GN630V running AlphaWRT.
 //
 // Informs the ISP's management server (ACS) as the stock Skyworth GN630V

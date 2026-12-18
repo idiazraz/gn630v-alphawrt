@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # AlphaWRT name: host name (only while it is still the stock "OpenWrt") and
 # the login banner. Runs again after a sysupgrade, which keeps the host name
 # the user chose.

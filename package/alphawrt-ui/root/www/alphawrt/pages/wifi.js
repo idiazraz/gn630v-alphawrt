@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Wi-Fi: per band on/off, channel (Auto, self-healing, or a fixed channel
  * and width) and a join QR code; one name, password and security for both

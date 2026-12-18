@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 // Self-check for the line.js port: node ui/check-line.mjs (run from the package dir)
 import assert from 'node:assert/strict';
 import line from '../root/www/alphawrt/lib/line.js';

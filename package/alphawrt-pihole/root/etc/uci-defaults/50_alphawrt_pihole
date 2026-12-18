@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # daily Hagezi update at a random minute past 4, plus housekeeping; both
 # do nothing while Pi-hole is off
 grep -q '/usr/local/bin/pihole' /etc/crontabs/root 2>/dev/null && exit 0

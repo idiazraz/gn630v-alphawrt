@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Minimal QR code encoder for Wi-Fi and VPN join codes: byte mode, error
  * correction L, versions 1-10 (up to 271 bytes), drawn as SVG in the

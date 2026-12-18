@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Ken Marfilla
+# Copyright (C) 2026 Razman Zaidi
 # DHCP option 43 on the TR-069 VLAN (sub-option 1: ACS URL), for cwmpd.
 # cwmp-net asks for it (reqopts 43, vendor class dslforum.org).
 [ "$INTERFACE" = tr069 ] || exit 0

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 #
 # AlphaWRT Simple UI: the everyday pages at http://<box>/, with LuCI kept as
 # Advanced at /cgi-bin/luci/. Static HTML, ES modules and one CSS file built

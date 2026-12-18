@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Ken Marfilla
+# Copyright (C) 2026 Razman Zaidi
 # Host test for alphawrt-cwmp: config sources, then a full session against
 # mock_acs.py (every RPC type; the refused ones must fault). Needs host ucode
 # with fs/math/socket (OpenWrt staging_dir/hostpkg), python3 and curl.

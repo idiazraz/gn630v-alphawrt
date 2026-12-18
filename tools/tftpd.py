@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 """Small read-only TFTP server (RFC 1350, 512-byte blocks) for the GN630V U-Boot.
 
 The vendor U-Boot's TFTP client stalls on large transfers, so images are

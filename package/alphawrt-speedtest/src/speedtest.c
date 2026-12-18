@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * alphawrt-speedtest: internet speed test against Speedtest.net (Ookla)
  * servers, using their plain TCP test protocol on port 8080:

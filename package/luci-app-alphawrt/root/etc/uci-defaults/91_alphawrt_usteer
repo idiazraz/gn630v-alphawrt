@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # usteer (band steering) on a single box: no AP-to-AP traffic on the LAN.
 # Its own defaults do the steering (5 GHz every 30 s, signal above -60 dBm).
 

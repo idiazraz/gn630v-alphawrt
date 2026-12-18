@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Build AlphaWRT for the Skyworth GN630V: the EN7523 OpenWrt branch with the
 # open GPON stack (Sirherobrine23's tree, openwrt/openwrt#20104) at a pinned
 # commit, plus the patches in patches/. Needs the OpenWrt build prerequisites and a

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 Razman Zaidi
 # Register the AlphaWRT themes and, on first install, make AlphaWRT the
 # default. Runs after 30_luci-theme-bootstrap, so it wins in a fresh image;
 # an upgrade keeps whatever theme the user picked.

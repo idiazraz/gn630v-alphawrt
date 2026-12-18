@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 """Offline check of a GN630V bank-A (tclinux) image, the way the vendor U-Boot reads it.
 
 Usage: python3 -I tools/check_tclinux.py IMAGE [--stock]

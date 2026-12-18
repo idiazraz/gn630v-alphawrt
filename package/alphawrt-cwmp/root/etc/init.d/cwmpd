@@ -1,4 +1,7 @@
 #!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Ken Marfilla
+# Copyright (C) 2026 Razman Zaidi
 # TR-069 client (cwmpd) and its connection-request listener. On by default.
 # cwmpd sets up the TR-069 VLAN interface (/usr/libexec/cwmp-net) and, until
 # a VLAN and ACS URL are known, exits and is started again every 60 s.

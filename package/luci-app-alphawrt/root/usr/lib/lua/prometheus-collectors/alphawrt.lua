@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: GPL-2.0-only
+-- Copyright (C) 2026 Razman Zaidi
 -- Fibre line metrics from alphawrt-linemon's files in /tmp/alphawrt (the
 -- last 60 s history line and the OLT's thresholds), plus the WAN uptime.
 local ubus = require "ubus"

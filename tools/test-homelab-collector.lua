@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: GPL-2.0-only
+-- Copyright (C) 2026 Razman Zaidi
 -- Host check for the Prometheus fibre collector (alphawrt.lua): stubs the
 -- exporter's helpers and ubus, feeds it one linemon sample.
 --   lua tools/test-homelab-collector.lua

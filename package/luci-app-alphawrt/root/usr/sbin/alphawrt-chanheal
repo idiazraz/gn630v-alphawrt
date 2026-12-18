@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Self-healing Wi-Fi channel for radios set to channel "auto". hostapd's ACS
 # picks the channel at boot; then every 5 min this checks how much of the
 # channel other networks use (survey: busy time minus our own transmit time).

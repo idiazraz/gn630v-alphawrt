@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Pi-hole: today's numbers from FTL (alphawrt-pihole stats) and the ad
  * blocking settings. Works in bridge mode too, once the box has a gateway

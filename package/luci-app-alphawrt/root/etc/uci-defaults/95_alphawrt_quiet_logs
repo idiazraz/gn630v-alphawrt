@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Keep the system log for what matters on every model.
 # - dnsproxy logs every failed lookup while the WAN is down, several lines per
 #   client query, and rotates everything else out within minutes of an outage:

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * The fibre path as a picture: your ISP -> splitter -> fibre -> this box ->
  * your network, with one pulsing lane per service the ISP provisioned.

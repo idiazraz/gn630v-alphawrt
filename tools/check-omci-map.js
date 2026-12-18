@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Checks the provisioning map's decoder (luci-app-alphawrt, alphawrt/omcime.js):
  * the graph it builds from a small MIB, and, given the kernel's me.c, that its

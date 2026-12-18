@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 """Send commands to a logged-in U-Boot (ECNT>) and print their output.
 
 Usage: python3 -I tools/uboot_cmd.py [--timeout S] "bootflag read" ["cmd2" ...]

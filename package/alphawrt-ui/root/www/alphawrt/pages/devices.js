@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Devices: everything with a DHCP lease or on the Wi-Fi, with how it's
  * connected. Tap one to rename it, give it a fixed address (one dhcp "host"

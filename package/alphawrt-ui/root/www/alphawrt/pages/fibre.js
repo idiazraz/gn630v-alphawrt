@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * Fibre: verdict, light and laser with a 24 h chart, line errors explained
  * with the bit error rate against the ISP's alarms, registration, Internet

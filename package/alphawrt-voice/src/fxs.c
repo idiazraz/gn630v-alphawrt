@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
 /*
  * fxs: baresip module that makes the TEL port (an FXS line on the
  * airoha_voip driver, /dev/en75xx-fxsN) a plain home phone.

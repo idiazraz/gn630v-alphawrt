@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 #
 # AlphaWRT glue for Pi-hole: on/off with Hagezi presets, dnsmasq hand-over,
 # gravity in RAM, the `pihole` command, rpcd backend and a LuCI page.

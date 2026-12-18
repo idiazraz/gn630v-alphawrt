@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Razman Zaidi
 /* AlphaWRT header: menu toggle and tap-to-open groups on narrow screens.
  * Wide screens open groups on hover and keyboard focus (CSS only). */
 (function() {

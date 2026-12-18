@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # `pihole` for AlphaWRT, in place of upstream's bash script (which needs
 # bash, curl and GNU grep). FTL runs `pihole -g` for "Update gravity"; the
 # rest is what the box needs:

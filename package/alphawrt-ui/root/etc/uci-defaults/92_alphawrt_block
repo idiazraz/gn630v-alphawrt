@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # The Devices page's Block switch: an fw4 include that cuts the listed MACs
 # off the Internet (/usr/libexec/alphawrt-ui/block). The page adds the
 # section too if it's missing.

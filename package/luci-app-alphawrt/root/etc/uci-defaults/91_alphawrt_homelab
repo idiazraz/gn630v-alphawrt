@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Home lab services start off (miniupnpd and alphawrt-iperf3 check their
 # own uci flag). The exporter ships enabled, so turn it off
 # unless the Home lab page turned it on (this also runs after a sysupgrade

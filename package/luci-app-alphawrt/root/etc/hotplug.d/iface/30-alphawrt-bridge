@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Bridge mode tuning, when the interfaces on the fibre bridge (br-wan) go up
 # or down:
 #  - GRO off on the bridged LAN port: frames merged there would only be split

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
 # Devices blocked on the Devices page (firewall.alphawrt_blocked.mac): no
 # Internet. fw4 runs this on every firewall start and reload (an include of
 # type script), so a change saved on the page applies with the firewall
