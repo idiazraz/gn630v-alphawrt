@@ -5,6 +5,7 @@
  * (Internet -> this box -> APs, daisy chains nested), with live download and
  * upload per link and per Wi-Fi client. New APs wait here for approval.
  * On a box in AP mode: how it's connected, and a link to the main box.
+ * "Add access point" opens the same 120 s pairing window as holding WPS 5 s.
  * Backend: rpcd alphawrt.mesh (alphawrt-mesh package), refreshed every 5 s.
  */
 import { h, icon, badge, alert, rows, card, toast, modal, toggle, portName, redraw } from '../lib/ui.js';
@@ -85,7 +86,8 @@ export default {
 		const apNode = a => h('li', { class: 'mt-3' },
 			this.node(a.online ? 'mesh' : 'off', a.name || 'Access point',
 				a.online ? badge('ok', 'Online') : badge('warn', a.seen ? `Offline, seen ${ago(Date.now() / 1000 - a.seen)}` : 'Not seen yet'),
-				[ a.model, a.via && `on this box’s ${portName(a.via)}`, a.speed && `${a.speed >= 1000 ? a.speed / 1000 + ' Gbps' : a.speed + ' Mbps'} cable` ].filter(Boolean).join(' · '),
+				[ a.model, a.link == 'wireless' ? `Wireless${a.signal != null ? `, ${a.signal} dBm` : ''}` : a.via && !/^bh/.test(a.via) && `on this box’s ${portName(a.via)}`,
+					a.link != 'wireless' && a.speed && `${a.speed >= 1000 ? a.speed / 1000 + ' Gbps' : a.speed + ' Mbps'} cable` ].filter(Boolean).join(' · '),
 				a.online && traffic(a.rate),
 				this.clients(a.clients || [], name),
 				h('div', { class: 'flex gap-2' },
@@ -101,19 +103,29 @@ export default {
 					traffic(sum(mine)), this.clients(mine, name)),
 				this.branch(kids(null).map(apNode))) ]))));
 
-		if (!st.aps.length && !st.pending?.length)
-			out.push(alert('off', 'No access points yet', [
-				'On each extra AlphaWRT box: open Quick Setup and choose “Mesh access point”. ',
-				'Then plug any of its ports into a port of this box (or of an access point already here) and approve it on this page.'
-			].join('')));
+		const add = h('button', { class: 'btn btn-sm btn-primary mt-2', onclick: async ev => {
+			ev.target.disabled = true;
+			const r = await call('alphawrt.mesh', 'pair', {}).catch(() => ({}));
+			if (!r.ok) toast('bad', 'Couldn’t open pairing.');
+			redraw();
+		} }, icon('plus', 'size-4'), 'Add access point');
+		out.push(st.pair > 0
+			? alert('ok', `Pairing open, ${st.pair} s left`, 'Hold the WPS button on the new box for 5 seconds. Every box that joins now is let in without approving it here. It uses a cable if one is plugged in, else 5 GHz Wi-Fi.')
+			: alert('off', st.aps.length ? 'Add another access point' : 'No access points yet',
+				'Plug an AlphaWRT box into this box (or into an access point) with a cable: it joins by itself. Without a cable: press “Add access point”, then hold WPS on the new box for 5 seconds.', st.enabled && add));
 
 		const on = toggle('Let access points join', st.enabled, 'Off: access points keep running with their last settings, but don’t report or update.');
 		on.input.addEventListener('change', async () => {
 			await call('alphawrt.mesh', 'set', { enabled: on.input.checked }).catch(() => {});
 			redraw();
 		});
-		out.push(card('system', 'Mesh settings', null, h('div', { class: 'space-y-3' }, on,
-			h('p', { class: 'text-sm opacity-70' }, 'Access points copy this box’s Wi-Fi names, passwords and hotspot block within 10 seconds of a change. Plug boxes in a line or a tree, never in a loop.'))));
+		const auto = toggle('Approve cabled access points by themselves', st.autoapprove, 'Off: boxes plugged in by cable wait on this page until you approve them.');
+		auto.input.addEventListener('change', async () => {
+			await call('alphawrt.mesh', 'set', { autoapprove: auto.input.checked }).catch(() => {});
+			redraw();
+		});
+		out.push(card('system', 'Mesh settings', null, h('div', { class: 'space-y-3' }, on, auto,
+			h('p', { class: 'text-sm opacity-70' }, 'Access points copy this box’s Wi-Fi names, passwords and hotspot block within 10 seconds of a change. A cable between boxes always beats the wireless link.'))));
 		return out;
 	},
 

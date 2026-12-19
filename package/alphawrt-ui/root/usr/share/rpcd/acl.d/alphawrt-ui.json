@@ -177,7 +177,8 @@
 				"alphawrt.mesh": [
 					"approve",
 					"forget",
-					"set"
+					"set",
+					"pair"
 				],
 				"alphawrt-pihole": [
 					"set",
