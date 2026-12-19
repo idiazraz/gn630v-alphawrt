@@ -8,23 +8,38 @@
 # are left alone.
 
 [ "$ACTION" = add ] || exit 0
-[ "$(uci -q get wireless.alphawrt.wifi030)" = 1 ] && exit 0
+[ "$(uci -q get wireless.alphawrt.wifi030)" = 1 ] && [ "$(uci -q get wireless.alphawrt.wifi070)" = 1 ] && exit 0
 uci -q get wireless.radio1 >/dev/null || exit 0
 
-for iface in $(uci show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-iface$/\1/p"); do
+[ "$(uci -q get wireless.alphawrt.wifi030)" != 1 ] && for iface in $(uci show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-iface$/\1/p"); do
 	[ "$(uci -q get wireless.$iface.mode)" = ap ] || continue
 	for opt in ieee80211k bss_transition; do
 		[ -n "$(uci -q get wireless.$iface.$opt)" ] || uci set wireless.$iface.$opt=1
 	done
 done
 
-for radio in $(uci show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
+[ "$(uci -q get wireless.alphawrt.wifi030)" != 1 ] && for radio in $(uci show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
 	# HE20 is OpenWrt's default, not a choice
 	[ "$(uci -q get wireless.$radio.band)" = 2g ] &&
 		[ "$(uci -q get wireless.$radio.htmode)" = HE20 ] &&
 		uci set wireless.$radio.htmode=HE40
 done
 
+# 0.7.0, once (also on upgraded boxes): 5 GHz at 80 MHz on 36-48. At 160 MHz
+# channel 36 spans the radar (DFS) channels 52-64, so every Wi-Fi restart and
+# every mesh backhaul join turned the 5 GHz Wi-Fi off for a 60 s radar check.
+# 36-48 at 80 MHz needs none. A width or channel picked later is kept.
+if [ "$(uci -q get wireless.alphawrt.wifi070)" != 1 ]; then
+	for radio in $(uci show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
+		[ "$(uci -q get wireless.$radio.band)" = 5g ] || continue
+		ht=$(uci -q get wireless.$radio.htmode)
+		case "$ht" in *160) uci set wireless.$radio.htmode="${ht%160}80" ;; esac
+		ch=$(uci -q get wireless.$radio.channel)
+		case "$ch" in 36|40|44|48) ;; *) uci set wireless.$radio.channel=36 ;; esac
+	done
+fi
+
 uci -q get wireless.alphawrt >/dev/null || uci set wireless.alphawrt=alphawrt
 uci set wireless.alphawrt.wifi030=1
+uci set wireless.alphawrt.wifi070=1
 uci commit wireless
