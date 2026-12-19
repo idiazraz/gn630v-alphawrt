@@ -164,6 +164,10 @@ $D mesh-ap sh -c 'uci delete alphawrt.meshap.token; uci commit alphawrt'
 $D mesh-main ucode -e "$RPC m.set.call({ args: { autoapprove: true } });"
 [ "$($D mesh-main uci get alphawrt.mesh.enabled)" = 1 ] && ok "set autoapprove leaves enabled alone" || bad "set enabled"
 st=$(run_ap); echo "$st" | grep -q '"state": "ok"' && ok "cabled AP approved by itself" || bad "auto-approve: $st"
+TOK2=$($D mesh-ap uci get alphawrt.meshap.token)
+r=$($D mesh-ap sh -c "echo '{\"id\":\"$ID\",\"token\":\"$TOK2\",\"link\":\"cable\",\"nopass\":true}' > /tmp/np.json; uclient-fetch -q -O - --post-file=/tmp/np.json http://$MAIN/cgi-bin/alphawrt-mesh")
+echo "$r" | grep -q '"state": "ok"' && ! echo "$r" | grep -q 'abcdefgh' && ok "a box approved for its cable never gets the root password hash" || bad "root hash leak: $(echo $r | grep -o '"root[^,]*')"
+run_ap >/dev/null
 
 # 2c. a wireless AP: pending outside the pairing window, approved inside it
 post() { $D mesh-ap sh -c "echo '{\"id\":\"02:00:00:00:00:77\",\"token\":\"77777777777777777777777777777777\",\"link\":\"wireless\",\"pair\":$1}' > /tmp/w.json; uclient-fetch -q -O - --post-file=/tmp/w.json http://$MAIN/cgi-bin/alphawrt-mesh"; }
