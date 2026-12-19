@@ -7,7 +7,7 @@
  * names on the main network (multi-SSID). On WS3's
  * alphawrt.wifi backend (contract v2: side-session notes ws3-wifi-contract.md).
  */
-import { h, icon, badge, card, field, toggle, choice, modal, toast, redraw, fmtTime } from '../lib/ui.js';
+import { h, icon, badge, card, field, toggle, choice, modal, toast, redraw, fmtTime, more } from '../lib/ui.js';
 import { call, maybe, uci } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 import { qrSvg, wifiQr } from '../lib/qr.js';
@@ -45,7 +45,7 @@ export default {
 		const viaRouter = uci.sections('firewall', 'forwarding').some(f => f.src == 'lan' && f.dest == 'gnmgmt') && uci.get('network', 'gnmgmt', 'gateway');
 		if (st.mode == 'bridge')
 			main.append(h('div', { role: 'status', class: 'alert alert-soft alert-info text-sm items-start' }, icon('info', 'size-5 shrink-0'),
-				'In bridge mode your own router normally does Wi-Fi. If you switch this box’s Wi-Fi on, it serves the devices on LAN 2–4, not your router’s network. ',
+				'In bridge mode your own router does Wi-Fi. This box’s Wi-Fi, if on, serves LAN 2–4 only. ',
 				viaRouter ? `They reach the internet through your router at ${viaRouter}.`
 					: 'They have no internet: to give them internet through your router, run Quick Setup again and keep this box’s Wi-Fi on.'));
 
@@ -86,9 +86,14 @@ export default {
 		});
 		const qrButton = (ssid, key) => h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => showQr(ssid, key) }, 'Show QR code');
 		const radio = p => h('div', { class: 'grid grid-cols-2 gap-3' }, p.chan, p.width);
+		/* channel and width fold away: Auto is right for nearly everyone */
+		for (const p of per) {
+			p.fold = more(`wifi-${p.b.band}`, `Channel ${p.b.auto_channel ? 'Auto' : p.b.channel} · ${p.b.width_mhz} MHz`, 'pt-1');
+			p.fold.body.append(radio(p), p.info);
+		}
 
 		const steer = st.band_steering?.installed && toggle('Steer devices to the best band', st.band_steering.enabled,
-			'Nudges phones and laptops onto the faster band when they’re close enough. Fast roaming (802.11k/v) stays on either way.');
+			'Moves phones and laptops to the faster band when they’re close enough.');
 
 		const g = st.guest || {};
 		const guest = { on: toggle('Guest Wi-Fi on', g.enabled, 'Guests get the Internet but can’t see your devices or this box.'),
@@ -105,7 +110,7 @@ export default {
 		const extras = (st.extras || []).map(extraRow);
 		const extrasCard = () => card('wifi', 'More Wi-Fi names', extras.length ? badge('ok', `${extras.reduce((n, r) => n + (r.x.clients || 0), 0)} connected`) : null,
 			h('div', { class: 'flex flex-col gap-4' },
-				h('p', { class: 'text-sm opacity-70' }, 'Extra names on your home network, each with its own password: one for the kids, one for smart-home gadgets. Devices on them see your other devices. For visitors, use Guest Wi-Fi.'),
+				h('p', { class: 'text-sm opacity-70' }, 'Extra names on your home network, each with its own password (kids, smart-home gadgets). For visitors, use Guest Wi-Fi.'),
 				extras.map((r, i) => h('div', { class: 'border border-base-300 rounded-box p-3' }, r.on, r.ssid, r.key, h('div', { class: 'grid grid-cols-2 gap-3' }, r.sec, r.band),
 					h('div', { class: 'card-actions justify-end mt-2' },
 						r.x.enabled && r.x.ssid && qrButton(r.x.ssid, r.x.key),
@@ -120,24 +125,26 @@ export default {
 				g.enabled && h('div', { class: 'card-actions justify-end mt-3' }, qrButton(g.ssid, g.key))));
 		/* two columns: the two bands always share a row, and the guest card
 		 * sits beside the tall card it matches */
-		const draw = () => body.replaceChildren(...[
+		const extrasBox = h('div');
+		const draw = () => extrasBox.replaceChildren(extrasCard()) || body.replaceChildren(...[
 			together.input.checked && card('wifi', 'Your Wi-Fi', null, h('div', {}, shared.ssid, shared.key, shared.sec,
 				h('div', { class: 'card-actions justify-end mt-3' }, qrButton(bands[0].ssid, bands[0].key)))),
 			together.input.checked && guestCard(),
 			per.map(p => card('wifi', BAND[p.b.band] || p.b.band, p.b.enabled ? badge('ok', `${p.b.clients} connected`) : badge('off', 'Off'),
-				h('div', {}, p.on, !together.input.checked && [ p.ssid, p.key, p.sec ], radio(p), p.info,
+				h('div', {}, p.on, !together.input.checked && [ p.ssid, p.key, p.sec ], p.fold,
 					!together.input.checked && p.b.enabled && h('div', { class: 'card-actions justify-end mt-3' }, qrButton(p.b.ssid, p.b.key))))),
-			!together.input.checked && guestCard(),
-			extrasCard(),
-			steer && card('wifi', 'Band steering', null, steer)
+			!together.input.checked && guestCard()
 		].flat().filter(Boolean));
 		together.input.addEventListener('change', draw);
 		draw();
 
 		const button = h('button', { class: 'btn btn-primary w-full sm:w-auto sm:px-8' }, 'Save');
 		button.addEventListener('click', () => this.save(st, per, together.input.checked, shared, steer, guest, extras).catch(e => toast('bad', e.message)));
+		/* extra names and band steering fold away (draw() refreshes the extra names) */
+		const fold = more('wifi');
+		fold.body.append(...[ extrasBox, steer && card('wifi', 'Band steering', null, steer) ].filter(Boolean));
 		main.append(h('div', { class: 'card bg-base-100 border border-base-300' }, h('div', { class: 'card-body p-5' }, together)),
-			body, h('div', { class: 'flex justify-end' }, button));
+			body, fold, h('div', { class: 'flex justify-end' }, button));
 	},
 
 	async save(st, per, one, shared, steer, guest, extras) {

@@ -1,30 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Razman Zaidi
 /*
- * Home: one verdict banner, then one card per subject (Internet, Fibre,
- * Wi-Fi, Devices, This box). Read-only; refreshed every 5 s. Ported from
- * luci-app-alphawrt's basic/home.js, laid out as ui-draft/home.html.
+ * Home: status first. One status block (the verdict), at most one notice
+ * under it, three tiles (Internet, Wi-Fi, Devices) and a line of small
+ * links. CPU, memory and box details live on System, fibre detail on Fibre.
+ * Read-only; refreshed every 5 s.
  */
-import { h, icon, badge, alert, rows, card, fmtTime, portName } from '../lib/ui.js';
-import { call, maybe, uci, list } from '../lib/rpc.js';
+import { h, icon, badge, alert, rows, card, fmtTime, portName, MODES } from '../lib/ui.js';
+import { maybe, uci, list } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 import line from '../lib/line.js';
-import { usage } from '../lib/stats.js';
+import { trafficChart, mbps } from '../lib/chart.js';
 
-const PON_STATES = [ null, 'Initial', 'Standby', 'Serial number', 'Ranging', 'Registered', 'Signal lost', 'Stopped by the ISP' ];
-const MODES = { combo: 'Combo (fibre and router)', bridge: 'Bridge (fibre only)', router: 'Router', ap: 'Mesh access point' };
 const SETUP = '#/setup';
-const setupLink = () => h('a', { href: SETUP, class: 'btn btn-sm btn-warning mt-2' }, 'Open Quick Setup');
-
-/* dnsmasq forwarding to dnsproxy means encrypted DNS: name its upstreams */
-function dnsServers(wan) {
-	const port = uci.get('dnsproxy', 'global', 'listen_port');
-	if (uci.get('dnsproxy', 'global', 'enabled') == '1' && list(uci.get('dhcp', '@dnsmasq[0]', 'server')).includes(`127.0.0.1#${port}`))
-		return 'Encrypted: ' + list(uci.get('dnsproxy', 'servers', 'upstream')).map(u => u.replace(/^\w+:\/\/|\/.*$/g, '')
-			.replace(/^unfiltered\.adguard-dns\.com$/, 'AdGuard (no blocking)').replace(/^cloudflare-dns\.com$/, 'Cloudflare').replace(/^dns\.google$/, 'Google')).join(', ');
-	const own = list(uci.get('dhcp', '@dnsmasq[0]', 'server'));
-	return (own.length ? own : wan?.['dns-server'] || []).join(', ') || '—';
-}
+const setupLink = () => h('a', { href: SETUP, class: 'btn btn-sm btn-warning' }, 'Open Quick Setup');
 
 /* combo mode's IPTV port: br-iptv = lan4 + pon0.<vlan> (Quick Setup) */
 function iptv() {
@@ -33,28 +22,7 @@ function iptv() {
 	return br && pon ? [ ports.find(p => /^lan\d$/.test(p)), pon.split('.')[1] ] : null;
 }
 
-const minus = n => String(n).replace('-', '−');
-
-/* healthy window shaded on a -35..-5 dBm scale, from the OLT's own thresholds */
-function rxMeter(nw, thr) {
-	const d = line.dbm(nw), pct = v => (Math.min(-5, Math.max(-35, v)) + 35) / 30 * 100;
-	return h('div', { class: 'col-span-2 -mt-1' },
-		h('div', { class: 'relative h-2 rounded-full bg-base-300', role: 'img', 'aria-label': `Healthy range ${thr.rxMin} to ${thr.rxMax} dBm` },
-			h('div', { class: 'absolute inset-y-0 rounded-full bg-success/35', style: `left:${pct(thr.rxMin)}%;right:${100 - pct(thr.rxMax)}%` }),
-			d != null && h('div', { class: 'absolute -top-1 h-4 w-1.5 rounded-full bg-base-content ring-2 ring-base-100', style: `left:calc(${pct(d)}% - 3px)` })),
-		h('div', { class: 'flex justify-between text-xs opacity-60 mt-1' },
-			h('span', {}, '−35'), h('span', {}, `healthy ${minus(thr.rxMin)} to ${minus(thr.rxMax)}`), h('span', {}, '−5')));
-}
-
 const fmtDbm = nw => { const d = line.dbm(nw); return d == null ? 'No light' : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)} dBm`; };
-
-/* "Wi-Fi 7 · Channel 36 · 80 MHz · 20 dBm · WPA2/3" from iwinfo */
-function radioLine(r) {
-	if (!r?.channel) return '';
-	const gen = { be: 'Wi-Fi 7', ax: 'Wi-Fi 6', ac: 'Wi-Fi 5', n: 'Wi-Fi 4' }[r.hwmode], mhz = /(\d+)$/.exec(r.htmode || '')?.[1],
-		wpa = r.encryption?.wpa || [];
-	return [ gen, `Channel ${r.channel}`, mhz && `${mhz} MHz`, r.txpower != null && `${r.txpower} dBm`, wpa.length ? `WPA${wpa.join('/')}` : 'Open' ].filter(Boolean).join(' · ');
-}
 
 export default {
 	title: 'Home',
@@ -71,28 +39,25 @@ export default {
 			if (await save([ [ 'remove', 'alphawrt', 'lanmove' ] ], { rollback: false, what: 'Saving' }).catch(() => false)) { this.lanSeen = m; ok.closest('[role]')?.remove(); }
 		} }, 'OK');
 		return alert('warn', `This box moved to ${m}`,
-			`The router this box gets its internet from uses the same addresses (it gave this box ${wan}), so nothing could get out. The box is now at http://${m}/ instead of ${old}; devices pick up new addresses on their own. Fixed addresses and port forwards moved with it.`, ok);
+			`Your internet router uses ${old.replace(/\.\d+$/, '.x')} too (it gave this box ${wan}). Devices pick up new addresses by themselves.`, ok);
 	},
 
 	async render(main) {
-		const [ presets, board, banks, piPresets ] = await Promise.all([
+		const [ presets, board, piPresets ] = await Promise.all([
 			maybe('alphawrt', 'presets').then(r => r.presets || []),
 			maybe('system', 'board'),
-			maybe('alphawrt', 'banks'),
 			maybe('alphawrt-pihole', 'presets', {}, { presets: [] }),
 			uci.load('alphawrt', 'network', 'wireless', 'dhcp', 'dnsproxy')
 		]);
 		const isp = presets.find(p => p.id == uci.get('alphawrt', 'setup', 'isp'));
 		let rx = null;
 
-		const banner = h('div', { class: 'space-y-4' }), cards = h('div', { class: 'grid gap-4 lg:grid-cols-2' });
-		/* uptime is already in This box */
-		const u = usage([], { uptime: false });
+		const banner = h('div', { class: 'space-y-3' }), traffic = this.traffic(), cards = h('div', { class: 'grid gap-4 md:grid-cols-2' }), foot = h('div');
 		main.append(
 			h('div', { class: 'flex items-center justify-between gap-4' },
 				h('h1', { class: 'text-2xl font-bold' }, 'Home'),
-				h('a', { href: SETUP, class: 'hidden lg:inline-flex btn btn-sm btn-outline btn-primary' }, icon('wand'), 'Quick Setup')),
-			banner, cards);
+				h('a', { href: SETUP, class: 'hidden lg:inline-flex btn btn-sm btn-ghost text-primary' }, icon('wand'), 'Quick Setup')),
+			banner, traffic.el, cards, foot);
 
 		const tick = async () => {
 			const [ mode, port ] = line.mode();
@@ -116,42 +81,95 @@ export default {
 					if (i.ifname) ifname[i.section] = i.ifname;
 			const assoc = await Promise.all(wifiIfaces.map(w => ifname[w['.name']]
 				? maybe('iwinfo', 'assoclist', { device: ifname[w['.name']] }).then(r => r.results || []) : []));
-			const radios = await Promise.all(wifiIfaces.map(w => ifname[w['.name']] ? maybe('iwinfo', 'info', { device: ifname[w['.name']] }) : {}));
 			const wifiMacs = new Set(assoc.flat().map(a => a.mac.toLowerCase()));
 
 			/* telemetry can be missing in a single poll: keep the last reading */
 			if (st.bosa_rx_power_nw != null) rx = st.bosa_rx_power_nw;
 			st.bosa_rx_power_nw = rx;
 
-			const wan = ifaces.find(i => i.interface == 'wan'), wanUp = !!wan?.up, registered = st.state == 5;
+			const wan = ifaces.find(i => i.interface == 'wan'), wanUp = !!wan?.up;
 			const v = line.verdict(st, ln, mode, wanUp);
 
-			await u.tick();
+			await traffic.tick(mode);
 			if (mode == 'ap') {
 				const ap = (await maybe('alphawrt.mesh', 'status', {}, {})).ap || {};
 				banner.replaceChildren(this.apBanner(ap));
 				cards.replaceChildren(...[
 					this.apCard(ap, ifaces.find(i => i.interface == 'lan')),
-					wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc, radios),
-					card('system', 'CPU and memory', null, u.el, [ 'System', '#/system' ]),
-					this.box(mode, port, board, banks, sys)
+					wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc),
+					this.devices(mode, port, leases, wifiMacs)
 				].filter(Boolean));
+				foot.replaceChildren(this.links(mode, board, sys, null));
 				return;
 			}
+			/* one notice at most: a moved LAN first, then the serial number (Fibre shows it too) */
 			const sn = line.serialWarning(pon, mode);
-			banner.replaceChildren(this.banner(v, mode, port, dev, wan, wanUp), sn ? alert('warn', sn.title, sn.text, setupLink()) : '', this.lanMoved());
+			banner.replaceChildren(this.connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon),
+				this.lanMoved() || (v.level == 'ok' && sn ? alert('warn', sn.title, 'The ISP can block a box it doesn’t recognise.', setupLink()) : ''));
 			cards.replaceChildren(...[
-				this.internet(mode, port, dev, wan, wanUp, registered, ln, isp, pon),
-				mode != 'router' && this.fibre(mode, st, v, ln, pon),
-				wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc, radios),
-				this.devices(mode, port, leases, wifiMacs),
-				this.adblock(mode, pi, piPresets?.presets || [], tick),
-				card('system', 'CPU and memory', null, u.el, [ 'System', '#/system' ]),
-				this.box(mode, port, board, banks, sys)
+				wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc),
+				this.devices(mode, port, leases, wifiMacs)
 			].filter(Boolean));
+			foot.replaceChildren(this.links(mode, board, sys, pi));
 		};
 		await tick();
 		return tick;
+	},
+
+	/*
+	 * Internet traffic: 24 h (one point a minute from the box, drawn as
+	 * 5-minute averages) or live (the 5 s refresh, last 5 minutes, kept in
+	 * the page). Who uses it is on the Devices page.
+	 */
+	traffic() {
+		const LIVE = 60;
+		let view = '24h', hover = false, live = [], hist = { step: 60, points: [] }, n = 0, wan = null;
+		const chart = h('div'), head = h('div', { class: 'flex flex-wrap items-center gap-x-4 gap-y-1' });
+		const el = h('section', { class: 'card bg-base-100 border border-base-300 hidden' }, h('div', { class: 'card-body p-5 gap-1' }, head, chart));
+		chart.addEventListener('pointerenter', () => { hover = true; });
+		chart.addEventListener('pointerleave', () => { hover = false; });
+		const pick = (id, label) => h('button', { type: 'button', class: `btn btn-xs join-item ${view == id ? 'btn-active' : 'btn-ghost'}`,
+			'aria-pressed': String(view == id), onclick: () => { view = id; draw(); } }, label);
+		const draw = () => {
+			const t = Date.now() / 1000;
+			head.replaceChildren(
+				h('h2', { class: 'font-bold' }, 'Internet traffic'),
+				h('span', { class: 'flex gap-3 text-sm tabular-nums' },
+					h('span', { class: 'text-accent font-medium' }, '↓ ', mbps(wan?.[0])), h('span', { class: 'opacity-70' }, '↑ ', mbps(wan?.[1]))),
+				h('span', { class: 'flex-1' }),
+				h('a', { href: '#/devices', class: 'link link-hover text-sm text-primary' }, 'Who’s using it'),
+				h('div', { class: 'join' }, pick('24h', '24 h'), pick('live', 'Live')));
+			chart.replaceChildren(view == 'live'
+				? trafficChart(live, 5, { from: t - LIVE * 5, to: t })
+				: hist.points.length < 2 ? h('p', { class: 'text-sm opacity-70 py-8 text-center' }, 'The 24 h graph fills in a point a minute from when the box started.')
+				: trafficChart(hist.points, hist.step, { from: Math.max(hist.points[0][0], t - 86400), to: t, avg: 300 }));
+		};
+		const tick = async mode => {
+			if (mode == 'bridge') return;
+			const r = await maybe('alphawrt.traffic', 'now', {}, null);
+			if (!r) return;
+			el.classList.remove('hidden');
+			if (n++ % 12 == 0) hist = await maybe('alphawrt.traffic', 'history', {}, hist);
+			wan = r.wan;
+			if (wan) live = [ ...live, [ Date.now() / 1000, ...wan ] ].slice(-LIVE);
+			/* don't pull the chart from under the pointer */
+			if (!hover) draw();
+		};
+		return { el, tick };
+	},
+
+	/* the quiet line under the tiles: mode, ad blocking, firmware, address */
+	links(mode, board, sys, pi) {
+		const lan = String(uci.get('network', 'lan', 'ipaddr') || '').split('/')[0];
+		const ad = !pi ? null : !pi.enabled ? 'Off' : pi.updating ? 'Updating lists' : pi.blocking == 'enabled' ? 'On'
+			: pi.blocking == 'disabled' ? (pi.timer ? `Paused (${fmtTime(pi.timer)})` : 'Paused') : 'Not running';
+		const item = (label, value, href) => h('a', { href, class: 'link link-hover whitespace-nowrap' }, h('span', { class: 'opacity-60' }, label, ' '), value);
+		return h('p', { class: 'flex flex-wrap gap-x-6 gap-y-2 text-sm px-1' },
+			item('Mode', MODES[mode] || mode, '#/setup'),
+			ad && item('Ad blocking', ad, '#/pihole'),
+			item('Firmware', board.release?.description?.replace(/ r\d+.*$/, '') || '—', '#/system'),
+			sys.uptime && item('Up for', fmtTime(sys.uptime), '#/system'),
+			mode != 'bridge' && lan && mode != 'ap' && item('Box address', lan, '#/network'));
 	},
 
 	/* AP mode: how the mesh agent is doing (alphawrt.mesh status .ap) */
@@ -179,68 +197,66 @@ export default {
 			]), [ 'Mesh', '#/mesh' ]);
 	},
 
-	banner(v, mode, port, dev, wan, wanUp) {
-		const fix = setupLink();
-		if (v.level != 'ok')
-			return alert(v.level, v.title, v.text, /login|serial|ISP has not accepted/i.test(v.title + v.text) ? fix : null);
+	/*
+	 * The connection panel, as the stock status page has it: a one-line
+	 * verdict, one row per service on the fibre (Internet, Voice, ACS, IPTV:
+	 * every interface on a pon0 VLAN, whatever the ISP), then the fibre reading.
+	 */
+	connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon) {
+		const LABEL = { wan: 'Internet', voice: 'Voice', tr069: 'ACS (TR-069)', iptv: 'IPTV', halfbridge: 'Your router' };
+		const PROTO = { pppoe: 'PPPoE', dhcp: 'DHCP', static: 'Static' };
+		const vlan = d => { const m = /^pon\d+(?:\.(\d+))?$/.exec(d || ''); return m ? (m[1] ? `VLAN ${m[1]}` : 'untagged') : null; };
+		const dot = ok => h('span', { class: `size-2 rounded-full shrink-0 -translate-y-px ${ok ? 'bg-success' : 'bg-error'}`, 'aria-label': ok ? 'up' : 'down' });
+		const row = (name, sub, value, more, ok) => h('li', { class: 'grid grid-cols-[auto_minmax(0,8rem)_minmax(0,1fr)] items-baseline gap-x-3 py-2 text-sm' },
+			dot(ok),
+			h('span', {}, h('span', { class: 'block font-medium truncate' }, name), sub && h('span', { class: 'block text-xs opacity-60' }, sub)),
+			h('span', { class: 'min-w-0' }, h('span', { class: 'block tabular-nums truncate' }, value), more && h('span', { class: 'block text-xs opacity-60 truncate' }, more)));
+
+		const lines = [];
 		if (mode == 'bridge')
-			return dev.carrier
-				? alert('ok', 'Fibre OK, passing through to your router', `Your own router on ${portName(port)} connects to the Internet. Its own page shows the Internet address.`)
-				: alert('warn', `Fibre OK, no router on ${portName(port)}`, `Plug your router’s WAN port into ${portName(port)}.`);
-		if (!wanUp)
-			return alert('warn', 'Internet not connected', 'Check the Internet login in Quick Setup.', fix);
-		return alert('ok', 'Everything’s working', `${v.text} Internet connected for ${fmtTime(wan.uptime)}.`);
+			lines.push(row('Internet', vlan(`pon0.${pon.vlan}`) || 'VLAN', dev.carrier ? `To your router on ${portName(port)}` : `No router on ${portName(port)}`, 'Your router does the login', !!dev.carrier));
+		for (const i of ifaces) {
+			const d = i.device || i.l3_device, own = vlan(d), name = i.interface;
+			if (name == 'loopback' || name == 'lan' || /6$/.test(name) || (!own && name != 'wan')) continue;
+			const ip = i['ipv4-address']?.[0]?.address, proto = PROTO[i.proto] || i.proto;
+			const errs = (i.errors || []).map(e => e.code).filter(c => c != 'USER_REQUEST');
+			lines.push(row(LABEL[name] || name[0].toUpperCase() + name.slice(1), own || (mode == 'router' ? portName(d) : null),
+				ip || (i.up ? 'Up, no address yet' : 'Not connected'),
+				[ proto, !i.up && errs.join(', ') ].filter(Boolean).join(' · '), !!i.up && (!!ip || i.proto == 'none')));
+		}
+		const tv = iptv();
+		if (tv && !ifaces.some(i => i.interface == 'iptv'))
+			lines.push(row('IPTV', `VLAN ${tv[1]}`, `Bridged to ${portName(tv[0])}`, 'Your TV box gets its own address', true));
+
+		/* the verdict line: calm when fine, the problem in words when not */
+		const said = !wanUp && line.ispMessage(ln);
+		let level = v.level, title, text = null, action = null;
+		if (level != 'ok') { title = v.title; text = v.text; if (/login|serial|ISP has not accepted/i.test(v.title + v.text)) action = setupLink(); }
+		else if (mode == 'bridge') { title = dev.carrier ? 'Fibre OK, passing through' : `No router on ${portName(port)}`; level = dev.carrier ? 'ok' : 'warn'; }
+		else if (!wanUp) { level = 'warn'; title = 'Internet not connected'; text = said ? `Your ISP says “${said[1]}”.` : 'Check the internet login in Quick Setup.'; action = setupLink(); }
+		else title = 'Internet is up';
+		const sub = [ isp?.name, wanUp && wan?.uptime && fmtTime(wan.uptime) ].filter(Boolean).join(' · ');
+
+		const fibre = mode != 'router' ? h('div', { class: 'flex flex-wrap gap-x-6 gap-y-1 pt-3 border-t border-base-300 text-sm tabular-nums' },
+			[ [ 'Rx', fmtDbm(st.bosa_rx_power_nw) ],
+				line.dbm(st.bosa_rx_power_nw) != null && st.bosa_tx_power_nw != null && [ 'Tx', fmtDbm(st.bosa_tx_power_nw) ],
+				st.bosa_temperature_mc != null && [ 'Optics', `${Math.round(st.bosa_temperature_mc / 1000)} °C` ],
+				[ 'Line', `${st.state ? `O${st.state}` : '—'}${v.level == 'ok' ? ', no errors' : ''}` ]
+			].filter(Boolean).map(([ k, val ]) => h('span', {}, h('span', { class: 'opacity-60' }, k, ' '), val)),
+			h('a', { href: '#/fibre', class: 'ml-auto link link-hover opacity-70' }, 'Fibre details')) : null;
+
+		return h('section', { class: 'card bg-base-100 border border-base-300' }, h('div', { class: 'card-body p-5 gap-3' },
+			h('div', { class: 'flex flex-wrap items-center gap-x-3 gap-y-1' },
+				h('span', { class: `size-2.5 rounded-full shrink-0 ${level == 'ok' ? 'bg-success' : level == 'bad' ? 'bg-error' : 'bg-warning'}`, 'aria-hidden': 'true' }),
+				h('h2', { class: `text-lg font-semibold ${level == 'bad' ? 'text-error' : ''}` }, title),
+				sub && h('span', { class: 'text-sm opacity-60' }, sub),
+				h('span', { class: 'flex-1' }), action),
+			text && h('p', { class: 'text-sm opacity-80 -mt-2' }, text),
+			lines.length > 0 && h('ul', { class: 'divide-y divide-base-300 -my-1' }, lines),
+			fibre));
 	},
 
-	internet(mode, port, dev, wan, wanUp, registered, ln, isp, pon) {
-		const link = [ 'Change setup', SETUP ];
-		if (mode == 'bridge')
-			return card('globe', 'Internet',
-				!registered ? badge('bad', 'Waiting for fibre') : dev.carrier ? badge('ok', 'Passing through') : badge('warn', 'No router'),
-				rows([
-					[ 'Mode', MODES.bridge ],
-					[ 'Your router', `on ${portName(port)}` ],
-					[ 'Internet login', 'done by your router' ],
-					[ 'Provider', isp?.name || 'not set up' ],
-					[ 'Internet VLAN', String(pon.vlan || '—') ],
-					[ 'Internet address', h('span', { class: 'font-normal opacity-70' }, 'Shown on your own router') ]
-				]), link);
-
-		const said = !wanUp && line.ispMessage(ln), tv = iptv(), ip = wan?.['ipv4-address']?.[0]?.address;
-		const gw = wan?.route?.find(r => r.target == '0.0.0.0')?.nexthop;
-		const errors = (wan?.errors || []).map(e => e.code).filter(c => c != 'USER_REQUEST');	// the box's own ifdown, not a failure
-		return card('globe', 'Internet',
-			mode != 'router' && !registered ? badge('bad', 'Waiting for fibre') : wanUp ? badge('ok', 'Connected') : badge('warn', 'Not connected'),
-			rows([
-				said && [ 'Your ISP says', h('span', {}, h('q', { class: 'font-bold' }, said[1]), h('span', { class: 'block text-xs opacity-60 font-normal' }, `at ${said[0]}`)) ],
-				!wanUp && errors.length && [ 'Error', errors.join(', ') ],
-				mode == 'router' && [ 'Mode', MODES.router ],
-				[ 'Provider', isp?.name || 'not set up' ],
-				uci.get('network', 'wan', 'proto') == 'pppoe' ? [ 'PPPoE username', uci.get('network', 'wan', 'username') || '—' ] : [ 'Login', 'Automatic (DHCP)' ],
-				[ 'Internet VLAN', (uci.get('network', 'wan', 'device') || '').split('.')[1] || 'none' ],
-				tv && [ 'IPTV', `${portName(tv[0])} · VLAN ${tv[1]}` ],
-				[ 'Internet address', ip || '—' ],
-				wanUp && [ 'Gateway', gw || '—' ],
-				wanUp && [ 'DNS', dnsServers(wan) ],
-				wanUp && [ 'Connected for', fmtTime(wan.uptime) ]
-			]), link);
-	},
-
-	fibre(mode, st, v, ln, pon) {
-		const link = [ 'Fibre details', '#/fibre' ];
-		const ok = st.state == 5, light = line.dbm(st.bosa_rx_power_nw) != null;
-		const dl = rows([ [ 'Signal received (Rx)', fmtDbm(st.bosa_rx_power_nw) ] ]);
-		dl.append(rxMeter(st.bosa_rx_power_nw, ln.thr), ...rows([
-			light && st.bosa_tx_power_nw != null && [ 'Signal sent (Tx)', fmtDbm(st.bosa_tx_power_nw) ],
-			light && st.bosa_temperature_mc != null && [ 'Optics temperature', `${Math.round(st.bosa_temperature_mc / 1000)} °C` ],
-			!ok && [ 'State', PON_STATES[st.state] || 'No fibre' ],
-			pon.vlan && [ 'VLAN from your ISP', String(pon.vlan) ],
-			[ 'Line quality', v.level == 'ok' ? 'Fibre is healthy' : v.title ]
-		]).children);
-		return card('fibre', 'Fibre', ok ? badge('ok', 'Registered') : light ? badge('warn', 'Not registered') : badge('bad', 'No light'), dl, link);
-	},
-
-	wifi(mode, ifaces, assoc, radios) {
+	wifi(mode, ifaces, assoc) {
 		const on = ifaces.map(w => w.disabled != '1' && uci.get('wireless', w.device, 'disabled') != '1');
 		const n = on.filter(Boolean).length;
 		return card('wifi', 'Wi-Fi',
@@ -249,9 +265,8 @@ export default {
 			: h('ul', {}, ifaces.map((w, i) => h('li', { class: 'flex items-center gap-3 py-2.5 border-b border-base-300 first:pt-0 last:pb-0 last:border-b-0' },
 				h('div', { class: 'flex-1 min-w-0' },
 					h('div', { class: 'text-xs opacity-60' }, uci.get('wireless', w.device, 'band') == '5g' ? '5 GHz' : '2.4 GHz'),
-					h('div', { class: on[i] ? 'font-medium truncate' : 'font-medium truncate opacity-50' }, w.ssid || '?'),
-					on[i] && radioLine(radios[i]) && h('div', { class: 'text-xs opacity-60 mt-0.5' }, radioLine(radios[i]))),
-				on[i] ? h('span', { class: 'text-sm whitespace-nowrap' }, h('b', {}, assoc[i].length), ' connected') : badge('off', 'Off')))),
+					h('div', { class: on[i] ? 'font-medium truncate' : 'font-medium truncate opacity-50' }, w.ssid || '?')),
+				on[i] ? h('span', { class: 'text-sm whitespace-nowrap' }, h('b', {}, assoc[i].length), ' on') : badge('off', 'Off')))),
 			[ 'Change Wi-Fi', '#/wifi' ]);
 	},
 
@@ -269,72 +284,5 @@ export default {
 						h('span', { class: 'text-sm opacity-60 tabular-nums' }, l.ipaddr));
 				}))),
 			[ 'All devices', '#/devices' ]);
-	},
-
-	adblock(mode, pi, presets, tick) {
-		const link = [ 'Pi-hole', '#/pihole' ];
-		if (!pi) return null;
-		if (mode == 'bridge' && !pi.enabled)
-			return card('block', 'Ad blocking', badge('off', 'Bridge mode'),
-				h('p', { class: 'text-sm opacity-70' }, 'Off in bridge mode: your own router does DNS.'), link);
-		if (!pi.enabled)
-			return card('block', 'Ad blocking', badge('off', 'Off'),
-				h('p', { class: 'text-sm opacity-70' }, 'Network-wide ad blocking is turned off.'), link);
-
-		const pName = presets.find(p => p.id == pi.preset)?.name || pi.preset;
-		const b = pi.updating ? badge('warn', 'Updating lists…')
-			: pi.blocking == 'disabled' ? badge('warn', pi.timer ? `Paused (${fmtTime(pi.timer)})` : 'Paused')
-			: pi.blocking == 'enabled' ? badge('ok', 'Blocking')
-			: badge('bad', 'Not running');
-
-		const rowsEl = rows([
-			[ 'Filter preset', pName + (pi.tif ? ' + TIF' : '') ],
-			pi.domains ? [ 'Domains blocked', Number(pi.domains).toLocaleString() ] : null,
-			pi.timer > 0 ? [ 'Paused for', fmtTime(pi.timer) ] : null
-		]);
-
-		let actions = null;
-		if (pi.running) {
-			if (pi.blocking == 'enabled') {
-				actions = h('div', { class: 'flex flex-wrap items-center justify-between gap-2' },
-					h('span', { class: 'text-sm opacity-70' }, 'Pause blocking'),
-					h('div', { class: 'join' }, [ [ 5, '5 min' ], [ 15, '15 min' ] ].map(([ m, lbl ]) => h('button', {
-						type: 'button',
-						class: 'btn btn-sm join-item',
-						onclick: async () => { await call('alphawrt-pihole', 'pause', { minutes: m }); tick(); }
-					}, lbl))));
-			} else if (pi.blocking == 'disabled') {
-				actions = h('div', { class: 'flex flex-wrap items-center justify-between gap-2' },
-					h('span', { class: 'text-sm opacity-70' }, 'Blocking is paused'),
-					h('button', {
-						type: 'button',
-						class: 'btn btn-sm btn-primary',
-						onclick: async () => { await call('alphawrt-pihole', 'pause', { minutes: 0 }); tick(); }
-					}, 'Resume blocking'));
-			}
-		}
-
-		return card('block', 'Ad blocking', b, h('div', { class: 'space-y-3' }, rowsEl, actions), link);
-	},
-
-	box(mode, port, board, banks, sys) {
-		const lan = String(uci.get('network', 'lan', 'ipaddr') || '—').split('/')[0];
-		return card('box', 'This box', null,
-			h('div', { class: 'space-y-4' },
-				rows([
-					[ 'Mode', MODES[mode] || mode ],
-					[ 'Firmware', board.release?.description?.replace(/ r\d+.*$/, '') || '—' ],
-					[ 'Model', board.model || '—' ],
-					banks.running && [ 'Running from', `Bank ${banks.running.toUpperCase()}` ],
-					sys.uptime && [ 'Up for', fmtTime(sys.uptime) ],
-					mode == 'bridge'
-						? [ 'Manage this box at', uci.get('network', 'gnmgmt', 'ipaddr') || '192.168.100.1' ]
-						: [ 'Box address', lan ],
-					mode == 'bridge' && [ 'Other LAN ports', lan ]
-				]),
-				h('div', { class: 'flex flex-wrap justify-end gap-1' },
-					h('a', { href: '/cgi-bin/luci/', class: 'btn btn-ghost btn-sm text-primary' }, 'Advanced settings', icon('external', 'size-4')),
-					h('a', { href: '#/system', class: 'btn btn-ghost btn-sm text-primary' }, 'System', icon('chevron', 'size-4')))),
-			null);
 	}
 };

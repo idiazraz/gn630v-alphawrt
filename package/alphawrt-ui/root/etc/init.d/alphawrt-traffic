@@ -1,0 +1,14 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# One internet traffic point a minute for Home's 24 h graph (rpcd alphawrt.traffic, RAM only).
+
+START=99
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /bin/sh -c 'while :; do ubus call alphawrt.traffic tick >/dev/null 2>&1; sleep 60; done'
+	procd_set_param respawn
+	procd_close_instance
+}

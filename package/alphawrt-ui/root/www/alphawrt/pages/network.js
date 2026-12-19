@@ -7,7 +7,7 @@
  * IPv6, local names and port forwards. Moved here from Devices, System and
  * Home lab.
  */
-import { h, icon, card, badge, field, choice, toggle, modal, busy, toast, redraw, fmtTime } from '../lib/ui.js';
+import { h, icon, card, badge, field, choice, toggle, modal, busy, toast, redraw, fmtTime, more } from '../lib/ui.js';
 import { uci, list, call, maybe } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 
@@ -30,15 +30,15 @@ export default {
 		const flood = bridge ? null : await maybe('alphawrt-synproxy', 'status', {}, null);
 		const share = bridge ? null : await maybe('alphawrt-antitether', 'status', {}, null);
 		const hints = share?.sharers?.length ? await maybe('luci-rpc', 'getHostHints') : {};
+		const fold = more('network');
+		fold.body.append(...[ this.ipv6(bridge, ifaces), this.names(bridge), this.sharing(share, hints) ].filter(Boolean));
 		main.append(h('h1', { class: 'text-2xl font-bold' }, 'Network'),
 			h('div', { class: 'grid gap-4 lg:grid-cols-2 items-start' },
 				this.lan(),
 				this.login(bridge),
 				this.dns(),
-				this.ipv6(bridge, ifaces),
-				this.names(bridge),
-				this.forwards(bridge, flood),
-				this.sharing(share, hints)));
+				this.forwards(bridge, flood)),
+			fold.body.children.length ? fold : '');
 	},
 
 	/*
@@ -75,7 +75,7 @@ export default {
 						h('span', { class: 'text-sm opacity-70' }, ago(d.seen))))),
 					h('div', { class: 'card-actions justify-end' }, h('button', { class: 'btn btn-sm btn-ghost', onclick: clear }, 'Clear list')))
 				: h('p', { class: 'text-sm opacity-70' }, 'No device has tried to share in the last day.')),
-			h('p', { class: 'text-sm opacity-70' }, 'Also blocks a mesh node or router in router mode behind this box; access points and switches are fine. A phone set up to hide its hotspot can still get through.')));
+			h('p', { class: 'text-sm opacity-70' }, 'Also blocks a router behind this box; access points and switches are fine.')));
 	},
 
 	/*
@@ -179,7 +179,7 @@ export default {
 			if (await save(ops, { what: 'Saving DNS' }).catch(e => { toast('bad', e.message); return null; })) { toast('ok', 'DNS saved.'); redraw(); }
 		};
 		return card('globe', 'DNS', null, h('div', {},
-			h('p', { class: 'text-sm opacity-80' }, 'Turns names like google.com into addresses for every device here. Encrypted uses Google, which points video and downloads at servers near you, with Cloudflare as backup; neither blocks anything, so ad blocking is Pi-hole’s job.'),
+			h('p', { class: 'text-sm opacity-80' }, 'Encrypted uses Google, with Cloudflare as backup. Ad blocking is on the Pi-hole page.'),
 			sel, own,
 			h('div', { class: 'card-actions justify-end mt-3' }, h('button', { class: 'btn btn-primary btn-sm', onclick: go }, 'Save'))));
 	},
@@ -284,7 +284,7 @@ export default {
 			h('p', { class: 'text-sm opacity-80' }, text),
 			st.answered > 0 && h('p', { class: 'text-sm opacity-70' }, `Since the box started: ${n(st.answered)} connection attempts answered, ${n(st.completed)} completed by real clients.`),
 			mode,
-			h('p', { class: 'text-sm opacity-70' }, 'Automatic turns on within a second of a flood and off after 10 quiet minutes. Always on also covers that first second, but those connections skip hardware offload, and Windows browsers may download a little slower through it.'));
+			h('p', { class: 'text-sm opacity-70' }, 'Automatic starts within a second of a flood. Always on skips hardware offload, so downloads can be a little slower.'));
 	},
 
 	names(bridge) {

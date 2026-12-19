@@ -77,6 +77,10 @@
 				],
 				"network.interface.tr069": [
 					"status"
+				],
+				"alphawrt.traffic": [
+					"history",
+					"now"
 				]
 			},
 			"uci": [

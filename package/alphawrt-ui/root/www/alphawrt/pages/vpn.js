@@ -107,7 +107,7 @@ export default {
 
 	setupCard() {
 		return card('vpn', 'WireGuard', badge('off', 'Off'), h('div', { class: 'space-y-3' },
-			h('p', { class: 'text-sm opacity-80' }, 'A private, fast, encrypted tunnel back home: browse safely on public Wi-Fi, reach your NAS and servers, and send your phone’s traffic through your home fibre.'),
+			h('p', { class: 'text-sm opacity-80' }, 'An encrypted tunnel back home: safe on public Wi-Fi, and your NAS and servers from anywhere.'),
 			h('div', { class: 'card-actions justify-end' },
 				h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => this.enableServer() }, 'Set up WireGuard'))));
 	},

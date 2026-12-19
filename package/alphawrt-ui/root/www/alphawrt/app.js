@@ -6,24 +6,30 @@
  * pages/ exporting { title, render(main, ctx) }; render may return a function
  * that runs every 5 s while the page is open and the tab is visible.
  */
-import { h, icon, logo } from './lib/ui.js';
+import { h, icon, logo, MODES } from './lib/ui.js';
 import { call, login, logout, forget, loggedIn, uci, AuthError } from './lib/rpc.js';
 
 const LUCI = '/cgi-bin/luci/';
+/* [ id, label, icon, group ]: the menu is grouped so the everyday pages come first */
 const NAV = [
 	[ 'home', 'Home', 'home' ],
-	[ 'fibre', 'Fibre', 'fibre' ],
 	[ 'wifi', 'Wi-Fi', 'wifi' ],
 	[ 'devices', 'Devices', 'devices' ],
-	[ 'mesh', 'Mesh', 'mesh' ],
-	[ 'network', 'Network', 'globe' ],
 	[ 'speedtest', 'Speed test', 'speed' ],
-	[ 'pihole', 'Pi-hole', 'block' ],
-	[ 'vpn', 'VPN', 'vpn' ],
-	[ 'phone', 'Phone', 'phone' ],
-	[ 'system', 'System', 'system' ],
-	[ 'homelab', 'Home lab', 'box' ]
+	[ 'fibre', 'Fibre', 'fibre', 'Connection' ],
+	[ 'network', 'Network', 'globe', 'Connection' ],
+	[ 'mesh', 'Mesh', 'mesh', 'Connection' ],
+	[ 'pihole', 'Pi-hole', 'block', 'Extras' ],
+	[ 'vpn', 'VPN', 'vpn', 'Extras' ],
+	[ 'phone', 'Phone', 'phone', 'Extras' ],
+	[ 'homelab', 'Home lab', 'box', 'Extras' ],
+	[ 'system', 'System', 'system', 'This box' ]
 ];
+/* menu items with a small heading before each new group */
+const grouped = (list, item) => list.flatMap((n, i) => [
+	n[3] && n[3] != list[i - 1]?.[3] && h('li', { class: 'menu-title pt-4 pb-1 text-xs' }, n[3]),
+	item(n)
+]);
 const DOCK = [ 'home', 'wifi', 'devices', 'more' ];
 const PAGES = [ 'home', 'fibre', 'wifi', 'devices', 'mesh', 'network', 'system', 'homelab', 'vpn', 'phone', 'pihole', 'speedtest', 'setup' ];
 
@@ -58,16 +64,30 @@ function themeButton(cls) {
 
 function route() { return (location.hash.match(/^#\/([\w-]+)/) || [])[1] || 'home'; }
 
+/* the sidebar's top line: which box this is, its mode, and whether it's online */
+let board = null;
+async function boxLine(el) {
+	const mode = uci.get('alphawrt', 'setup', 'mode') || 'combo';
+	const [ b, wan ] = await Promise.all([ board ||= call('system', 'board').catch(() => ({})),
+		mode == 'bridge' || mode == 'ap' ? null : call('network.interface', 'status', { interface: 'wan' }).catch(() => null) ]);
+	const model = (b.model || '').replace(/^\S+\s+/, ''), short = (MODES[mode] || mode).replace(/ \(.*/, '');
+	el.replaceChildren(h('span', {}, [ model, short ].filter(Boolean).join(' · ')),
+		wan ? h('span', { class: wan.up ? 'text-success' : 'text-warning' }, ' · ● ', wan.up ? 'online' : 'offline') : '');
+}
+
 function shell(page, main) {
-	const link = ([ id, label, ic ], cls) => h('a', { href: `#/${id}`, class: cls, 'aria-current': id == page ? 'page' : null }, icon(ic), label);
+	const link = ([ id, label ], cls) => h('a', { href: `#/${id}`, class: cls, 'aria-current': id == page ? 'page' : null }, label);
+	const who = h('div', { class: 'text-xs opacity-60 mt-1 min-h-4' });
+	boxLine(who);
+	const quiet = 'inline-flex items-center gap-1 opacity-70 hover:opacity-100';
 	return h('div', { class: 'lg:flex' },
-		h('aside', { class: 'hidden lg:flex flex-col w-64 shrink-0 h-dvh sticky top-0 bg-base-100 border-r border-base-300 px-3 py-5' },
-			h('a', { href: '#/home', class: 'px-3 mb-6' }, logo('h-9 w-auto')),
-			h('ul', { class: 'menu w-full gap-1 p-0 text-base' }, nav().map(n => h('li', {}, link(n, n[0] == page ? 'menu-active' : null)))),
-			h('ul', { class: 'menu w-full gap-1 p-0 mt-auto text-base' },
-				h('li', {}, themeButton('w-full')),
-				h('li', {}, h('a', { href: LUCI }, icon('external'), 'Advanced (LuCI)')),
-				h('li', {}, h('a', { href: '#/logout' }, icon('logout'), 'Log out')))),
+		h('aside', { class: 'hidden lg:flex flex-col w-60 shrink-0 h-dvh sticky top-0 bg-base-200 border-r border-base-300 px-3 py-5' },
+			h('a', { href: '#/home', class: 'block px-3 mb-5' }, logo('h-8 w-auto'), who),
+			h('ul', { class: 'menu w-full gap-0.5 p-0 text-[0.95rem] overflow-y-auto flex-nowrap' }, grouped(nav(), n => h('li', {}, link(n, n[0] == page ? 'menu-active' : null)))),
+			h('div', { class: 'mt-auto pt-4 px-3 flex flex-wrap gap-x-4 gap-y-1 text-sm' },
+				themeButton(quiet),
+				h('a', { href: LUCI, class: quiet }, 'Advanced'),
+				h('a', { href: '#/logout', class: quiet }, 'Log out'))),
 		h('div', { class: 'flex-1 min-w-0' },
 			h('header', { class: 'lg:hidden sticky top-0 z-10 flex items-center h-14 px-4 bg-base-100 border-b border-base-300' },
 				h('a', { href: '#/home' }, logo('h-7 w-auto')),
@@ -77,7 +97,7 @@ function shell(page, main) {
 		h('nav', { class: 'dock lg:hidden bg-base-100 border-t border-base-300', 'aria-label': 'Main' }, dock().map(id => {
 			const [ , label, ic ] = NAV.find(n => n[0] == id) || [ 'more', 'More', 'more' ];
 			const on = id == page || (id == 'more' && !dock().includes(page));
-			return h('a', { href: `#/${id}`, class: on ? 'dock-active text-primary' : null, 'aria-current': on ? 'page' : null },
+			return h('a', { href: `#/${id}`, class: on ? 'dock-active text-accent' : null, 'aria-current': on ? 'page' : null },
 				icon(ic), h('span', { class: 'dock-label' }, label));
 		})));
 }
@@ -115,7 +135,7 @@ const more = {
 	render(main) {
 		main.append(h('h1', { class: 'text-2xl font-bold' }, 'More'),
 			h('ul', { class: 'menu w-full bg-base-100 rounded-box border border-base-300 text-base' },
-				nav().filter(n => !dock().includes(n[0])).map(([ id, label, ic ]) => h('li', {}, h('a', { href: `#/${id}` }, icon(ic), label))),
+				grouped(nav().filter(n => !dock().includes(n[0])), ([ id, label, ic ]) => h('li', {}, h('a', { href: `#/${id}` }, icon(ic), label))),
 				h('li', {}, h('a', { href: LUCI }, icon('external'), 'Advanced settings (LuCI)')),
 				h('li', {}, h('a', { href: '#/logout' }, icon('logout'), 'Log out'))));
 	}

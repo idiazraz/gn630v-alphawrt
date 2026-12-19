@@ -6,9 +6,11 @@
  * section for both), block its Internet (MACs in firewall.alphawrt_blocked, a
  * section type fw4 ignores, applied by /usr/libexec/alphawrt-ui/block) or wake it (WS4's
  * alphawrt-homelab wol). The box's own address and the DHCP range are on the
- * Network page.
+ * Network page. Devices using the internet right now come first, with their
+ * speed (alphawrt.traffic: Wi-Fi per device, cabled per LAN port).
  */
-import { h, icon, badge, field, toggle, modal, toast, redraw, fmtTime } from '../lib/ui.js';
+import { h, icon, badge, field, toggle, modal, toast, redraw, fmtTime, portName } from '../lib/ui.js';
+import { mbps } from '../lib/chart.js';
 import { call, maybe, uci, list } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 
@@ -26,11 +28,18 @@ export default {
 			main.append(h('p', { class: 'text-sm opacity-70' }, 'In bridge mode your devices are on your own router; only devices on this box’s other ports and Wi-Fi show here.'));
 
 		const tick = async () => {
-			const [ leases, hints, wstatus ] = await Promise.all([
+			const [ leases, hints, wstatus, traffic ] = await Promise.all([
 				maybe('luci-rpc', 'getDHCPLeases', { family: 4 }).then(r => r.dhcp_leases || []),
 				maybe('luci-rpc', 'getHostHints'),
-				maybe('luci-rpc', 'getWirelessDevices')
+				maybe('luci-rpc', 'getWirelessDevices'),
+				maybe('alphawrt.traffic', 'now', {}, {})
 			]);
+			/* live speed by MAC; a cabled device gets its port's speed when it is alone on it */
+			const rate = {}, port = {};
+			for (const c of traffic.wifi || []) rate[c.mac.toUpperCase()] = c.rate;
+			for (const p of traffic.ports || [])
+				for (const m of p.macs) { port[m.toUpperCase()] = p.port; if (p.macs.length == 1) rate[m.toUpperCase()] = p.rate; }
+			const busy = r => r && r[0] + r[1] >= 1e5 ? r[0] + r[1] : 0;
 			const radioOf = {};
 			for (const [ radio, r ] of Object.entries(wstatus))
 				for (const i of r.interfaces || []) if (i.ifname) radioOf[i.ifname] = radio;
@@ -46,8 +55,9 @@ export default {
 			/* blocked devices stay listed while away, so they can be unblocked */
 			const blocked = new Set(list(uci.get('firewall', 'alphawrt_blocked', 'mac')).map(m => m.toUpperCase()));
 			for (const mac of [ ...Object.keys(wifi), ...blocked ]) if (!rows.has(mac)) rows.set(mac, { name: hints[mac.toLowerCase()]?.name || hints[mac]?.name, ip: (hints[mac]?.ipaddrs || [])[0] });
-			const devs = [ ...rows ].map(([ mac, d ]) => ({ mac, ...d, name: named[mac]?.name || d.name, w: wifi[mac], blocked: blocked.has(mac) }))
-				.sort((a, b) => !a.name - !b.name || (a.name || '').localeCompare(b.name || ''));   // unnamed last
+			const devs = [ ...rows ].map(([ mac, d ]) => ({ mac, ...d, name: named[mac]?.name || d.name, w: wifi[mac], blocked: blocked.has(mac), rate: rate[mac], port: port[mac] }))
+				/* busiest first, then by name, unnamed last */
+				.sort((a, b) => busy(b.rate) - busy(a.rate) || !a.name - !b.name || (a.name || '').localeCompare(b.name || ''));
 
 			head.replaceChildren('Devices ', h('span', { class: 'badge badge-neutral badge-soft align-middle' }, devs.length));
 			box.replaceChildren(!devs.length ? h('p', { class: 'opacity-70' }, 'No devices connected.')
@@ -59,9 +69,11 @@ export default {
 							h('span', { class: 'flex items-center gap-2' }, h('span', { class: 'font-medium truncate' }, d.name || 'Unnamed device'),
 								d.blocked && badge('bad', 'Blocked')),
 							h('span', { class: 'block text-sm opacity-70 truncate' }, d.blocked && !d.ip && !d.w ? 'Not connected' : d.w
-								? `Wi-Fi ${d.w.band} · ${d.w.signal} dBm${d.w.connected_time ? ` · ${fmtTime(d.w.connected_time)}` : ''}`
-								: 'Cable or other')),
-						h('span', { class: 'text-sm opacity-60 tabular-nums' }, d.ip || ''))))));
+								? `Wi-Fi ${d.w.band}${d.w.signal != null ? ` · ${d.w.signal} dBm` : ''}${d.w.connected_time ? ` · ${fmtTime(d.w.connected_time)}` : ''}`
+								: d.port ? `Cable · ${portName(d.port)}` : 'Cable or other')),
+						h('span', { class: 'flex flex-col items-end text-sm tabular-nums whitespace-nowrap' },
+							busy(d.rate) > 0 && h('span', {}, h('span', { class: 'text-accent font-medium' }, '↓ ', mbps(d.rate[0])), h('span', { class: 'opacity-70 ml-2' }, '↑ ', mbps(d.rate[1]))),
+							h('span', { class: 'opacity-60 text-xs' }, d.ip || '')))))));
 		};
 		await tick();
 		return tick;

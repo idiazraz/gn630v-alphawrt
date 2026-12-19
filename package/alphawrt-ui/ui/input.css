@@ -20,30 +20,32 @@
 	exclude: tab, steps, list, range, status, filter, dropdown, rootscrollgutter, checkbox;
 }
 
-/* the new logo's palette: blue #1f6fe5 / #5aa2ff, red #c41e3a / #ff5a6e */
+/* ink and crimson (0.6.0): near-black ink for actions on warm paper, the logo's crimson
+ * #b3243a / #ff6b7d as the one colour (logo, current page, traffic). Errors lean
+ * orange-red so they never read as the brand. */
 @plugin "./.cache/daisyui-theme.mjs" {
 	name: "alphawrt";
 	default: true;
 	color-scheme: light;
 	--color-base-100: #ffffff;
-	--color-base-200: #f3f5f8;
-	--color-base-300: #e2e6ed;
-	--color-base-content: #1c1d21;
-	--color-primary: #1f6fe5;
-	--color-primary-content: #ffffff;
-	--color-secondary: #5b6472;
+	--color-base-200: #f7f5f0;
+	--color-base-300: #e6e1d8;
+	--color-base-content: #1a1918;
+	--color-primary: #1a1918;
+	--color-primary-content: #f7f5f0;
+	--color-secondary: #6b665e;
 	--color-secondary-content: #ffffff;
-	--color-accent: #c41e3a;
+	--color-accent: #b3243a;
 	--color-accent-content: #ffffff;
-	--color-neutral: #1c1d21;
-	--color-neutral-content: #f3f4f6;
-	--color-info: #1f6fe5;
+	--color-neutral: #1a1918;
+	--color-neutral-content: #f7f5f0;
+	--color-info: #5b5f66;
 	--color-info-content: #ffffff;
-	--color-success: #15803d;
+	--color-success: #1f7a3d;
 	--color-success-content: #ffffff;
 	--color-warning: #b45309;
 	--color-warning-content: #ffffff;
-	--color-error: #d92d20;
+	--color-error: #c43c1c;
 	--color-error-content: #ffffff;
 	--radius-selector: 1rem;
 	--radius-field: 0.5rem;
@@ -59,26 +61,26 @@
 	name: "alphawrt-dark";
 	prefersdark: true;
 	color-scheme: dark;
-	--color-base-100: #1a1b20;
-	--color-base-200: #121317;
-	--color-base-300: #2c2e36;
-	--color-base-content: #f3f4f6;
-	--color-primary: #5aa2ff;
-	--color-primary-content: #0b1220;
-	--color-secondary: #9aa3b2;
-	--color-secondary-content: #121317;
-	--color-accent: #ff5a6e;
+	--color-base-100: #1d1c1a;
+	--color-base-200: #141312;
+	--color-base-300: #2c2a27;
+	--color-base-content: #ece8e1;
+	--color-primary: #ece8e1;
+	--color-primary-content: #141312;
+	--color-secondary: #a39d93;
+	--color-secondary-content: #141312;
+	--color-accent: #ff6b7d;
 	--color-accent-content: #1a0a0d;
-	--color-neutral: #f3f4f6;
-	--color-neutral-content: #1c1d21;
-	--color-info: #5aa2ff;
-	--color-info-content: #0b1220;
-	--color-success: #4ade80;
-	--color-success-content: #052e12;
+	--color-neutral: #ece8e1;
+	--color-neutral-content: #141312;
+	--color-info: #a39d93;
+	--color-info-content: #141312;
+	--color-success: #5fd08a;
+	--color-success-content: #06210f;
 	--color-warning: #fbbf24;
 	--color-warning-content: #2a1a00;
-	--color-error: #f87171;
-	--color-error-content: #2a0505;
+	--color-error: #ff8a65;
+	--color-error-content: #2a0d05;
 	--radius-selector: 1rem;
 	--radius-field: 0.5rem;
 	--radius-box: 1rem;
@@ -94,7 +96,9 @@
 .logo-b { fill: var(--color-primary); }
 .logo-t { stroke: var(--color-base-content); }
 
-.menu { --menu-active-bg: var(--color-primary); --menu-active-fg: var(--color-primary-content); }
+/* current page: a white row with a thin crimson mark, not a filled pill */
+.menu { --menu-active-bg: var(--color-base-100); --menu-active-fg: var(--color-base-content); }
+.menu .menu-active { box-shadow: inset 2px 0 0 var(--color-accent); font-weight: 600; }
 
 /* fibre topology: the service lanes pulse along the path (lib/topology.js) */
 .aw-pulse { stroke-dasharray: 3 13; animation: aw-flow 1.2s linear infinite; }

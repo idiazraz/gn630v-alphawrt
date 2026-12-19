@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
+'use strict';
+
+/*
+ * rpcd backend for the traffic graph on the Simple UI's Home page.
+ *   history  internet traffic, one point a minute for 24 h, kept in RAM:
+ *            { step, points: [ [ time, down, up ] ] }
+ *   now      live rates: { wan, wifi: [ { mac, band, rate } ],
+ *            ports: [ { port, macs, rate } ] }
+ *   tick     take this minute's point (the alphawrt-traffic service calls it)
+ * Rates are bit/s, [ down, up ].
+ *
+ * Byte counters come from the port's own MAC (ethtool's eth-mac group, or the
+ * switch MIB) where the driver has them: the PPE forwards nearly all traffic
+ * in hardware, and the netdev counters never see it (PLAN.md, offload tests).
+ * Limit: cabled devices are counted per LAN port, not per device, for the
+ * same reason; Wi-Fi clients come from the Wi-Fi driver and are exact.
+ */
+
+import { readfile, writefile, lsdir, popen } from 'fs';
+import { connect } from 'ubus';
+
+const HIST = '/tmp/alphawrt-traffic.json', LAST = '/tmp/alphawrt-traffic-now.json', DAY = 86400;
+
+const num = p => { let v = trim(readfile(p) || ''); return v == '' ? 0 : +v; };
+function now() { let c = clock(true); return c[0] + c[1] / 1e9; }
+
+/* the real port under a stacked device: pon0.621 -> pon0 */
+function root(dev) {
+	for (let i = 0; dev && i < 4; i++) {
+		let low = filter(lsdir(`/sys/class/net/${dev}`) || [], f => match(f, /^lower_/));
+		if (length(low) != 1) break;
+		dev = substr(low[0], 6);
+	}
+	return dev;
+}
+
+/* [ rx, tx ] bytes: the MAC's counters, then the switch MIB, then the netdev's */
+function bytes(dev) {
+	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/)) return null;
+	let p = popen(`ethtool -S ${dev} --all-groups 2>/dev/null; ethtool -S ${dev} 2>/dev/null`), out = p ? p.read('all') : '';
+	p?.close();
+	let rx = match(out, /OctetsReceivedOK: *(\d+)/), tx = match(out, /OctetsTransmittedOK: *(\d+)/);
+	if (rx && tx) return [ +rx[1], +tx[1] ];
+	rx = match(out, /RxGoodBytes: *(\d+)/); tx = match(out, /TxBytes: *(\d+)/);
+	if (rx && tx) return [ +rx[1], +tx[1] ];
+	return [ num(`/sys/class/net/${dev}/statistics/rx_bytes`), num(`/sys/class/net/${dev}/statistics/tx_bytes`) ];
+}
+
+function wan_dev(ubus) {
+	let w = ubus.call('network.interface.wan', 'status') || {};
+	return w.up ? root(w.device || w.l3_device) : null;
+}
+
+/* bit/s between two readings [ a, b, t ]; null across a counter reset */
+function rate(p, c) {
+	if (!p || c[2] <= p[2] || c[0] < p[0] || c[1] < p[1]) return null;
+	return [ int((c[0] - p[0]) * 8 / (c[2] - p[2])), int((c[1] - p[1]) * 8 / (c[2] - p[2])) ];
+}
+
+/* bridge forwarding table: { mac: port } of the devices behind each port */
+function fdb(br) {
+	let names = {}, out = {};
+	for (let p in lsdir(`/sys/class/net/${br}/brif`) || [])
+		names[hex(replace(trim(readfile(`/sys/class/net/${br}/brif/${p}/port_no`) || ''), /^0x/, ''))] = p;
+	let raw = readfile(`/sys/class/net/${br}/brforward`) || '';
+	/* struct __fdb_entry: mac[6], port_no, is_local, ageing_timer u32, port_hi, pad, unused u16 */
+	for (let i = 0; i + 16 <= length(raw); i += 16) {
+		if (ord(raw, i + 7) == 1) continue;
+		let m = [];
+		for (let j = 0; j < 6; j++) push(m, sprintf('%02x', ord(raw, i + j)));
+		out[join(':', m)] = names[ord(raw, i + 6) | (ord(raw, i + 12) << 8)];
+	}
+	return out;
+}
+
+const wifi_port = p => !!match(p || '', /^(phy|wlan|ra|rai|rax|apcli)/);
+
+function tick(ubus) {
+	let h = json(readfile(HIST) || 'null') || { step: 60, points: [] };
+	let dev = wan_dev(ubus), t = time(), b = dev ? bytes(dev) : null;
+	let cur = b ? [ b[0], b[1], t, dev ] : null, r = cur && h.raw?.[3] == dev ? rate(h.raw, cur) : null;
+	/* what the line received is the house's download */
+	if (r) push(h.points, [ t, r[0], r[1] ]);
+	h.raw = cur;
+	h.points = filter(h.points, p => p[0] > t - DAY);
+	writefile(HIST, sprintf('%J', h));
+	return { ok: true };
+}
+
+function live(ubus) {
+	let last = json(readfile(LAST) || 'null') || {}, fresh = {}, t = now();
+	let read = (key, down, up) => { fresh[key] = [ down, up, t ]; return rate(last[key], fresh[key]); };
+
+	let dev = wan_dev(ubus), b = dev ? bytes(dev) : null;
+	let wan = b ? read('wan:' + dev, b[0], b[1]) : null;
+
+	let wifi = [];
+	for (let obj in ubus.list() || []) {
+		if (!match(obj, /^hostapd\./)) continue;
+		let st = ubus.call(obj, 'get_status') || {}, cl = ubus.call(obj, 'get_clients')?.clients || {};
+		let band = st.freq > 4900 ? (st.freq > 5925 ? '6g' : '5g') : '2g';
+		for (let mac, c in cl) {
+			let x = c.bytes || {};
+			/* the AP sends the client's download */
+			push(wifi, { mac: lc(mac), band, rate: read('sta:' + mac, x.tx || 0, x.rx || 0) });
+		}
+	}
+
+	let macs = {}, ports = [];
+	for (let mac, p in fdb('br-lan'))
+		if (p && !wifi_port(p)) push(macs[p] ??= [], mac);
+	for (let p in sort(lsdir('/sys/class/net/br-lan/brif') || [])) {
+		if (wifi_port(p) || num(`/sys/class/net/${p}/carrier`) != 1) continue;
+		let x = bytes(p);
+		/* a port sends its device's download */
+		if (x) push(ports, { port: p, macs: macs[p] || [], rate: read('port:' + p, x[1], x[0]) });
+	}
+	writefile(LAST, sprintf('%J', fresh));
+	return { wan, wifi, ports };
+}
+
+return {
+	'alphawrt.traffic': {
+		history: { call: () => json(readfile(HIST) || 'null') || { step: 60, points: [] } },
+		/* their own bus connection: hostapd and netifd, never rpcd itself */
+		now: { call: () => live(connect()) },
+		tick: { call: () => tick(connect()) }
+	}
+};

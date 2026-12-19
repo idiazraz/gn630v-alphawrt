@@ -101,12 +101,12 @@ export function rows(list, cls = '') {
 	]));
 }
 
+/* ic is kept for the callers but no longer drawn: plain titles read calmer */
 export function card(ic, title, status, body, link) {
 	return h('section', { class: 'card bg-base-100 border border-base-300' },
 		h('div', { class: 'card-body gap-4 p-5' },
-			h('div', { class: 'flex items-center gap-2' },
-				h('span', { class: 'grid place-items-center size-9 rounded-full bg-base-200 text-primary' }, icon(ic)),
-				h('h2', { class: 'card-title text-lg flex-1' }, title),
+			h('div', { class: 'flex items-center gap-2 min-h-6' },
+				h('h2', { class: 'text-base font-semibold flex-1' }, title),
 				status),
 			body,
 			link && h('div', { class: 'card-actions justify-end mt-auto' },
@@ -117,6 +117,21 @@ export function fmtTime(s) {
 	const d = Math.floor(s / 86400), hr = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
 	return d ? `${d} d ${hr} h` : hr ? `${hr} h ${m} min` : `${m} min`;
 }
+
+/* rarely used settings, folded under one line; it remembers being opened for
+ * the rest of the visit. The returned element's .body is the place to fill. */
+const opened = new Set();
+export function more(key, label = 'More settings', cls = 'grid gap-4 lg:grid-cols-2 items-start pt-3') {
+	const body = h('div', { class: cls });
+	const el = h('details', { class: 'group', open: opened.has(key) },
+		h('summary', { class: 'cursor-pointer select-none list-none flex items-center gap-2 py-2 text-sm font-medium opacity-75 hover:opacity-100' },
+			icon('chevron', 'size-4 transition-transform group-open:rotate-90'), label), body);
+	el.addEventListener('toggle', () => el.open ? opened.add(key) : opened.delete(key));
+	el.body = body;
+	return el;
+}
+
+export const MODES = { combo: 'Combo (fibre and router)', halfbridge: 'Half-bridge (fibre and your router)', bridge: 'Bridge (fibre only)', router: 'Router', ap: 'Mesh access point' };
 
 export function portName(p) { return p ? p.replace(/^lan(\d+)$/, 'LAN $1') : '?'; }
 

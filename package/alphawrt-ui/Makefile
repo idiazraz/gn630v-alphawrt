@@ -23,7 +23,7 @@ define Package/alphawrt-ui
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=AlphaWRT Simple UI
-  DEPENDS:=+luci-app-alphawrt +rpcd +uhttpd +uhttpd-mod-ubus
+  DEPENDS:=+luci-app-alphawrt +rpcd +uhttpd +uhttpd-mod-ubus +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-ubus +ethtool-full
   PKGARCH:=all
 endef
 
@@ -49,7 +49,7 @@ endef
 
 define Package/alphawrt-ui/postinst
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || { cp /www/alphawrt/index.html /www/index.html; /etc/init.d/rpcd reload; }
+[ -n "$${IPKG_INSTROOT}" ] || { cp /www/alphawrt/index.html /www/index.html; /etc/init.d/rpcd reload; /etc/init.d/alphawrt-traffic enable; /etc/init.d/alphawrt-traffic restart; }
 endef
 
 $(eval $(call BuildPackage,alphawrt-ui))

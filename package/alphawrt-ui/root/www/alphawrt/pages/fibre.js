@@ -8,14 +8,13 @@
  * alphawrt/fibre.js. With alphawrt-cwmp installed, an ISP management
  * (TR-069) card: status, the refused ISP requests, and its settings.
  */
-import { h, icon, alert, badge, rows, card, field, toggle, toast, fmtTime, portName } from '../lib/ui.js';
+import { h, icon, alert, badge, rows, card, field, toggle, toast, fmtTime, portName, MODES, more } from '../lib/ui.js';
 import { maybe, uci } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 import line from '../lib/line.js';
 import { topology } from '../lib/topology.js';
 
 const PON_STATES = [ 'No fibre', 'Initial (O1)', 'Standby (O2)', 'Serial number (O3)', 'Ranging (O4)', 'Registered (O5)', 'Signal lost (O6)', 'Stopped by the ISP (O7)' ];
-const MODES = { combo: 'Combo (fibre and router)', bridge: 'Bridge (fibre only)', router: 'Router' };
 
 /* name, key in line.errors(), live counter, what it means */
 const ERRORS = [
@@ -99,9 +98,13 @@ export default {
 		/* outside body, so a refresh doesn't wipe what's being typed */
 		const acs = uci.get('cwmp', 'main') ? this.acs() : '';
 		let last = null;
+		/* line errors, events and the ISP's management (TR-069) fold away; the
+		 * fold stays put across refreshes, its contents are redrawn */
+		const fold = more('fibre', 'Line errors, events and ISP management'), detail = h('div', { class: 'space-y-4 lg:col-span-2' });
+		fold.body.append(detail, acs);
 		main.append(h('div', { class: 'flex items-center justify-between gap-4' },
 			h('h1', { class: 'text-2xl font-bold' }, 'Fibre'),
-			h('button', { class: 'btn btn-sm btn-outline btn-primary', onclick: () => last && this.report(last, board) }, 'Download report')), body, acs);
+			h('button', { class: 'btn btn-sm btn-ghost', onclick: () => last && this.report(last, board) }, 'Download report')), body, fold);
 
 		const tick = async () => {
 			const [ mode, port ] = line.mode();
@@ -124,8 +127,8 @@ export default {
 				alert(v.level, v.title, v.text),
 				sn ? alert('warn', sn.title, sn.text, h('a', { href: '#/setup', class: 'btn btn-sm btn-warning mt-2' }, 'Open Quick Setup')) : '',
 				this.rxChart(ln), h('div', { class: 'grid gap-4 lg:grid-cols-2 items-start' },
-				h('div', { class: 'space-y-4' }, this.light(st, ln), this.registration(st, pon)), this.internet(mode, port, ln, wan, wanUp)),
-				this.errors(st, ln), this.events(ln));
+				h('div', { class: 'space-y-4' }, this.light(st, ln), this.registration(st, pon)), this.internet(mode, port, ln, wan, wanUp)));
+			detail.replaceChildren(this.errors(st, ln), this.events(ln));
 			if (acs) await acs.refresh();
 		};
 		await tick();
@@ -205,13 +208,13 @@ export default {
 			[ 'Optics temperature', st.bosa_temperature_mc ? h('span', {}, `${(st.bosa_temperature_mc / 1000).toFixed(1)} °C`,
 				h('span', { class: 'block text-xs font-normal opacity-60' }, `24 h: ${range(ln, line.COL.temp, t => `${(t / 1000).toFixed(0)} °C`)}`)) : '—' ],
 			[ 'Optics voltage', st.bosa_voltage_uv ? `${(st.bosa_voltage_uv / 1e6).toFixed(2)} V` : '—' ]
-		]), note('Weak light means a dirty connector, a tight bend or a damaged fibre. A laser current that keeps rising at the same sent light means the laser is ageing.')));
+		]), note('Weak light: a dirty connector, a tight bend or a damaged fibre.')));
 	},
 
 	rxChart(ln) {
 		return card('fibre', 'Received light, last 24 h', null, h('div', {},
 			chart(ln, r => r[line.COL.rx] > 0 ? line.dbm(r[line.COL.rx]) : NaN, y => minus(`${y.toFixed(1)} dBm`), ln.thr.rxMin, 160),
-			note(`Red marks: no light. The dashed line is the lowest light the box works with (${minus(ln.thr.rxMin)} dBm), when it’s in range. A line that sags or jumps while nobody touched the fibre points to a loose connector or a fibre being bent.`)));
+			note(`Red: no light. Dashed: the lowest light that works (${minus(ln.thr.rxMin)} dBm). Sags or jumps mean a loose or bent fibre.`)));
 	},
 
 	registration(st, pon) {
@@ -246,7 +249,7 @@ export default {
 			[ 'Delay over 24 h', pings.length ? `average ${Math.round(pings.reduce((a, b) => a + b, 0) / pings.length)} ms, worst ${Math.max(...pings)} ms` : '—' ]
 		]), chart(ln, r => r[COL.loss] == 100 ? NaN : r[COL.ping], y => `${Math.round(y)} ms`),
 			logins.length > 0 && h('pre', { class: 'text-xs whitespace-pre-wrap bg-base-200 rounded-box p-3' }, logins.slice(-10).reverse().join('\n')),
-			note('Once a minute the box pings the ISP’s gateway (3 pings). Red marks: no reply at all. Below: Internet logins, drops and what the ISP’s server said, last 24 h.')));
+			note('A ping to the ISP’s gateway every minute. Red: no reply. Below: logins and drops, last 24 h.')));
 	},
 
 	errors(st, ln) {

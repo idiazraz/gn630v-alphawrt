@@ -7,8 +7,8 @@
  * and restores run only through /usr/libexec/alphawrt-ui/flash, never with
  * --force (issue 0005).
  */
-import { h, icon, rows, card, field, toggle, modal, busy, toast, redraw, fmtTime } from '../lib/ui.js';
-import { call, maybe, upload, sessionId } from '../lib/rpc.js';
+import { h, icon, rows, card, field, toggle, modal, busy, toast, redraw, fmtTime, MODES } from '../lib/ui.js';
+import { call, maybe, uci, upload, sessionId } from '../lib/rpc.js';
 import { awaitReconnect } from '../lib/apply.js';
 import { usage } from '../lib/stats.js';
 
@@ -46,8 +46,16 @@ export default {
 	title: 'System',
 
 	async render(main) {
-		const [ board, banks ] = await Promise.all([ maybe('system', 'board'), maybe('alphawrt', 'banks') ]);
-		const u = usage([ [ 'Firmware', board.release?.description?.replace(/ r\d+.*$/, '') || '—' ], [ 'Model', board.model || '—' ] ]);
+		const [ board, banks ] = await Promise.all([ maybe('system', 'board'), maybe('alphawrt', 'banks'), uci.load('network') ]);
+		const mode = uci.get('alphawrt', 'setup', 'mode') || 'combo';
+		const u = usage([
+			[ 'Mode', MODES[mode] || mode ],
+			[ 'Firmware', board.release?.description?.replace(/ r\d+.*$/, '') || '—' ],
+			[ 'Model', board.model || '—' ],
+			banks.running && [ 'Running from', `Bank ${banks.running.toUpperCase()}` ],
+			mode == 'bridge' ? [ 'Manage this box at', uci.get('network', 'gnmgmt', 'ipaddr') || '192.168.100.1' ]
+				: mode != 'ap' && [ 'Box address', String(uci.get('network', 'lan', 'ipaddr') || '—').split('/')[0] ]
+		].filter(Boolean));
 
 		main.append(h('h1', { class: 'text-2xl font-bold' }, 'System'),
 			h('div', { class: 'grid gap-4 lg:grid-cols-2 items-start' },
