@@ -37,6 +37,7 @@ How this file is kept:
 
 ### Changed
 - 5 GHz Wi-Fi now uses 80 MHz on channels 36-48 by default (was 160 MHz). At 160 MHz the box had to check for radar for a minute every time its Wi-Fi restarted or a mesh access point linked up, and 5 GHz was off meanwhile. Upgrading switches a 160 MHz setting to 80 MHz once; you can pick 160 MHz again on the Wi-Fi page.
+- 5 GHz Wi-Fi now uses 80 MHz on channels 36-48 by default (was 160 MHz). At 160 MHz the box had to check for radar for a minute every time its Wi-Fi restarted or a mesh access point linked up, and 5 GHz was off meanwhile. Upgrading switches a 160 MHz setting to 80 MHz once; you can pick 160 MHz again on the Wi-Fi page.
 - **A new look for the web interface.** Calmer colours (ink on warm white, with one crimson accent), a shorter menu grouped into Connection, Extras and This box, and the box's model, mode and online state at the top of the menu.
 - **Home shows the connection at a glance**, like the stock status page: each service on the fibre (Internet, Voice, ACS, IPTV) with its VLAN and address, then the fibre reading (Rx, Tx, optics temperature, line state). Box details moved to the System page.
 - **Shorter pages.** Settings few people change are folded under "More settings": IPv6, local names and hotspot sharing on Network; extra Wi-Fi names, band steering, and each band's channel and width on Wi-Fi; line errors, events and ISP management on Fibre. Help text is shorter throughout.
