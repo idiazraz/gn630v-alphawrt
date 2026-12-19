@@ -7,7 +7,7 @@ Subject: [PATCH] airoha: trusted-firmware-a: not by default for the Skyworth
 The GN630V keeps its vendor bootloader, so it needs none of the EN7523 TF-A images (whose host build also needs a Linux-only toolchain).
 ---
  .../boot/arm-trusted-firmware-airoha/Makefile |   9 +-
- .../base-files/etc/board.d/03_gn630v_wifi     |  69 +++++++++++
+ .../base-files/etc/board.d/03_gn630v_wifi     |  61 +++++++++++
  .../etc/hotplug.d/ieee80211/12-gn630v-wifi    |  35 ++++++
  .../etc/uci-defaults/95_alphawrt_dns          |  33 +++++
  .../base-files/lib/preinit/79_alphawrt_ubi    |  25 ++++
@@ -63,12 +63,12 @@ new file mode 100755
 index 0000000000..400f3c3c08
 --- /dev/null
 +++ b/target/linux/airoha/en7523/base-files/etc/board.d/03_gn630v_wifi
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,61 @@
 +#!/bin/sh
-+# Skyworth GN630V: Wi-Fi defaults from the stock configuration, so the box
-+# keeps the network name and key the user already has (now WPA2/WPA3), and
-+# the stock regulatory country. Only reads the stock "romfile" (gzip XML);
-+# when nothing usable is found, OpenWrt leaves the radios disabled.
++# Skyworth GN630V: the Wi-Fi country from the stock configuration (the
++# stock "romfile", gzip XML). The network name and key are not taken from
++# stock: on some units its first entry is the EasyMesh backhaul
++# (SKYMESH_*_BH_*), so AlphaWRT's own defaults apply (board.d/99_alphawrt_wifi).
 +
 +. /lib/functions.sh
 +. /lib/functions/uci-defaults.sh
@@ -121,14 +121,6 @@ index 0000000000..400f3c3c08
 +
 +country=$(country_code "$(stock_attr WLan Common Country | unxml)")
 +[ -n "$country" ] && ucidef_set_country "$country"
-+
-+for band in 2g:WLan 5g:WLan11ac; do
-+	ssid=$(stock_attr "${band#*:}" Entry0 SSID | unxml)
-+	key=$(stock_attr "${band#*:}" Entry0 WPAPSK | unxml)
-+	# WPA2 passphrase (8-63) or a 64-hex PSK
-+	[ -n "$ssid" ] && [ ${#key} -ge 8 ] && [ ${#key} -le 64 ] &&
-+		ucidef_set_wireless "${band%%:*}" "$ssid" sae-mixed "$key"
-+done
 +
 +board_config_flush
 +rm -f "$XML"

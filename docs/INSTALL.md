@@ -8,7 +8,7 @@ Choose the image for the firmware currently running: **factory** is only for the
 1. Connect a computer to a LAN port and open the stock web UI.
 2. System → Upgrade, choose the **firmware** type, select `*-squashfs-tclinux-factory.bin` (keep `tclinux` in the file name) and start.
 3. Stock writes AlphaWRT into the **inactive** bank, switches to it and reboots. The first boot sets up the overlay.
-4. AlphaWRT is at http://192.168.1.1, user `root`, no password until you set one.
+4. AlphaWRT is at http://192.168.1.1, user `root`, no password until you set one. Over Wi-Fi, join **AlphaWRT GN630V 2.4G** or **AlphaWRT GN630V 5G**, password `12345678`. If you still see `SKYMESH_…_BH_…` and no AlphaWRT network, the box is running stock: the install didn't take.
 
 Stock stays in the other bank. Preserve that stock bank as your rollback path. To go back: `alphawrt-bootbank stock`, then `reboot`.
 

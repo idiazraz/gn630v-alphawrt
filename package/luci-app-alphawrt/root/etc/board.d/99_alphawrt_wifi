@@ -1,0 +1,25 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# AlphaWRT default Wi-Fi on every model: "AlphaWRT <model> 2.4G" and
+# "AlphaWRT <model> 5G", key 12345678, WPA2/WPA3. The model comes from the
+# board name (skyworth,gn630v -> GN630V), so a port gets its own name.
+# board.d only feeds board.json, which `wifi config` reads for radios it
+# hasn't configured yet: a fresh install or a reset, never an upgrade that
+# keeps settings. Quick Setup asks for the real name, key and country.
+# Without a country `wifi config` drops the 5G default and leaves that radio
+# off, so a board that found none (GN630V reads stock's) starts on MY until
+# Quick Setup's country step.
+
+. /lib/functions.sh
+. /lib/functions/uci-defaults.sh
+
+model=$(board_name | cut -d, -f2 | tr 'a-z' 'A-Z')
+
+board_config_update
+[ -n "$(jsonfilter -q -i "$CFG" -e '@.wlan.defaults.country')" ] ||
+	ucidef_set_country MY
+ucidef_set_wireless 2g "AlphaWRT ${model:-Router} 2.4G" sae-mixed 12345678
+ucidef_set_wireless 5g "AlphaWRT ${model:-Router} 5G" sae-mixed 12345678
+board_config_flush
+exit 0
