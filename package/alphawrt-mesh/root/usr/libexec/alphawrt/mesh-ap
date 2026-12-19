@@ -27,7 +27,7 @@ import { cursor } from 'uci';
 import * as mesh from '/usr/share/alphawrt/mesh.uc';
 
 const STATE = '/tmp/alphawrt-mesh-ap.json', UPLINK = '/tmp/alphawrt-uplink', BACKUP = '192.168.254.1';
-const WIRED = '/tmp/alphawrt-mesh-wired', BR = '/sys/class/net/br-lan/bridge';
+const WIRED = '/tmp/alphawrt-mesh-wired', LASTUP = '/tmp/alphawrt-mesh-lastup', BR = '/sys/class/net/br-lan/bridge';
 const ubus = connect(), c = cursor();
 const prev = json(readfile(STATE) || 'null');
 let wifi_changed = false;
@@ -84,6 +84,11 @@ if (brsec && mesh.ensure(c, 'network', brsec, 'device', { stp: '1', forward_dela
 	c.commit('alphawrt');
 }
 sysw(BR + '/forward_delay', '400');
+/* the bridge keeps the box's base MAC: unpinned it takes its lowest port MAC,
+ * the backhaul station's once that joins, and its address moves under the LAN */
+let base = mesh.box_id();
+if (base && lc(trim(readfile('/sys/class/net/br-lan/address') || '')) != base)
+	system(`ip link set br-lan address ${base}`);
 sysw(BR + '/stp_state', '1');
 if (readfile('/sys/class/net/bhsta/brport/priority')) sysw('/sys/class/net/bhsta/brport/priority', '63');
 
@@ -113,11 +118,22 @@ let up = mesh.uplink(ubus), port = up?.port, was = trim(readfile(UPLINK) || '');
 let wired = port && port != 'bhsta';
 
 /* cable first: the wireless link stays off while a cable reaches the gateway
- * and for 15 s after it goes; then back on (until the next cable) */
-if (wired) writefile(WIRED, `${time()}`);
+ * and for 15 s after it goes (from boot too); then back on (until the next
+ * cable). While that cable keeps (or regains) link the main box is more
+ * likely restarting than gone: a reboot takes 80-95 s and flaps the link,
+ * so wait 180 s after the gateway went, or both links come up when it's back.
+ * WIRED: <time the cable last reached the gateway> <port> <time it last had
+ * link> <its carrier_up_count then> */
+let wl = split(trim(readfile(WIRED) || ''), ' ');
+let lp = wired ? port : (match(wl[1] || '', /^[A-Za-z0-9_.-]+$/) ? wl[1] : '');
+let cup = lp ? trim(readfile(`/sys/class/net/${lp}/carrier_up_count`) || '') : '';
+let link = lp && (trim(readfile(`/sys/class/net/${lp}/carrier`) || '') == '1' || cup != (wl[3] || ''));
+let tw = wired || !wl[0] ? time() : +wl[0], ts = link ? time() : +(wl[2] || 0);
+writefile(WIRED, `${tw} ${lp} ${ts} ${cup}`);
+let sta_on = !wired && time() - tw > (time() - ts < 30 ? 180 : 15);
 let sta = c.get_all('wireless', 'alphawrt_bhsta');
 if (sta && sta.encryption != 'wps')
-	wifi_changed = mesh.bh_sta(c, sta, !wired && time() - +(readfile(WIRED) || 0) > 15) || wifi_changed;
+	wifi_changed = mesh.bh_sta(c, sta, sta_on) || wifi_changed;
 
 if ((port || '') != was) {
 	guard(port);
@@ -126,8 +142,13 @@ if ((port || '') != was) {
 	system('/usr/libexec/alphawrt/antitether apply >/dev/null 2>&1');
 }
 /* the AP's own backhaul BSS only while it has a way up, so two wireless APs
- * never hang off each other with no way to the main box */
-if (c.get('wireless', 'alphawrt_bh') && !port)
+ * never hang off each other with no way to the main box; the same wait as
+ * the wireless link, so a main box restart doesn't restart this box's Wi-Fi,
+ * and only after a minute with no way up at all: a new wireless link takes
+ * ~10 s past joining (STP) before the gateway shows on it, so a quicker rule
+ * restarted the Wi-Fi twice more per switch */
+if (port) writefile(LASTUP, `${time()}`);
+if (c.get('wireless', 'alphawrt_bh') && !port && time() - +(readfile(LASTUP) || 0) > 60 && sta_on)
 	wifi_changed = mesh.ensure(c, 'wireless', 'alphawrt_bh', 'wifi-iface', { disabled: '1' }) || wifi_changed;
 if (!up?.gw) done({ state: 'nogw', port });
 
@@ -179,7 +200,7 @@ let bh = reply.backhaul;
 if (type(bh) == 'object' && match(bh.key || '', /^[0-9a-f]{32}$/) && match(bh.ssid || '', /^[A-Za-z0-9-]{1,32}$/)) {
 	let s = c.get_all('wireless', 'alphawrt_bhsta');
 	if (!s || s.ssid != bh.ssid || s.key != bh.key || s.encryption == 'wps')
-		wifi_changed = mesh.bh_sta(c, bh, !wired) || wifi_changed;
+		wifi_changed = mesh.bh_sta(c, bh, sta_on) || wifi_changed;
 	wifi_changed = mesh.bh_bss(c, bh, true) || wifi_changed;
 }
 if (type(reply.nr) == 'array') mesh.nr_set(ubus, filter(slice(reply.nr, 0, 64), mesh.nr_ok));

@@ -245,6 +245,36 @@ r=$($D mesh-ap ucode -e 'import * as m from "/usr/share/alphawrt/mesh.uc"; let a
 [ "$r" = "9000 2000 700 300 true 0" ] && ok "port counters: eth-mac, switch MIB, /sys fallback" || bad "stats: $r"
 $D mesh-ap rm -f /usr/bin/ethtool
 
+# 8b2. gateway lost: the wireless link waits 180 s while the last uplink cable
+# still has link (main box restarting), 15 s once that cable is gone
+bhs() { $D mesh-ap uci -q get wireless.alphawrt_bhsta.disabled; }
+gwoff() { $D mesh-ap sh -c "ip route add blackhole $MAIN/32 2>/dev/null; ip neigh flush dev br-lan"; }
+gwon() { $D mesh-ap ip route del blackhole $MAIN/32 2>/dev/null; }
+wset() { $D mesh-ap sh -c "echo \"\$(( \$(date +%s) - $1 )) $2\" > /tmp/alphawrt-mesh-wired"; }
+bh0s() { $D mesh-ap uci -q get wireless.alphawrt_bh.disabled; }
+gwoff; wset 30 eth0; run_ap >/dev/null; r1=$(bhs); b1=$(bh0s)
+wset 200 eth0; gwoff; run_ap >/dev/null; r2=$(bhs); b2=$(bh0s); $D mesh-ap sh -c 'echo $(( $(date +%s) - 70 )) > /tmp/alphawrt-mesh-lastup'; gwoff; run_ap >/dev/null; b3=$(bh0s)
+$D mesh-ap uci set wireless.alphawrt_bhsta.disabled=1; $D mesh-ap uci commit wireless
+wset 30 lan9; gwoff; run_ap >/dev/null; r3=$(bhs)
+gwon; run_ap >/dev/null; r4=$(bhs)
+[ "$r1$r2$r3$r4" = "1001" ] && [ "$b1$b2$b3" = "001" ] && ok "wireless link: waits 180 s while the cable has link, 15 s without; own backhaul off only after a minute with no way up; cable wins" || bad "failover timing: $r1$r2$r3$r4 (want 1001), bh0 $b1$b2$b3 (want 001)"
+
+# 8b3. an approved box whose id changed is matched by its token: one entry, moved
+TOK=$($D mesh-ap uci get alphawrt.meshap.token); OLD=$($D mesh-main sh -c "uci show alphawrt | grep -F \"token='$TOK'\" | cut -d. -f2")
+r=$($D mesh-ap sh -c "echo '{\"id\":\"02:00:00:00:00:99\",\"token\":\"$TOK\",\"link\":\"cable\"}' > /tmp/m.json; uclient-fetch -q -O - --post-file=/tmp/m.json http://$MAIN/cgi-bin/alphawrt-mesh")
+n=$($D mesh-main sh -c "uci show alphawrt | grep -cF \"token='$TOK'\"")
+echo "$r" | grep -q '"state": "ok"' && [ "$n" = 1 ] && [ -n "$($D mesh-main uci -q get alphawrt.ap_020000000099)" ] && [ -z "$($D mesh-main uci -q get alphawrt.$OLD)" ] \
+	&& ok "id changed, same token: entry moved, no duplicate" || bad "token move: n=$n old=$OLD $(echo $r | head -c 80)"
+# move it back so later steps see the AP under its own id
+run_ap >/dev/null
+
+# 8c. the box id is the base MAC, even when the bridge's MAC moves (bhsta joining)
+E0=$($D mesh-ap cat /sys/class/net/eth0/address); BRM=$($D mesh-ap cat /sys/class/net/br-lan/address)
+$D mesh-ap ip link set br-lan address 02:00:00:00:00:01
+r=$($D mesh-ap ucode -e 'import * as m from "/usr/share/alphawrt/mesh.uc"; print(m.box_id());')
+$D mesh-ap ip link set br-lan address "$BRM"
+[ "$r" = "$E0" ] && ok "box id stays the base MAC when br-lan's MAC changes" || bad "box id: $r (eth0 $E0)"
+
 # 9. leaving AP mode: STP off again, wireless link removed
 $D mesh-ap sh -c 'uci set alphawrt.setup.mode=router; uci commit alphawrt; /usr/libexec/alphawrt/mesh-ap'
 [ "$($D mesh-ap cat /sys/class/net/br-lan/bridge/stp_state)" = 0 ] && [ -z "$($D mesh-ap uci -q get network.brlan.stp)" ] \

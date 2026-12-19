@@ -133,9 +133,15 @@ export function uplink(ubus) {
 	return { gw, mac };
 }
 
-/* br-lan's own MAC: the box's id in the mesh */
+/* the box's id in the mesh: its base MAC (eth0). Not br-lan's: with no fixed
+ * macaddr the bridge takes its lowest port MAC, which becomes the backhaul
+ * station's (bhsta) once it joins, and the main box then listed the AP twice. */
 export function box_id() {
-	return lc(trim(readfile('/sys/class/net/br-lan/address') || ''));
+	for (let d in [ 'eth0', 'br-lan' ]) {
+		let m = lc(trim(readfile(`/sys/class/net/${d}/address`) || ''));
+		if (match(m, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) && m != '00:00:00:00:00:00') return m;
+	}
+	return '';
 }
 
 export function rand_hex(n) {
