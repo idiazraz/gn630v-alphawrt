@@ -263,17 +263,26 @@ wset 30 lan9; gwoff; run_ap >/dev/null; r3=$(bhs)
 gwon; run_ap >/dev/null; r4=$(bhs)
 [ "$r1$r2$r3$r4" = "1001" ] && [ "$b1$b2$b3" = "001" ] && ok "wireless link: waits 180 s while the cable has link, 15 s without; own backhaul off only after a minute with no way up; cable wins" || bad "failover timing: $r1$r2$r3$r4 (want 1001), bh0 $b1$b2$b3 (want 001)"
 
-# 8b4. the cable back on its port while the wireless link is on: wireless off
-# at once (STP can't catch the loop); no gateway on it within 20 s, back on
-# and not tried again for that link-up; the gateway showing wins
-$D mesh-ap sh -c 'uci set wireless.alphawrt_bhsta.disabled=0; uci commit wireless; n=$(date +%s); echo "$((n-200)) eth0 $((n-200)) x" > /tmp/alphawrt-mesh-wired'
-gwoff; run_ap >/dev/null; r1=$(bhs)
-gwoff; run_ap >/dev/null; r2=$(bhs)
-$D mesh-ap sh -c 'set -- $(cat /tmp/alphawrt-mesh-wired); echo "$1 $2 $3 $4 $5 $(( $(date +%s) - 25 ))" > /tmp/alphawrt-mesh-wired'
-gwoff; run_ap >/dev/null; r3=$(bhs)
-gwoff; run_ap >/dev/null; r4=$(bhs)
-gwon; run_ap >/dev/null; r5=$(bhs)
-[ "$r1$r2$r3$r4$r5" = "11001" ] && ok "cable back: wireless off at once, back after 20 s without the gateway, not retried; gateway wins" || bad "cable back: $r1$r2$r3$r4$r5 (want 11001)"
+# 8b4. a port that gets link while the wireless link is up is held (nothing
+# forwarded through it) and probed up to 14 s: frames from the boxes behind
+# the wireless link on it turn the wireless link off; none, it's let go
+hset() { $D mesh-ap sh -c "echo '{\"seen\":{\"${1:-eth0}\":\"x\"},\"held\":{},\"key\":\"\"}' > /tmp/alphawrt-mesh-hold.json"; }
+held() { $D mesh-ap nft list chain bridge alphawrt_hold block 2>/dev/null | grep -c "iifname.*${1:-eth0}.*drop"; }
+$D mesh-ap sh -c 'uci set wireless.alphawrt_bhsta.disabled=0; uci commit wireless; n=$(date +%s); echo "$((n-200)) eth0 $((n-200)) 1" > /tmp/alphawrt-mesh-wired'
+MM=$($D mesh-main sh -c "cat /sys/class/net/br-lan/address 2>/dev/null || cat /sys/class/net/eth0/address")
+APIP=$($D mesh-ap sh -c "ip -4 -o addr show br-lan | awk '{print \$4}' | cut -d/ -f1 | head -1")
+# the main box's frames show on the held port: wireless link off, port still held
+hset; gwoff; $D -d mesh-ap /usr/libexec/alphawrt/mesh-ap; sleep 3; h1=$(held)
+$D mesh-ap nft add element bridge alphawrt_hold up "{ $MM }"; $D mesh-main ping -c 3 -W 1 $APIP >/dev/null 2>&1; sleep 2
+s1=$(bhs); h2=$(held)
+# bhsta gone (disabled, no netdev): the hold ends on the next round
+gwoff; run_ap >/dev/null; h3=$(held)
+# lan1 (to box B, downstream): nothing from behind the wireless link shows,
+# so it's let go after ~14 s and the wireless link stays
+$D mesh-ap sh -c 'uci set wireless.alphawrt_bhsta.disabled=0; uci commit wireless'
+hset lan1; gwoff; t=$(date +%s); run_ap >/dev/null; t=$(( $(date +%s) - t )); h4=$(held lan1); s4=$(bhs)
+gwon; run_ap >/dev/null; s5=$(bhs)
+[ "$h1$s1$h2$h3$h4$s4$s5" = "1110001" ] && [ $t -ge 12 ] && ok "cable while wireless: port held and probed; main's frames turn the wireless link off; none in ${t}s lets it go" || bad "hold: $h1$s1$h2$h3$h4$s4$s5 (want 1110001), ${t}s"
 
 # 8b3. an approved box whose id changed is matched by its token: one entry, moved
 TOK=$($D mesh-ap uci get alphawrt.meshap.token); OLD=$($D mesh-main sh -c "uci show alphawrt | grep -F \"token='$TOK'\" | cut -d. -f2")

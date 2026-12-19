@@ -46,7 +46,7 @@ const sysw = (f, v) => trim(readfile(f) || '') == v || writefile(f, v);
 let mode = c.get('alphawrt', 'setup', 'mode');
 if (mode != 'ap') {
 	unlink(UPLINK);
-	system('nft delete table bridge alphawrt_ap 2>/dev/null');
+	system('nft delete table bridge alphawrt_ap 2>/dev/null; nft delete table bridge alphawrt_hold 2>/dev/null');
 	/* leaving AP mode: STP off again if this agent turned it on */
 	if (c.get('alphawrt', 'meshap', 'stp') == '1') {
 		c.foreach('network', 'device', s => { if (s.name == 'br-lan') { c.delete('network', s['.name'], 'stp'); c.delete('network', s['.name'], 'forward_delay'); } });
@@ -123,27 +123,90 @@ let wired = port && port != 'bhsta';
  * likely restarting than gone: a reboot takes 80-95 s and flaps the link,
  * so wait 180 s after the gateway went, or both links come up when it's back.
  * WIRED: <time the cable last reached the gateway> <port> <time it last had
- * link> <its carrier_up_count then> <the count last tried> <when>
- *
- * Back to the cable: STP can't catch the loop (the GN630V's switch doesn't
- * pass BPDUs) and the gateway only shows on the cable port for its 4 s of
- * learning, so a 10 s round often missed it and both links forwarded (a
- * broadcast storm). So when that port regains link while the wireless link
- * is on, the wireless link goes off at once; no gateway on the cable within
- * 20 s, it comes back and that link-up isn't tried again. */
+ * link> <its carrier_up_count then> */
 let wl = split(trim(readfile(WIRED) || ''), ' ');
 let lp = wired ? port : (match(wl[1] || '', /^[A-Za-z0-9_.-]+$/) ? wl[1] : '');
 let cup = lp ? trim(readfile(`/sys/class/net/${lp}/carrier_up_count`) || '') : '';
 let link = lp && (trim(readfile(`/sys/class/net/${lp}/carrier`) || '') == '1' || cup != (wl[3] || ''));
 let tw = wired || !wl[0] ? time() : +wl[0], ts = link ? time() : +(wl[2] || 0);
+writefile(WIRED, `${tw} ${lp} ${ts} ${cup}`);
 let sta = c.get_all('wireless', 'alphawrt_bhsta');
-let carrier = lp && trim(readfile(`/sys/class/net/${lp}/carrier`) || '') == '1';
-let tried = wl[4] || '', tt = +(wl[5] || 0);
-/* link came back since the last round (not merely still up) */
-if (!wired && carrier && cup != (wl[3] || '') && cup != tried && sta?.disabled == '0') { tried = cup; tt = time(); }
-let retry = !wired && carrier && cup == tried;
-writefile(WIRED, `${tw} ${lp} ${ts} ${cup} ${tried} ${tt}`);
-let sta_on = !wired && (retry ? time() - tt >= 20 : time() - tw > (time() - ts < 30 ? 180 : 15));
+/* a cable plugged in while the wireless link is up. STP can't catch that
+ * loop (the GN630V's switch never hands BPDUs to the CPU), and the gateway
+ * shows on the new port only in its 4 s of learning, so both links used to
+ * forward: a broadcast storm. So a LAN port that gets link while bhsta is up
+ * is held (nft: nothing forwarded through it) and watched for frames from
+ * the boxes behind the wireless link (the bridge's entries on bhsta). Any
+ * seen: it reaches the main box, the wireless link goes off and the hold
+ * ends once bhsta is gone. None in 12 s: a device of this box's own, let go.
+ * The link watcher (init script) runs a round as the link comes up, well
+ * inside the 8 s before the port forwards. */
+const HOLD = '/tmp/alphawrt-mesh-hold.json';
+function hold_counts() {
+	let cnt = {};
+	for (let l in split(popen('nft list chain bridge alphawrt_hold watch 2>/dev/null')?.read('all') || '', '\n')) {
+		let m = match(l, /iifname "([^"]+)" ether saddr @up counter packets ([0-9]+)/);
+		if (m) cnt[m[1]] = +m[2];
+	}
+	return cnt;
+}
+function hold_table(ports) {
+	let t = 'table bridge alphawrt_hold\ndelete table bridge alphawrt_hold\n';
+	if (length(ports)) {
+		let set = join(', ', map(ports, p => `"${p}"`)), rules = '';
+		for (let p in ports) rules += `\n\t\tiifname "${p}" ether saddr @up counter`;
+		t += `table bridge alphawrt_hold {
+	set up { type ether_addr; }
+	chain watch { type filter hook prerouting priority -200; policy accept;${rules}
+	}
+	chain block { type filter hook forward priority -200; policy accept;
+		iifname { ${set} } drop
+		oifname { ${set} } drop
+	}
+}
+`;
+	}
+	writefile('/tmp/alphawrt-hold.nft', t);
+	system('nft -f /tmp/alphawrt-hold.nft');
+}
+function hold(live, gw) {
+	let h = json(readfile(HOLD) || 'null') || {}, seen = h.seen || {}, held = h.held || {}, found = null;
+	for (let p in lan_ports) {
+		if (!match(p, /^[A-Za-z0-9_.-]+$/)) continue;
+		let cup = trim(readfile(`/sys/class/net/${p}/carrier_up_count`) || '');
+		if (live && seen[p] != null && cup != seen[p] && !held[p] && trim(readfile(`/sys/class/net/${p}/carrier`) || '') == '1')
+			held[p] = time();
+		seen[p] = cup;
+	}
+	if (!live) held = {};
+	let ports = sort(keys(held)), key = join(' ', ports);
+	if (key != (h.key || '')) hold_table(ports);
+	if (length(ports)) {
+		/* this box's own frames count too: its broadcasts leave by bhsta and
+		 * come back on a port that reaches the main box */
+		let macs = map(filter(mesh.fdb('br-lan'), e => e.port == 'bhsta' && !e.local), e => e.mac);
+		for (let d in [ 'br-lan', 'bhsta' ]) {
+			let m = lc(trim(readfile(`/sys/class/net/${d}/address`) || ''));
+			if (match(m, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/)) push(macs, m);
+		}
+		system(`nft add element bridge alphawrt_hold up { ${join(', ', uniq(macs))} }`);
+		/* a new port learns 4 s after link: probe up to 14 s, a broadcast ARP
+		 * for the gateway each second (flushed first, so it isn't unicast) */
+		for (let i = 0; i <= 14 && !found; i++) {
+			let cnt = hold_counts();
+			for (let p in ports) if (cnt[p] > 0) found = p;
+			if (found || i == 14) break;
+			if (gw) system(`ip neigh flush to ${gw} dev br-lan; ping -c 1 -W 1 ${gw} >/dev/null 2>&1 &`);
+			sleep(1000);
+		}
+		/* none came: a device of this box's own */
+		if (!found) { held = {}; key = ''; hold_table([]); }
+	}
+	writefile(HOLD, sprintf('%J', { seen, held, key }));
+	return found;
+}
+let found = hold(sta?.disabled == '0' || !!readfile('/sys/class/net/bhsta/ifindex'), up?.gw);
+let sta_on = !wired && !found && time() - tw > (time() - ts < 30 ? 180 : 15);
 if (sta && sta.encryption != 'wps')
 	wifi_changed = mesh.bh_sta(c, sta, sta_on) || wifi_changed;
 
