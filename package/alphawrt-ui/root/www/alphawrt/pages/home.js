@@ -7,6 +7,7 @@
  */
 import { h, icon, badge, alert, rows, card, fmtTime, portName } from '../lib/ui.js';
 import { call, maybe, uci, list } from '../lib/rpc.js';
+import { save } from '../lib/apply.js';
 import line from '../lib/line.js';
 import { usage } from '../lib/stats.js';
 
@@ -57,6 +58,21 @@ function radioLine(r) {
 
 export default {
 	title: 'Home',
+
+	/*
+	 * 34-alphawrt-lanclash moved the LAN because the internet router upstream
+	 * (Starlink, a mobile router) uses the same addresses. Shown until dismissed.
+	 */
+	lanMoved() {
+		const m = uci.get('alphawrt', 'lanmove', 'new');
+		if (!m || this.lanSeen == m) return '';
+		const old = uci.get('alphawrt', 'lanmove', 'old'), wan = uci.get('alphawrt', 'lanmove', 'wan');
+		const ok = h('button', { class: 'btn btn-sm', onclick: async () => {
+			if (await save([ [ 'remove', 'alphawrt', 'lanmove' ] ], { rollback: false, what: 'Saving' }).catch(() => false)) { this.lanSeen = m; ok.closest('[role]')?.remove(); }
+		} }, 'OK');
+		return alert('warn', `This box moved to ${m}`,
+			`The router this box gets its internet from uses the same addresses (it gave this box ${wan}), so nothing could get out. The box is now at http://${m}/ instead of ${old}; devices pick up new addresses on their own. Fixed addresses and port forwards moved with it.`, ok);
+	},
 
 	async render(main) {
 		const [ presets, board, banks, piPresets ] = await Promise.all([
@@ -112,7 +128,7 @@ export default {
 
 			await u.tick();
 			const sn = line.serialWarning(pon, mode);
-			banner.replaceChildren(this.banner(v, mode, port, dev, wan, wanUp), sn ? alert('warn', sn.title, sn.text, setupLink()) : '');
+			banner.replaceChildren(this.banner(v, mode, port, dev, wan, wanUp), sn ? alert('warn', sn.title, sn.text, setupLink()) : '', this.lanMoved());
 			cards.replaceChildren(...[
 				this.internet(mode, port, dev, wan, wanUp, registered, ln, isp, pon),
 				mode != 'router' && this.fibre(mode, st, v, ln, pon),

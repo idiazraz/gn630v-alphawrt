@@ -12,6 +12,7 @@ How this file is kept:
 ## Unreleased
 
 ### Added
+- **Works behind Starlink and other routers that use 192.168.1.x.** When the router this box gets its internet from hands it an address on the box's own network (both on 192.168.1.x), nothing could get out. The box now moves itself to the next free network (192.168.2.1, and so on) by itself, with fixed addresses and port forwards, and says so on Home. Devices pick up new addresses on their own; open the box at its new address.
 - **Block hotspot sharing.** A new switch on the Network page stops devices on your Wi-Fi or cables from sharing their connection on, with a phone hotspot or a router of their own. Their own internet keeps working. It works by the hop count (TTL) of the shared traffic, lists which devices tried in the last day, and is off by default. It also blocks a mesh node or router in router mode behind the box; access points and switches are fine. A phone set up to hide its hotspot (changed TTL) can still get through.
 - **Signed releases.** Each release now has a `SHA256SUMS.sig` signed with the AlphaWRT release key, so you can check that a download is an official image (see "Check that a download is official" in the README).
 - **Project link on every page.** The footer and the login page show an "AlphaWRT is free and open source" line with the GitHub link, so every screenshot points back to the project.

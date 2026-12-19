@@ -1,0 +1,90 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# The internet comes from another router (Starlink, a mobile router, an ISP
+# box) that uses the same addresses as this box's LAN, 192.168.1.x on both:
+# the WAN and the LAN overlap, so nothing gets out. When the WAN comes up
+# inside the LAN's network, the LAN moves to the first free 192.168.N.1/24
+# (N from 2, skipping 100, the fibre management network), fixed addresses
+# and port forwards follow, and alphawrt.lanmove keeps old/new/when for the
+# Home page notice (removed when the user dismisses it).
+# Limit: the new LAN is always a /24, only IPv4, and a WAN network that
+# covers all of 192.168.0.0/16 leaves the LAN where it is.
+#
+#   34-alphawrt-lanclash pick <lan ip> <lan bits> <wan ip> <wan bits>
+#       prints the new LAN address, or nothing when they don't overlap (tests)
+
+ip2int() {
+	local IFS=. a b c d
+	set -- $1
+	echo $(( ($1 << 24) + ($2 << 16) + ($3 << 8) + $4 ))
+}
+
+# overlap <ip a> <bits a> <ip b> <bits b>: true when the networks share addresses
+overlap() {
+	local bits=$(( $2 < $4 ? $2 : $4 ))
+	local mask=$(( bits == 0 ? 0 : (0xffffffff << (32 - bits)) & 0xffffffff ))
+	[ $(( $(ip2int "$1") & mask )) -eq $(( $(ip2int "$3") & mask )) ]
+}
+
+pick() {
+	local n
+	overlap "$1" "$2" "$3" "$4" || return 0
+	for n in $(seq 2 254); do
+		[ $n = 100 ] && continue
+		overlap "192.168.$n.1" 24 "$3" "$4" || { echo "192.168.$n.1"; return 0; }
+	done
+}
+
+[ "$1" = pick ] && { shift; pick "$@"; exit 0; }
+
+[ "$INTERFACE" = wan ] || exit 0
+case "$ACTION" in ifup|ifupdate) ;; *) exit 0 ;; esac
+[ "$(uci -q get network.lan.proto)" = static ] || exit 0
+
+. /usr/share/libubox/jshn.sh
+json_load "$(ubus call network.interface.wan status 2>/dev/null)" || exit 0
+json_select ipv4-address 2>/dev/null || exit 0
+json_select 1 2>/dev/null || exit 0
+json_get_var wip address
+json_get_var wbits mask
+[ -n "$wip" ] && [ -n "$wbits" ] || exit 0
+
+# lan ipaddr: "a.b.c.d" + netmask, or "a.b.c.d/bits" (also as a list)
+lan=$(uci -q get network.lan.ipaddr | awk '{ print $1 }')
+lip=${lan%/*}
+if [ "$lip" != "$lan" ]; then
+	lbits=${lan#*/}
+else
+	m=$(ip2int "$(uci -q get network.lan.netmask || echo 255.255.255.0)") lbits=0
+	while [ $(( m & 0x80000000 )) -ne 0 ]; do lbits=$((lbits + 1)) m=$(( (m << 1) & 0xffffffff )); done
+fi
+
+new=$(pick "$lip" "$lbits" "$wip" "$wbits")
+[ -n "$new" ] || exit 0
+
+old3=${lip%.*} new3=${new%.*}
+re=$(echo "$old3" | sed 's/\./\\./g')
+logger -t alphawrt "WAN $wip/$wbits is on the LAN's network $lip/$lbits: moving the LAN to $new"
+
+uci -q delete network.lan.ipaddr
+uci set network.lan.ipaddr="$new"
+uci set network.lan.netmask=255.255.255.0
+for s in $(uci -q show dhcp | sed -n "s/^dhcp\.\([^.]*\)\.ip='$re\.\([0-9]*\)'$/\1.\2/p"); do
+	uci set "dhcp.${s%.*}.ip=$new3.${s##*.}"
+done
+for s in $(uci -q show firewall | sed -n "s/^firewall\.\([^.]*\)\.dest_ip='$re\.\([0-9]*\)'$/\1.\2/p"); do
+	uci set "firewall.${s%.*}.dest_ip=$new3.${s##*.}"
+done
+uci set alphawrt.lanmove=notice
+uci set alphawrt.lanmove.old="$lip"
+uci set alphawrt.lanmove.new="$new"
+uci set alphawrt.lanmove.wan="$wip"
+uci set alphawrt.lanmove.time="$(date +%s)"
+uci commit network
+uci commit dhcp
+uci commit firewall
+uci commit alphawrt
+# not from inside netifd's hotplug run
+( sleep 2; reload_config ) >/dev/null 2>&1 &
+exit 0
