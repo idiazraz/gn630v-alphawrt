@@ -12,6 +12,7 @@
 					"pon_info",
 					"line",
 					"cpu",
+					"tether",
 					"hb_clients"
 				],
 				"iwinfo": [

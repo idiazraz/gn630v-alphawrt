@@ -88,6 +88,8 @@ export default {
 			st.bosa_rx_power_nw = rx;
 
 			const wan = ifaces.find(i => i.interface == 'wan'), wanUp = !!wan?.up;
+			/* a phone on the USB port (usbwan) carries the Internet while the WAN is down */
+			const usb = ifaces.find(i => i.interface == 'usbwan'), phone = !wanUp && usb?.up ? usb : null;
 			const v = line.verdict(st, ln, mode, wanUp);
 
 			await traffic.tick(mode);
@@ -104,7 +106,7 @@ export default {
 			}
 			/* one notice at most: a moved LAN first, then the serial number (Fibre shows it too) */
 			const sn = line.serialWarning(pon, mode);
-			banner.replaceChildren(this.connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon),
+			banner.replaceChildren(this.connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon, phone),
 				this.lanMoved() || (v.level == 'ok' && sn ? alert('warn', sn.title, 'The ISP can block a box it doesn’t recognise.', setupLink()) : ''));
 			cards.replaceChildren(...[
 				wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc),
@@ -202,7 +204,7 @@ export default {
 	 * verdict, one row per service on the fibre (Internet, Voice, ACS, IPTV:
 	 * every interface on a pon0 VLAN, whatever the ISP), then the fibre reading.
 	 */
-	connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon) {
+	connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon, phone) {
 		const LABEL = { wan: 'Internet', voice: 'Voice', tr069: 'ACS (TR-069)', iptv: 'IPTV', halfbridge: 'Your router' };
 		const PROTO = { pppoe: 'PPPoE', dhcp: 'DHCP', static: 'Static' };
 		const vlan = d => { const m = /^pon\d+(?:\.(\d+))?$/.exec(d || ''); return m ? (m[1] ? `VLAN ${m[1]}` : 'untagged') : null; };
@@ -224,6 +226,9 @@ export default {
 				ip || (i.up ? 'Up, no address yet' : 'Not connected'),
 				[ proto, !i.up && errs.join(', ') ].filter(Boolean).join(' · '), !!i.up && (!!ip || i.proto == 'none')));
 		}
+		/* a phone on the USB port (usbwan) carries the Internet while the WAN is down */
+		if (phone && mode != 'bridge')
+			lines.push(row('Phone (USB)', null, phone['ipv4-address']?.[0]?.address || 'Up, no address yet', 'Mobile data', true));
 		const tv = iptv();
 		if (tv && !ifaces.some(i => i.interface == 'iptv'))
 			lines.push(row('IPTV', `VLAN ${tv[1]}`, `Bridged to ${portName(tv[0])}`, 'Your TV box gets its own address', true));
@@ -231,11 +236,13 @@ export default {
 		/* the verdict line: calm when fine, the problem in words when not */
 		const said = !wanUp && line.ispMessage(ln);
 		let level = v.level, title, text = null, action = null;
-		if (level != 'ok') { title = v.title; text = v.text; if (/login|serial|ISP has not accepted/i.test(v.title + v.text)) action = setupLink(); }
+		/* the phone first: it's why the Internet works while the fibre is down, which says why underneath */
+		if (phone && mode != 'bridge') { title = 'Internet through your phone'; text = level != 'ok' ? v.title : null; level = 'warn'; }
+		else if (level != 'ok') { title = v.title; text = v.text; if (/login|serial|ISP has not accepted/i.test(v.title + v.text)) action = setupLink(); }
 		else if (mode == 'bridge') { title = dev.carrier ? 'Fibre OK, passing through' : `No router on ${portName(port)}`; level = dev.carrier ? 'ok' : 'warn'; }
 		else if (!wanUp) { level = 'warn'; title = 'Internet not connected'; text = said ? `Your ISP says “${said[1]}”.` : 'Check the internet login in Quick Setup.'; action = setupLink(); }
 		else title = 'Internet is up';
-		const sub = [ isp?.name, wanUp && wan?.uptime && fmtTime(wan.uptime) ].filter(Boolean).join(' · ');
+		const sub = phone && mode != 'bridge' ? `Connected for ${fmtTime(phone.uptime || 0)}` : [ isp?.name, wanUp && wan?.uptime && fmtTime(wan.uptime) ].filter(Boolean).join(' · ');
 
 		const fibre = mode != 'router' ? h('div', { class: 'flex flex-wrap gap-x-6 gap-y-1 pt-3 border-t border-base-300 text-sm tabular-nums' },
 			[ [ 'Rx', fmtDbm(st.bosa_rx_power_nw) ],

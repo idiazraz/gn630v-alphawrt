@@ -21,6 +21,7 @@ const NAV = [
 	[ 'mesh', 'Mesh', 'mesh', 'Connection' ],
 	[ 'pihole', 'Pi-hole', 'block', 'Extras' ],
 	[ 'vpn', 'VPN', 'vpn', 'Extras' ],
+	[ 'tether', 'Mobile', 'mobile', 'Extras' ],
 	[ 'phone', 'Phone', 'phone', 'Extras' ],
 	[ 'homelab', 'Home lab', 'box', 'Extras' ],
 	[ 'system', 'System', 'system', 'This box' ]
@@ -31,13 +32,14 @@ const grouped = (list, item) => list.flatMap((n, i) => [
 	item(n)
 ]);
 const DOCK = [ 'home', 'wifi', 'devices', 'more' ];
-const PAGES = [ 'home', 'fibre', 'wifi', 'devices', 'mesh', 'network', 'system', 'homelab', 'vpn', 'phone', 'pihole', 'speedtest', 'setup' ];
+const PAGES = [ 'home', 'fibre', 'wifi', 'devices', 'mesh', 'network', 'system', 'homelab', 'vpn', 'phone', 'tether', 'pihole', 'speedtest', 'setup' ];
 
 const app = document.getElementById('app');
 let timer = null;
 
-/* the Phone page only on boards with a TEL port (alphawrt-voice sets alphawrt.board.voice) */
-const nav = () => NAV.filter(n => (n[0] != 'phone' || uci.get('alphawrt', 'board', 'voice') == '1') && (n[0] != 'wifi' || hasWifi())
+/* the Phone page only on boards with a TEL port (alphawrt-voice sets alphawrt.board.voice),
+ * Mobile only with a USB port (92_alphawrt_tether sets alphawrt.board.usb) */
+const nav = () => NAV.filter(n => (n[0] != 'phone' || uci.get('alphawrt', 'board', 'voice') == '1') && (n[0] != 'tether' || uci.get('alphawrt', 'board', 'usb') == '1') && (n[0] != 'wifi' || hasWifi())
 	/* the Mesh page needs Wi-Fi, and has nothing to show in bridge mode */
 	&& (n[0] != 'mesh' || hasWifi() && uci.get('alphawrt', 'setup', 'mode') != 'bridge'));
 /* the Wi-Fi page only on boards with a radio (the GN630E has none); the dock shows Fibre in its place */
