@@ -74,13 +74,13 @@ apply() {
 }
 
 status() {
-	local on=false loaded=false dropped=0 macs left i=1 m
-	[ "$(uci -q get alphawrt.antitether.enabled)" = 1 ] && on=true
+	local on=0 loaded=0 dropped=0 macs left i=1 m
+	[ "$(uci -q get alphawrt.antitether.enabled)" = 1 ] && on=1
 	. /usr/share/libubox/jshn.sh
 	json_init
 	json_add_boolean enabled $on
 	if nft list table inet $TABLE >/dev/null 2>&1; then
-		loaded=true
+		loaded=1
 		dropped=$(nft -j list counter inet $TABLE dropped | jsonfilter -q -e '@.nftables[*].counter.packets')
 		local js=$(nft -j list set inet $TABLE sharers)
 		macs=$(echo "$js" | jsonfilter -q -e '@.nftables[*].set.elem[*].elem.val')
