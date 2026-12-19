@@ -72,7 +72,7 @@ export default {
 								? `Wi-Fi ${d.w.band}${d.w.signal != null ? ` · ${d.w.signal} dBm` : ''}${d.w.connected_time ? ` · ${fmtTime(d.w.connected_time)}` : ''}`
 								: d.port ? `Cable · ${portName(d.port)}` : 'Cable or other')),
 						h('span', { class: 'flex flex-col items-end text-sm tabular-nums whitespace-nowrap' },
-							busy(d.rate) > 0 && h('span', {}, h('span', { class: 'text-accent font-medium' }, '↓ ', mbps(d.rate[0])), h('span', { class: 'opacity-70 ml-2' }, '↑ ', mbps(d.rate[1]))),
+							busy(d.rate) > 0 && h('span', {}, h('span', { class: 'text-primary font-medium' }, '↓ ', mbps(d.rate[0])), h('span', { class: 'opacity-70 ml-2' }, '↑ ', mbps(d.rate[1]))),
 							h('span', { class: 'opacity-60 text-xs' }, d.ip || '')))))));
 		};
 		await tick();

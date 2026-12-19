@@ -135,7 +135,7 @@ export default {
 			head.replaceChildren(
 				h('h2', { class: 'font-bold' }, 'Internet traffic'),
 				h('span', { class: 'flex gap-3 text-sm tabular-nums' },
-					h('span', { class: 'text-accent font-medium' }, '↓ ', mbps(wan?.[0])), h('span', { class: 'opacity-70' }, '↑ ', mbps(wan?.[1]))),
+					h('span', { class: 'text-primary font-medium' }, '↓ ', mbps(wan?.[0])), h('span', { class: 'opacity-70' }, '↑ ', mbps(wan?.[1]))),
 				h('span', { class: 'flex-1' }),
 				h('a', { href: '#/devices', class: 'link link-hover text-sm text-primary' }, 'Who’s using it'),
 				h('div', { class: 'join' }, pick('24h', '24 h'), pick('live', 'Live')));

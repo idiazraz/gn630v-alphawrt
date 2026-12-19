@@ -97,7 +97,7 @@ function shell(page, main) {
 		h('nav', { class: 'dock lg:hidden bg-base-100 border-t border-base-300', 'aria-label': 'Main' }, dock().map(id => {
 			const [ , label, ic ] = NAV.find(n => n[0] == id) || [ 'more', 'More', 'more' ];
 			const on = id == page || (id == 'more' && !dock().includes(page));
-			return h('a', { href: `#/${id}`, class: on ? 'dock-active text-accent' : null, 'aria-current': on ? 'page' : null },
+			return h('a', { href: `#/${id}`, class: on ? 'dock-active text-primary' : null, 'aria-current': on ? 'page' : null },
 				icon(ic), h('span', { class: 'dock-label' }, label));
 		})));
 }

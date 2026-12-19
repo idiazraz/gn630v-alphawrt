@@ -63,8 +63,8 @@ export function trafficChart(raw, step, { from, to, avg } = {}) {
 	box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="absolute inset-0 w-full h-full overflow-visible" role="img" aria-label="Download and upload">` +
 		`<line x1="0" x2="${W}" y1="${Y(max)}" y2="${Y(max)}" stroke="currentColor" stroke-opacity=".08" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>` +
 		`<line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="currentColor" stroke-opacity=".15" vector-effect="non-scaling-stroke"/>` +
-		`<path d="${area}" fill="var(--color-accent)" fill-opacity=".14"/>` +
-		`<path d="${path(1)}" fill="none" stroke="var(--color-accent)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` +
+		`<path d="${area}" fill="var(--color-primary)" fill-opacity=".14"/>` +
+		`<path d="${path(1)}" fill="none" stroke="var(--color-primary)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` +
 		`<path d="${path(2)}" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>` +
 		`<line class="aw-cursor" y1="0" y2="${H}" stroke="currentColor" stroke-opacity=".35" vector-effect="non-scaling-stroke" visibility="hidden"/></svg>`;
 	box.append(h('span', { class: 'absolute left-0 top-0 -translate-y-full pb-0.5 text-xs opacity-50 tabular-nums' }, mbps(max)));
@@ -78,7 +78,7 @@ export function trafficChart(raw, step, { from, to, avg } = {}) {
 		const p = points.reduce((a, b) => Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a), x = X(p[0]);
 		cursor.setAttribute('x1', x); cursor.setAttribute('x2', x); cursor.setAttribute('visibility', 'visible');
 		tip.replaceChildren(h('div', { class: 'opacity-60' }, new Date(p[0] * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: span < 3600 ? '2-digit' : undefined })),
-			h('div', {}, h('span', { class: 'text-accent' }, '↓ '), mbps(p[1])), h('div', { class: 'opacity-70' }, '↑ ', mbps(p[2])));
+			h('div', {}, h('span', { class: 'text-primary' }, '↓ '), mbps(p[1])), h('div', { class: 'opacity-70' }, '↑ ', mbps(p[2])));
 		tip.classList.remove('hidden');
 		tip.style.cssText = x > W * 0.6 ? `right:${100 - x / W * 100}%;margin-right:8px` : `left:${x / W * 100}%;margin-left:8px`;
 	};
