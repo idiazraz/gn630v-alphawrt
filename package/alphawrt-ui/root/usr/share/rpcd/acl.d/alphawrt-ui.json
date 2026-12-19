@@ -3,6 +3,9 @@
 		"description": "Grant access to the AlphaWRT Simple UI (/)",
 		"read": {
 			"ubus": {
+				"luci": [
+					"getTimezones"
+				],
 				"alphawrt": [
 					"banks",
 					"wan_mode",

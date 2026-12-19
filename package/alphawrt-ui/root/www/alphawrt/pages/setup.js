@@ -85,6 +85,15 @@ async function prefillFromStock() {
 
 let wanSwitch = {};
 let hbc = null;
+/* LuCI's zone table (luci getTimezones): the browser's zone becomes the box's,
+ * in any country, with its DST rule; MY falls back to UTC+8 without the table */
+let zones = null;
+const browserTz = () => {
+	const z = Intl.DateTimeFormat().resolvedOptions().timeZone, t = zones?.[z]?.tzstring;
+	return t ? { zonename: z.replace(/_/g, ' '), timezone: t } : null;
+};
+const tzLabel = () => browserTz() ? `Time zone: ${browserTz().zonename} (from this device)` : 'Malaysian time zone (UTC+8)';
+const tzShown = () => !!browserTz() || d.country == 'MY';
 let d, presets, onts, phStatus, phPresets, first, noPassword, lowMem, cur, err, fibre, root;
 
 const preset = () => presets.find(p => p.id == d.isp);
@@ -423,7 +432,7 @@ const STEPS = {
 					wifiRadios().length && [ 'Wi-Fi', wifi ],
 					phStatus && [ 'Ad blocking', d.pihole == '1' ? `On · Pi-hole (${phPresets.find(p => p.id == d.pihole_preset)?.name || 'Normal'})` : 'Off' ]
 				]))),
-				d.country == 'MY' && h('div', { class: 'mt-4' }, sw('Malaysian time zone (UTC+8)', 'tz')),
+				tzShown() && h('div', { class: 'mt-4' }, sw(tzLabel(), 'tz')),
 				!noFibre() && !saved() && note('alert-warning', 'warn', [ h('b', {}, 'Have the fibre unplugged until this finishes. '),
 					'Finish saves the fibre identity first, so your provider never sees an unknown box. The identity stays saved even if the other settings are undone.' ]),
 				d.mode == 'ap' ? note('alert-warning', 'warn', [ h('b', {}, 'This page loses the box when you finish. '),
@@ -644,7 +653,8 @@ function allOps() {
 	for (const r of wifiRadios())
 		ops.push([ 'set', 'wireless', r['.name'], { country: d.country, ...(d.country != d.country_saved && { channel: 'auto', htmode: fitWidth(r.htmode, d.country) }) } ]);
 	const sys = uci.sections('system', 'system')[0];
-	if (d.tz && d.country == 'MY' && sys) ops.push([ 'set', 'system', sys['.name'], { zonename: 'Asia/Kuala Lumpur', timezone: '<+08>-8' } ]);
+	const tz = browserTz() || (d.country == 'MY' && { zonename: 'Asia/Kuala Lumpur', timezone: '<+08>-8' });
+	if (d.tz && tz && sys) ops.push([ 'set', 'system', sys['.name'], tz ]);
 	if (phStatus && uci.get('pihole', 'main')) {
 		ops.push([ 'set', 'pihole', 'main', {
 			enabled: d.pihole == '1' && d.mode != 'ap' ? '1' : '0',
@@ -742,7 +752,7 @@ function drawPage() {
 				h('div', {}, s.body()),
 				err && cur == id && h('div', { role: 'alert', class: 'alert alert-soft alert-error text-sm mt-2' }, icon('bad', 'size-5'), err)));
 		}),
-		d.country == 'MY' && sw('Malaysian time zone (UTC+8)', 'tz'),
+		tzShown() && sw(tzLabel(), 'tz'),
 		note('alert-info', 'info', `Saving applies everything with a safety net: if this page can’t reach the box afterwards, the old settings come back by themselves within ${SETUP_TIMEOUT} seconds.`),
 		h('div', { class: 'sticky bottom-16 lg:bottom-0 lg:static -mx-4 px-4 py-3 bg-base-200 lg:bg-transparent lg:mx-0 lg:px-0 flex lg:justify-end' },
 			h('button', { type: 'button', class: 'btn btn-primary flex-1 lg:flex-none lg:px-8', onclick: savePage }, 'Save and apply'))));
@@ -825,6 +835,7 @@ export default {
 			maybe('alphawrt-pihole', 'status', {}, null),
 			maybe('alphawrt-pihole', 'presets', {}, { presets: [] }),
 			maybe('alphawrt', 'wan_mode'),
+			maybe('luci', 'getTimezones', {}, null).then(r => { zones = r?.error ? null : r; }),
 			maybe('alphawrt', 'hb_clients', {}, null).then(r => { hbc = r?.error ? null : r; }),
 			maybe('luci-rpc', 'getNetworkDevices').then(devs => {
 				const lan = Object.keys(devs || {}).filter(n => /^lan\d+$/.test(n)).sort((a, b) => a.slice(3) - b.slice(3));
