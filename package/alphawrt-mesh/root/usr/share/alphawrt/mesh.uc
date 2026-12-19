@@ -51,12 +51,22 @@ export function root(dev) {
 	return dev;
 }
 
-/* Byte counters of a port: its MAC's (ethtool eth-mac group), then the switch
- * MIB, then the netdev's. With the PPE (and bridger) forwarding in hardware the
- * netdev counters miss nearly all traffic (PLAN.md, offload tests).
+/* Byte counters of a port: a Wi-Fi port's station counters, else its MAC's
+ * (ethtool eth-mac group), then the switch MIB, then the netdev's. With the
+ * PPE (and bridger) forwarding in hardware the netdev counters miss nearly
+ * all traffic (PLAN.md, offload tests).
  * Note: same reader as the Simple UI's alphawrt.traffic; keep them alike. */
 export function stats(dev) {
 	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/)) return { rx: 0, tx: 0 };
+	/* Wi-Fi: the netdev counters miss offloaded frames too (they read 0 on
+	 * the GN630V); the radio's per-station byte counts don't */
+	if (readfile(`/sys/class/net/${dev}/phy80211/name`)) {
+		let p = popen(`iw dev ${dev} station dump 2>/dev/null`), out = p ? p.read('all') : '', rx = 0, tx = 0, n = 0;
+		p?.close();
+		for (let m in match(out, /rx bytes:\s*([0-9]+)/g) || []) { rx += +m[1]; n++; }
+		for (let m in match(out, /tx bytes:\s*([0-9]+)/g) || []) tx += +m[1];
+		if (n) return { rx, tx };
+	}
 	let p = popen(`ethtool -S ${dev} --all-groups 2>/dev/null; ethtool -S ${dev} 2>/dev/null`), out = p ? p.read('all') : '';
 	p?.close();
 	for (let k in [ [ 'OctetsReceivedOK', 'OctetsTransmittedOK' ], [ 'RxGoodBytes', 'TxBytes' ] ]) {

@@ -57,6 +57,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- Mesh page: an access point on the wireless link showed no traffic; its speed now comes from the Wi-Fi link's own counters.
 - Mesh: an access point that switched to its wireless link could show up twice on the main box's Mesh page, once as offline. It now keeps one identity, and an entry left from before merges by itself.
 - Mesh: when the main box restarts, its cabled access points no longer switch to the wireless link and back (each switch dropped their Wi-Fi devices for a moment). A pulled cable still moves to wireless within about 30 seconds, and each switch now restarts the access point's Wi-Fi once instead of up to three times.
 - Two GN630Vs cabled together had no link at 1 Gbps (or none at all): both ports insisted on being the master end. Ports now prefer master instead, so box-to-box cables link at 1 Gbps.
