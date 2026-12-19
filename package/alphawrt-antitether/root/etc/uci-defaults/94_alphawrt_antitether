@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# AlphaWRT: hotspot sharing block, off by default (it also blocks a router
+# in router mode behind the box).
+
+[ -f /etc/config/alphawrt ] || touch /etc/config/alphawrt
+uci -q get alphawrt.antitether >/dev/null || {
+	uci set alphawrt.antitether=antitether
+	uci set alphawrt.antitether.enabled=0
+	uci commit alphawrt
+}
+exit 0

@@ -12,6 +12,7 @@ How this file is kept:
 ## Unreleased
 
 ### Added
+- **Block hotspot sharing.** A new switch on the Network page stops devices on your Wi-Fi or cables from sharing their connection on, with a phone hotspot or a router of their own. Their own internet keeps working. It works by the hop count (TTL) of the shared traffic, lists which devices tried in the last day, and is off by default. It also blocks a mesh node or router in router mode behind the box; access points and switches are fine. A phone set up to hide its hotspot (changed TTL) can still get through.
 - **Signed releases.** Each release now has a `SHA256SUMS.sig` signed with the AlphaWRT release key, so you can check that a download is an official image (see "Check that a download is official" in the README).
 - **Project link on every page.** The footer and the login page show an "AlphaWRT is free and open source" line with the GitHub link, so every screenshot points back to the project.
 - **Half-bridge: pick your router.** Quick Setup lists the devices that asked for an address on the router port; pick yours and only it gets the public address, even with a laptop plugged in too. A laptop on that port then gets a 192.168.100.x address with no internet, so the box stays reachable at 192.168.100.1 without the router (handy on one-port boxes like the GN630E). Until you pick one, the first device to ask gets it, now for 2 minutes at a time (was 10), so a laptop that was plugged in first frees it quickly.

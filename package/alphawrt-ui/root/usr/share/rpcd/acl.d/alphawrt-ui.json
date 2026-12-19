@@ -50,6 +50,9 @@
 				"alphawrt-synproxy": [
 					"status"
 				],
+				"alphawrt-antitether": [
+					"status"
+				],
 				"alphawrt.fibre": [
 					"status",
 					"topology"
@@ -163,6 +166,10 @@
 				],
 				"alphawrt-synproxy": [
 					"set"
+				],
+				"alphawrt-antitether": [
+					"set",
+					"clear"
 				],
 				"alphawrt-pihole": [
 					"set",

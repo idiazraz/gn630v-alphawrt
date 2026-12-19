@@ -1,0 +1,11 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# Loads the hotspot sharing block at boot when it's on (see
+# /usr/libexec/alphawrt/antitether). Its own nft table, so fw4 reloads
+# leave it alone.
+
+START=21
+
+start() { /usr/libexec/alphawrt/antitether apply; }
+stop() { /usr/libexec/alphawrt/antitether stop; }
