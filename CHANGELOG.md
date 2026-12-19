@@ -42,6 +42,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- GN630V: fewer dropped packets on fast downloads. The box's internal switch dropped hundreds of packets every few seconds on a single fast download, which slowed it down; three upstream driver fixes make the box slow the sender down instead. Limit: traffic to the LAN ports now tops out at 1 Gbps in total.
 - GN630V: on some boxes the Wi-Fi came up as `SKYMESH_2.4G_BH_…` / `SKYMESH_5G_BH_…` with an unknown password after installing AlphaWRT. The first boot copied the stock firmware's first Wi-Fi entry, which on those boxes is the stock mesh backhaul. AlphaWRT no longer copies the Wi-Fi name and password from stock ([#5](https://github.com/idiazraz/gn630v-alphawrt/issues/5)).
 - Bridge mode with VLAN trunk (Unifi): the router's PPPoE couldn't find the provider, or connected but received no data. The bridge accelerator now keeps the VLAN tag, so trunked traffic runs at full speed in hardware.
 - Fibre: normal light (for example -18.8 dBm) no longer shows as "Light too strong" on lines whose OLT sends its light limits in a different format (Unifi). Limits that make no sense are ignored and the receiver's own -28 to -8 dBm are used.
