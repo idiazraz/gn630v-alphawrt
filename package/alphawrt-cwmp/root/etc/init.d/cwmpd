@@ -5,13 +5,15 @@
 # TR-069 client (cwmpd) and its connection-request listener. On by default.
 # cwmpd sets up the TR-069 VLAN interface (/usr/libexec/cwmp-net) and, until
 # a VLAN and ACS URL are known, exits and is started again every 60 s.
-# Disabling removes the interface.
+# Disabling removes the interface; so do Router and mesh AP mode.
 
 START=99
 USE_PROCD=1
 
 start_service() {
-	if [ "$(uci -q get cwmp.main.enabled)" != "1" ]; then
+	# no fibre in use in Router or mesh AP mode: no TR-069 VLAN to find
+	local mode=$(uci -q get alphawrt.setup.mode)
+	if [ "$(uci -q get cwmp.main.enabled)" != "1" ] || [ "$mode" = router ] || [ "$mode" = ap ]; then
 		/usr/libexec/cwmp-net down
 		return 0
 	fi
