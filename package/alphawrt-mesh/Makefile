@@ -13,7 +13,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=alphawrt-mesh
 PKG_VERSION:=1
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=GPL-2.0-only
 
 include $(INCLUDE_DIR)/package.mk
@@ -22,13 +22,14 @@ define Package/alphawrt-mesh
   SECTION:=net
   CATEGORY:=Network
   TITLE:=AlphaWRT mesh: main box and access points
-  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +rpcd-mod-ucode +uhttpd +uclient-fetch +nftables-json +alphawrt-antitether
+  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +rpcd-mod-ucode +uhttpd +uclient-fetch +nftables-json +alphawrt-antitether +ucode-mod-uloop
   PKGARCH:=all
 endef
 
 define Package/alphawrt-mesh/description
   One AlphaWRT box runs the network; others in AP mode extend its Wi-Fi
-  over cable (daisy chains included), take its Wi-Fi name, password and
+  over cable or 5 GHz wireless (daisy chains included, paired with the
+  WPS button), take its Wi-Fi name, password and
   hotspot block setting, and report their clients and traffic to it.
 endef
 

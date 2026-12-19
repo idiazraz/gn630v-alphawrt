@@ -1,0 +1,52 @@
+From c85bf263d56f9731eef1688e8fe78fdb68a394a7 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 20:22:32 +0800
+Subject: [PATCH] net: phy: airoha: prefer master instead of forcing it on
+ EN7523 and AN7581
+
+en7523_phy_apply_normal_init() and an7581_phy_config_init() end with
+the SDK's CTRL1000 = 0x1e00: manual master/slave, forced master. Two
+boxes with these PHYs cabled together then both insist on master, the
+1000BASE-T negotiation fails and the link never comes up at 1 Gbps
+(seen between two GN630Vs: no carrier until one end was set to
+preferred-slave with ethtool). PCs and switches adapt, which hid it.
+
+Write 0x0600 instead, as the EN7528 and EN751627 profiles already do:
+1000BASE-T full duplex advertised, master/slave resolved by
+negotiation with this end preferring master. ethtool's master-slave
+setting still overrides it.
+---
+ drivers/net/phy/mediatek/airoha-ge-soc.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/phy/mediatek/airoha-ge-soc.c b/drivers/net/phy/mediatek/airoha-ge-soc.c
+index 2de64ffd8..368feaabe 100644
+--- a/drivers/net/phy/mediatek/airoha-ge-soc.c
++++ b/drivers/net/phy/mediatek/airoha-ge-soc.c
+@@ -2909,7 +2909,10 @@ static void en7523_phy_apply_normal_init(struct phy_device *phydev)
+ 	__phy_write(phydev, 0x14, 0x3a18);
+ 	phy_restore_page(phydev, MTK_PHY_PAGE_STANDARD, 0);
+ 
+-	phy_write(phydev, 0x9, 0x1e00);
++	/* 1000BASE-T advertised, master/slave by negotiation preferring
++	 * master (multi-port device). The SDK's 0x1e00 forces master, so two
++	 * of these boxes cabled together never link at 1 Gbps. */
++	phy_write(phydev, MII_CTRL1000, ADVERTISE_1000FULL | CTL1000_PREFER_MASTER);
+ }
+ 
+ static int en7580_phy_set_calibration_gating(struct phy_device *phydev, bool enable)
+@@ -3212,7 +3215,10 @@ static int an7581_phy_config_init(struct phy_device *phydev)
+ 	__phy_write(phydev, 0x14, 0x3a18);
+ 	phy_restore_page(phydev, MTK_PHY_PAGE_STANDARD, 0);
+ 
+-	phy_write(phydev, 0x9, 0x1e00);
++	/* 1000BASE-T advertised, master/slave by negotiation preferring
++	 * master (multi-port device). The SDK's 0x1e00 forces master, so two
++	 * of these boxes cabled together never link at 1 Gbps. */
++	phy_write(phydev, MII_CTRL1000, ADVERTISE_1000FULL | CTL1000_PREFER_MASTER);
+ 
+ 	phy_write_mmd(phydev, MDIO_MMD_VEND2, 0x269, 0x2114);
+ 	phy_write_mmd(phydev, MDIO_MMD_VEND2, 0x26a, 0x1113);
+-- 
+2.54.0 (Apple Git-157)
+

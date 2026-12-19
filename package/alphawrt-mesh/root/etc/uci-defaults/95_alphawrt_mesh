@@ -1,6 +1,19 @@
 #!/bin/sh
-# AlphaWRT mesh: the main box answers APs (each still needs approving on the Mesh page)
-uci -q get alphawrt.mesh >/dev/null && exit 0
-uci set alphawrt.mesh=mesh
-uci set alphawrt.mesh.enabled=1
-uci commit alphawrt
+# AlphaWRT mesh: the main box answers APs; cabled APs are approved by
+# themselves unless the Mesh page turns that off.
+uci -q get alphawrt.mesh >/dev/null || {
+	uci set alphawrt.mesh=mesh
+	uci set alphawrt.mesh.enabled=1
+	uci commit alphawrt
+}
+# Older button handlers (hostapd's wps-hotplug.sh) don't run /etc/rc.wps:
+# give them the dispatcher the WPS hold for mesh pairing needs.
+grep -q rc.wps /etc/rc.button/wps 2>/dev/null || [ ! -e /etc/rc.button/wps ] || cat > /etc/rc.button/wps <<'EOS'
+#!/bin/sh
+[ "$ACTION" = "pressed" ] && exit 5
+for script in /etc/rc.wps/*; do
+	[ -x "$script" ] || continue
+	"$script" && break
+done
+EOS
+exit 0

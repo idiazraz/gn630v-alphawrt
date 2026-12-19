@@ -9,6 +9,11 @@
  * report Wi-Fi clients and traffic to the main AlphaWRT box, and take the
  * Wi-Fi names, password and hotspot block setting it answers with.
  * Run every 10 s by /etc/init.d/alphawrt-mesh. Last result in /tmp/alphawrt-mesh-ap.json.
+ * Link: a cable to the main box (or an AP) wins; with none for 15 s the AP
+ * joins the 5 GHz backhaul (bhsta) with the credentials the main box handed
+ * out. STP on br-lan breaks the loop while both are up, bhsta losing.
+ * Other modes: one round at boot that sets the Wi-Fi defaults (802.11k/v) and,
+ * on a main box, the backhaul.
  *
  * Limit: the main box is the DHCP gateway. A plain router on top (Starlink's)
  * with AlphaWRT boxes below it as APs only: each AP keeps its own settings.
@@ -16,25 +21,73 @@
  * the gateway could hand APs another Wi-Fi setting.
  */
 
-import { readfile, writefile, popen, unlink, open } from 'fs';
+import { readfile, writefile, popen, unlink, lsdir } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as mesh from '/usr/share/alphawrt/mesh.uc';
 
 const STATE = '/tmp/alphawrt-mesh-ap.json', UPLINK = '/tmp/alphawrt-uplink', BACKUP = '192.168.254.1';
+const WIRED = '/tmp/alphawrt-mesh-wired', BR = '/sys/class/net/br-lan/bridge';
 const ubus = connect(), c = cursor();
+const prev = json(readfile(STATE) || 'null');
+let wifi_changed = false;
 
 function done(st) {
+	if (wifi_changed) {
+		c.commit('wireless');
+		system('wifi reload >/dev/null 2>&1 &');
+	}
 	writefile(STATE, sprintf('%J', { ...st, time: time() }));
 	mesh.save_rates();
 	exit(0);
 }
+const sysw = (f, v) => trim(readfile(f) || '') == v || writefile(f, v);
 
-if (c.get('alphawrt', 'setup', 'mode') != 'ap') {
+let mode = c.get('alphawrt', 'setup', 'mode');
+if (mode != 'ap') {
 	unlink(UPLINK);
 	system('nft delete table bridge alphawrt_ap 2>/dev/null');
+	/* leaving AP mode: STP off again if this agent turned it on */
+	if (c.get('alphawrt', 'meshap', 'stp') == '1') {
+		c.foreach('network', 'device', s => { if (s.name == 'br-lan') { c.delete('network', s['.name'], 'stp'); c.delete('network', s['.name'], 'forward_delay'); } });
+		c.commit('network');
+		c.delete('alphawrt', 'meshap', 'stp');
+		c.commit('alphawrt');
+		sysw(BR + '/stp_state', '0');
+	}
+	let main = mode != 'bridge' && c.get('alphawrt', 'mesh', 'enabled') != '0';
+	let cr = main && mesh.bh_creds(c);
+	wifi_changed = mesh.wifi_main(c, main) | mesh.bh_bss(c, cr, main);
+	if (!main && c.get('wireless', 'alphawrt_bh')) wifi_changed = mesh.ensure(c, 'wireless', 'alphawrt_bh', 'wifi-iface', { disabled: '1' }) || wifi_changed;
+	if (c.get('wireless', 'alphawrt_bhsta')) { c.delete('wireless', 'alphawrt_bhsta'); wifi_changed = true; }
 	done({ state: 'off' });
 }
+
+c.get('alphawrt', 'meshap') || c.set('alphawrt', 'meshap', 'meshap');
+
+/* just switched to AP mode: bounce the LAN ports 3 s so computers on them
+ * drop their old lease and ask the main box for a new address */
+let lan_ports = filter(lsdir('/sys/class/net/br-lan/brif') || [], p => !mesh.wifi_port(p) && !match(p, /^bh/));
+if (prev?.state == 'off') {
+	for (let p in lan_ports) system(`ip link set ${p} down`);
+	sleep(3000);
+	for (let p in lan_ports) system(`ip link set ${p} up`);
+}
+
+/* loop guard: STP on br-lan (persistent in uci, applied now), 4 s forward
+ * delay; the wireless link has the worst port priority so a cable wins */
+let brsec;
+c.foreach('network', 'device', s => { if (s.name == 'br-lan') brsec = s['.name']; });
+if (brsec && mesh.ensure(c, 'network', brsec, 'device', { stp: '1', forward_delay: '4' })) {
+	c.commit('network');
+	c.set('alphawrt', 'meshap', 'stp', '1');
+	c.commit('alphawrt');
+}
+sysw(BR + '/forward_delay', '400');
+sysw(BR + '/stp_state', '1');
+if (readfile('/sys/class/net/bhsta/brport/priority')) sysw('/sys/class/net/bhsta/brport/priority', '63');
+
+wifi_changed = mesh.wifi_main(c, false);
 
 /* the backup address answers only this box's own ports and Wi-Fi: ARP for it
  * never crosses the uplink, so a chain of APs each keeps its own */
@@ -57,21 +110,30 @@ function guard(port) {
 }
 
 let up = mesh.uplink(ubus), port = up?.port, was = trim(readfile(UPLINK) || '');
+let wired = port && port != 'bhsta';
+
+/* cable first: the wireless link stays off while a cable reaches the gateway
+ * and for 15 s after it goes; then back on (until the next cable) */
+if (wired) writefile(WIRED, `${time()}`);
+let sta = c.get_all('wireless', 'alphawrt_bhsta');
+if (sta && sta.encryption != 'wps')
+	wifi_changed = mesh.bh_sta(c, sta, !wired && time() - +(readfile(WIRED) || 0) > 15) || wifi_changed;
+
 if ((port || '') != was) {
 	guard(port);
 	port ? writefile(UPLINK, port) : unlink(UPLINK);
 	/* the hotspot block skips the uplink port in AP mode */
 	system('/usr/libexec/alphawrt/antitether apply >/dev/null 2>&1');
 }
-if (!up?.gw) done({ state: 'nogw' });
+/* the AP's own backhaul BSS only while it has a way up, so two wireless APs
+ * never hang off each other with no way to the main box */
+if (c.get('wireless', 'alphawrt_bh') && !port)
+	wifi_changed = mesh.ensure(c, 'wireless', 'alphawrt_bh', 'wifi-iface', { disabled: '1' }) || wifi_changed;
+if (!up?.gw) done({ state: 'nogw', port });
 
 let token = c.get('alphawrt', 'meshap', 'token');
 if (!match(token || '', /^[0-9a-f]{32}$/)) {
-	let f = open('/dev/urandom'), r = f.read(16);
-	f.close();
-	token = '';
-	for (let i = 0; i < 16; i++) token += sprintf('%02x', ord(r, i));
-	c.get('alphawrt', 'meshap') || c.set('alphawrt', 'meshap', 'meshap');
+	token = mesh.rand_hex(16);
 	c.set('alphawrt', 'meshap', 'token', token);
 	c.commit('alphawrt');
 }
@@ -84,9 +146,15 @@ let ups = mesh.stats(port || 'br-lan');
 
 let report = {
 	id, token,
-	name: board.hostname || trim(readfile('/proc/sys/kernel/hostname') || ''), model: board.model, fw: board.release?.version,
+	/* the name Quick Setup gave it (AlphaWRT-<model>-<MAC4>), as the main router lists it */
+	name: c.get('network', 'lan', 'hostname') || board.hostname || trim(readfile('/proc/sys/kernel/hostname') || ''), model: board.model, fw: board.release?.version,
 	ip: lan['ipv4-address']?.[0]?.address,
-	port, speed: port ? mesh.speed(port) : null,
+	port, speed: wired ? mesh.speed(port) : null,
+	link: port == 'bhsta' ? 'wireless' : port ? 'cable' : null,
+	signal: port == 'bhsta' ? ubus.call('iwinfo', 'info', { device: 'bhsta' })?.signal : null,
+	pair: mesh.pair_left() > 0,
+	nopass: !!match(readfile('/etc/shadow') || '', /^root::/),
+	nr: mesh.nr_own(ubus),
 	rate: mesh.rate('up:' + (port || ''), ups.rx, ups.tx),
 	uptime: (ubus.call('system', 'info') || {}).uptime,
 	clients: slice(mesh.clients(ubus), 0, 128),
@@ -106,10 +174,26 @@ unlink(body);
 if (type(reply) != 'object') done({ state: 'none', gw: up.gw, port });
 if (reply.state != 'ok') done({ state: reply.state, gw: up.gw, port });
 
+/* the backhaul: link to it when the cable goes, and offer it to the next box */
+let bh = reply.backhaul;
+if (type(bh) == 'object' && match(bh.key || '', /^[0-9a-f]{32}$/) && match(bh.ssid || '', /^[A-Za-z0-9-]{1,32}$/)) {
+	let s = c.get_all('wireless', 'alphawrt_bhsta');
+	if (!s || s.ssid != bh.ssid || s.key != bh.key || s.encryption == 'wps')
+		wifi_changed = mesh.bh_sta(c, bh, !wired) || wifi_changed;
+	wifi_changed = mesh.bh_bss(c, bh, true) || wifi_changed;
+}
+if (type(reply.nr) == 'array') mesh.nr_set(ubus, filter(slice(reply.nr, 0, 64), mesh.nr_ok));
+
+/* a box joined with no password of its own (WPS on a fresh box) takes the
+ * main box's, so it isn't left open on the LAN */
+let shadow = readfile('/etc/shadow') || '';
+if (match(reply.root || '', /^\$[0-9a-z]+\$[A-Za-z0-9.\/$=+-]{8,200}$/) && match(shadow, /^root::/))
+	writefile('/etc/shadow', replace(shadow, /^root::/, `root:${reply.root}:`));
+
 /* the main box's Wi-Fi, matched by band */
 let changed = false, wifi = reply.wifi || {};
 c.foreach('wireless', 'wifi-iface', s => {
-	if (s.mode != 'ap' || s.network != 'lan' && !(type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
+	if (s['.name'] == 'alphawrt_bh' || s.mode != 'ap' || s.network != 'lan' && !(type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
 	let w = wifi[c.get('wireless', s.device, 'band')];
 	if (!w) return;
 	for (let o in [ 'ssid', 'key', 'encryption', 'disabled' ]) {
@@ -119,10 +203,7 @@ c.foreach('wireless', 'wifi-iface', s => {
 		changed = true;
 	}
 });
-if (changed) {
-	c.commit('wireless');
-	system('wifi reload >/dev/null 2>&1 &');
-}
+wifi_changed ||= changed;
 let at = reply.antitether ? '1' : '0';
 if (c.get('alphawrt', 'antitether', 'enabled') != at) {
 	c.get('alphawrt', 'antitether') || c.set('alphawrt', 'antitether', 'antitether');

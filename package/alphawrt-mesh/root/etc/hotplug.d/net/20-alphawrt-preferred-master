@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# Two AlphaWRT boxes cabled together link at 1 Gbps only if their ports don't
+# both force master. The kernel's EN7523/AN7581 PHY driver now prefers master;
+# this catches any other PHY that comes up forced (older kernels, other boards).
+[ "$ACTION" = add ] || exit 0
+case "$INTERFACE" in lan*|wan|eth*) ;; *) exit 0 ;; esac
+ethtool "$INTERFACE" 2>/dev/null | grep -q 'master-slave cfg: forced master' &&
+	ethtool -s "$INTERFACE" master-slave preferred-master 2>/dev/null
+exit 0

@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# WPS LED for mesh pairing: blink (window open, 120 s), joined (on 10 s,
+# then blinking again while the window lasts), tick (blink or off).
+# Note: the LED goes off after a window, whatever it showed before.
+L=$(ls -d /sys/class/leds/*wps* 2>/dev/null | head -n 1)
+[ -n "$L" ] || exit 0
+D=/tmp/alphawrt-mesh
+open() { [ "$(cat $D/pair-until 2>/dev/null || echo 0)" -gt "$(date +%s)" ]; }
+blink() { echo timer > "$L/trigger"; echo 250 > "$L/delay_on"; echo 250 > "$L/delay_off"; }
+case "$1" in
+blink)
+	blink
+	(sleep 121; "$0" tick) </dev/null >/dev/null 2>&1 & ;;
+joined)
+	echo none > "$L/trigger"; cat "$L/max_brightness" > "$L/brightness"
+	date +%s > $D/solid
+	(sleep 10; "$0" tick) </dev/null >/dev/null 2>&1 & ;;
+tick)
+	[ $(( $(date +%s) - $(cat $D/solid 2>/dev/null || echo 0) )) -lt 10 ] && exit 0
+	if open; then blink; else echo none > "$L/trigger"; echo 0 > "$L/brightness"; fi ;;
+esac
+exit 0

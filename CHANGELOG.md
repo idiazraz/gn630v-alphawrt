@@ -12,6 +12,11 @@ How this file is kept:
 ## Unreleased
 
 ### Added
+- **Pair a mesh access point with the WPS button.** Hold WPS for 5 seconds on the main box (or press "Add access point" on its Mesh page), then on the new box. The WPS lights blink for 2 minutes and stay on for 10 seconds once the box has joined. Every box that asks in those 2 minutes joins without approving it by hand, and a fresh box turns itself into an access point. A box that joins with no admin password of its own takes the main box's. A short press of WPS does nothing.
+- **Access points without a cable.** An access point with no cable links to the mesh over a hidden 5 GHz connection, to the main box or to the access point with the strongest signal, and the Mesh page shows which link each box uses. A cable always wins: plug one in and the wireless link stops; pull it out and the box is back on wireless within about 30 seconds.
+- **Cabled access points join by themselves.** A box plugged in by cable is approved without a click. The Mesh page switch "Approve cabled access points by themselves" (on by default) turns that off.
+- **Help moving between boxes.** Phones and laptops are told about the other boxes' Wi-Fi (802.11k) and asked to move when another box is a better fit (802.11v). No 802.11r: it broke some phones.
+- **Loop guard on access points.** Access points run STP, so a cable loop between boxes no longer floods the network. A newly plugged port on an access point takes about 8 seconds before it passes traffic.
 - **Mesh: more AlphaWRT boxes, one Wi-Fi.** Quick Setup has a new "Mesh access point" mode. Plug the box into your main AlphaWRT box with a cable (on any port, or into another access point, so boxes can be chained), approve it once on the main box's new Mesh page, and it takes the main box's Wi-Fi names, passwords and hotspot block, and keeps them in step within 10 seconds of a change. The main box stays the only router and DHCP server. Access points get their address from the main box, and a computer plugged straight into one can always open it at 192.168.254.1.
 - **Mesh page with a live map.** The main box shows your network as a tree: internet, main box, then each access point under the box it's plugged into, with its port, cable speed, online/offline, its Wi-Fi devices and live download and upload for the internet, every box and every device. Boxes asking to join wait there for your approval.
 - **Hotspot block on access points too.** In mesh access point mode the hotspot block works on the bridge, so devices on the access point's Wi-Fi and ports can't share their connection on either.
@@ -45,6 +50,9 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- Two GN630Vs cabled together had no link at 1 Gbps (or none at all): both ports insisted on being the master end. Ports now prefer master instead, so box-to-box cables link at 1 Gbps.
+- A mesh access point now shows on the main box under the name Quick Setup gave it (AlphaWRT-<model>-<code>), not "AlphaWRT".
+- After a box switches to access point, its LAN ports restart for 3 seconds, so a computer plugged into it gets a new address from the main box instead of losing the connection.
 - GN630V: fewer dropped packets on fast downloads. The box's internal switch dropped hundreds of packets every few seconds on a single fast download, which slowed it down; three upstream driver fixes make the box slow the sender down instead. Limit: traffic to the LAN ports now tops out at 1 Gbps in total.
 - GN630V: on some boxes the Wi-Fi came up as `SKYMESH_2.4G_BH_…` / `SKYMESH_5G_BH_…` with an unknown password after installing AlphaWRT. The first boot copied the stock firmware's first Wi-Fi entry, which on those boxes is the stock mesh backhaul. AlphaWRT no longer copies the Wi-Fi name and password from stock ([#5](https://github.com/idiazraz/gn630v-alphawrt/issues/5)).
 - Bridge mode with VLAN trunk (Unifi): the router's PPPoE couldn't find the provider, or connected but received no data. The bridge accelerator now keeps the VLAN tag, so trunked traffic runs at full speed in hardware.
@@ -97,7 +105,7 @@ How this file is kept:
 - **Router mode: the line monitor no longer polls the unused fibre side every 2 seconds**, which kept the CPU busy with nothing plugged into the fibre port ([#11](https://github.com/idiazraz/gn630v-alphawrt/issues/11)).
 
 ### Known issues
-- Mesh access points need a cable to the main box (no wireless link between boxes yet), and devices don't get help moving between boxes (no fast roaming yet). Never plug boxes in a loop. Guest Wi-Fi isn't available on an access point.
+- Mesh: pairing over the air needs the new box within reach of the main box (afterwards it can link through an access point). Guest Wi-Fi isn't available on an access point.
 - Hardware offload of bridged traffic (bridge mode, IPTV on a LAN port) is off on the new base until its entry format is ported; routed IPv4 and IPv6 are offloaded. Bridged traffic still works, through the CPU.
 - The new base has not been tested on a board or a live fibre line yet.
 

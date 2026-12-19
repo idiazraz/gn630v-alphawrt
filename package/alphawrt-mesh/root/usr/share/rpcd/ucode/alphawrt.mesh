@@ -9,7 +9,9 @@
  *            waiting for approval. AP mode: how this box's agent is doing.
  *   approve  { id }       let a waiting AP join
  *   forget   { id }       drop an AP; it shows up as waiting again
- *   set      { enabled }  answer APs at all
+ *   set      { enabled, autoapprove }  answer APs at all; approve cabled
+ *            APs by themselves
+ *   pair     open the 120 s pairing window (same as holding WPS 5 s)
  * Rates are bit/s, [ down, up ].
  */
 
@@ -50,6 +52,7 @@ function status(ubus) {
 		if (p?.seen > now - 300) push(pending, { id: p.id, name: p.name, model: p.model, addr: p.addr });
 	}
 	let st = { role: 'main', mode, name: trim(readfile('/proc/sys/kernel/hostname') || ''), enabled: c.get('alphawrt', 'mesh', 'enabled') != '0',
+		autoapprove: c.get('alphawrt', 'mesh', 'autoapprove') != '0', pair: mesh.pair_left(),
 		wan: dev && wan.up ? { dev, rate: mesh.port_rate(dev) } : null,
 		clients: mesh.clients(ubus), aps, pending };
 	mesh.save_rates();
@@ -97,13 +100,22 @@ return {
 			}
 		},
 		set: {
-			args: { enabled: true },
+			args: { enabled: true, autoapprove: true },
 			call: function(req) {
 				let c = cursor();
 				c.get('alphawrt', 'mesh') || c.set('alphawrt', 'mesh', 'mesh');
-				c.set('alphawrt', 'mesh', 'enabled', req.args.enabled ? '1' : '0');
+				for (let k in [ 'enabled', 'autoapprove' ])
+					if (req.args[k] != null) c.set('alphawrt', 'mesh', k, req.args[k] ? '1' : '0');
 				c.commit('alphawrt');
 				return { ok: true };
+			}
+		},
+		pair: {
+			call: function() {
+				let c = cursor(), m = c.get('alphawrt', 'setup', 'mode');
+				if (m == 'ap' || m == 'bridge' || c.get('alphawrt', 'mesh', 'enabled') == '0') return { ok: false };
+				system('/usr/libexec/alphawrt/mesh-pair main </dev/null >/dev/null 2>&1 &');
+				return { ok: true, pair: mesh.WINDOW };
 			}
 		}
 	}

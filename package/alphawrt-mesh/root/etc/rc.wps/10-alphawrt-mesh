@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# WPS button (run by /etc/rc.button/wps on release, and on "timeout" after a
+# 5 s hold while still pressed): a 5 s hold starts mesh pairing. A short
+# press does nothing: exit 0 stops the stock client-WPS scripts after this one.
+[ "$ACTION" = timeout ] && [ "${SEEN:-0}" -ge 5 ] &&
+	/usr/libexec/alphawrt/mesh-pair </dev/null >/dev/null 2>&1 &
+exit 0

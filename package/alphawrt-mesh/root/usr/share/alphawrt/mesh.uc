@@ -9,9 +9,11 @@
  * counters against the previous reading kept in /tmp.
  */
 
-import { readfile, writefile, lsdir } from 'fs';
+import { readfile, writefile, lsdir, open } from 'fs';
 
 const RATES = '/tmp/alphawrt-mesh-rates.json';
+export const DIR = '/tmp/alphawrt-mesh', PAIR = DIR + '/pair-until', WINDOW = 120;
+export const LED = '/usr/libexec/alphawrt/mesh-led';
 export const MAC = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
 export const IPV4 = /^([0-9]{1,3}\.){3}[0-9]{1,3}$/;
 
@@ -83,6 +85,8 @@ export function fdb(br) {
 	return out;
 }
 
+/* a Wi-Fi client port; the backhaul (bh0, its 4addr stations bh0.staN, the
+ * AP's link bhsta) counts as a cable between boxes */
 export const wifi_port = p => !!match(p || '', /^(phy|wlan|ra|rai|rax|apcli)/);
 
 /* The port toward the default gateway on br-lan: { gw, mac, port } or null */
@@ -111,4 +115,139 @@ export function uplink(ubus) {
 /* br-lan's own MAC: the box's id in the mesh */
 export function box_id() {
 	return lc(trim(readfile('/sys/class/net/br-lan/address') || ''));
+}
+
+export function rand_hex(n) {
+	let f = open('/dev/urandom'), r = f.read(n), out = '';
+	f.close();
+	for (let i = 0; i < n; i++) out += sprintf('%02x', ord(r, i));
+	return out;
+}
+
+/* seconds left in this box's pairing window (WPS button or "Add access point") */
+export function pair_left() {
+	let t = +(trim(readfile(PAIR) || '') || 0) - time();
+	return t > 0 ? t : 0;
+}
+
+/* set a uci section to type and values (null deletes); true if anything changed */
+export function ensure(c, conf, sec, stype, vals) {
+	let ch = false;
+	if (c.get(conf, sec) != stype) { c.set(conf, sec, stype); ch = true; }
+	for (let k, v in vals) {
+		if (v == null ? c.get(conf, sec, k) == null : c.get(conf, sec, k) == v) continue;
+		v == null ? c.delete(conf, sec, k) : c.set(conf, sec, k, v);
+		ch = true;
+	}
+	return ch;
+}
+
+const lan_ap = s => s.mode == 'ap' && (s.network == 'lan' || type(s.network) == 'array' && index(s.network, 'lan') >= 0);
+
+export function radio5(c) {
+	let r;
+	c.foreach('wireless', 'wifi-device', s => { if (!r && s.band == '5g') r = s['.name']; });
+	return r;
+}
+
+/* Every box: 802.11k neighbour reports and 802.11v BSS transition on the
+ * LAN Wi-Fi, unless set by hand (no 802.11r: it broke some phones). Main box:
+ * the hidden 5 GHz backhaul (multi-AP, 4addr) and its 5 GHz LAN Wi-Fi handing
+ * the backhaul out by WPS while a pairing window is open. True if changed. */
+export function wifi_main(c, main) {
+	let ch = false, radio = radio5(c);
+	c.foreach('wireless', 'wifi-iface', s => {
+		if (!lan_ap(s) || s['.name'] == 'alphawrt_bh') return;
+		let v = { ieee80211k: s.ieee80211k ?? '1', bss_transition: s.bss_transition ?? '1' };
+		if (main && radio && s.device == radio)
+			v = { ...v, multi_ap: '2', wps_pushbutton: '1',
+				multi_ap_backhaul_ssid: c.get('alphawrt', 'mesh', 'bh_ssid'), multi_ap_backhaul_key: c.get('alphawrt', 'mesh', 'bh_key') };
+		ch = ensure(c, 'wireless', s['.name'], 'wifi-iface', v) || ch;
+	});
+	return ch;
+}
+
+/* the main box's backhaul name and key, made once */
+export function bh_creds(c) {
+	if (!match(c.get('alphawrt', 'mesh', 'bh_key') || '', /^[0-9a-f]{32}$/)) {
+		c.get('alphawrt', 'mesh') || c.set('alphawrt', 'mesh', 'mesh');
+		c.set('alphawrt', 'mesh', 'bh_ssid', 'AlphaWRT-mesh-' + rand_hex(2));
+		c.set('alphawrt', 'mesh', 'bh_key', rand_hex(16));
+		c.commit('alphawrt');
+	}
+	return { ssid: c.get('alphawrt', 'mesh', 'bh_ssid'), key: c.get('alphawrt', 'mesh', 'bh_key') };
+}
+
+/* the hidden backhaul BSS other boxes join over 5 GHz (main box, and APs that are online) */
+export function bh_bss(c, cr, on) {
+	let radio = radio5(c);
+	if (!radio || !cr?.ssid) return false;
+	return ensure(c, 'wireless', 'alphawrt_bh', 'wifi-iface', { device: radio, mode: 'ap', network: 'lan', ifname: 'bh0',
+		ssid: cr.ssid, key: cr.key, encryption: 'psk2+ccmp', hidden: '1', multi_ap: '1', wds: '1', disabled: on ? '0' : '1' });
+}
+
+/* an AP's wireless link to the backhaul; encryption 'wps' while it pairs */
+export function bh_sta(c, cr, on) {
+	let radio = radio5(c);
+	if (!radio || !cr?.ssid) return false;
+	return ensure(c, 'wireless', 'alphawrt_bhsta', 'wifi-iface', { device: radio, mode: 'sta', network: 'lan', ifname: 'bhsta',
+		ssid: cr.ssid, key: cr.key, encryption: cr.encryption || 'psk2+ccmp', multi_ap: '1', wds: '1', disabled: on ? '0' : '1' });
+}
+
+/* hostapd objects of this box's LAN Wi-Fi (not the backhaul) */
+export function bss(ubus, band5) {
+	let out = [];
+	for (let o in ubus.list() || []) {
+		if (!match(o, /^hostapd\./) || o == 'hostapd.bh0') continue;
+		if (band5 && !((ubus.call(o, 'get_status') || {}).freq > 4900)) continue;
+		push(out, o);
+	}
+	return out;
+}
+
+/* 802.11k: this box's own neighbour report entries [ bssid, ssid, nr ] */
+export function nr_own(ubus) {
+	let out = [];
+	for (let o in bss(ubus)) {
+		let v = ubus.call(o, 'rrm_nr_get_own')?.value;
+		if (type(v) == 'array' && length(v) == 3) push(out, v);
+	}
+	return out;
+}
+/* tell each Wi-Fi of this box about the other boxes' Wi-Fi with the same name */
+export function nr_set(ubus, list) {
+	for (let o in bss(ubus)) {
+		let own = ubus.call(o, 'rrm_nr_get_own')?.value;
+		if (own) ubus.call(o, 'rrm_nr_set', { list: filter(list, e => e[0] != own[0] && e[1] == own[1]) });
+	}
+}
+export const nr_ok = e => type(e) == 'array' && length(e) == 3 && match(e[0] || '', MAC) && type(e[1]) == 'string' && length(e[1]) <= 64 && match(e[2] || '', /^[0-9a-f]{2,128}$/);
+
+/* What the WPS button makes of this box: 'main' (it runs the network: set up
+ * as router/combo/half-bridge, or fibre or WAN up), 'ap' (AP mode already, or
+ * a fresh box without a line), 'none' (bridge mode) */
+export function role(c, ubus) {
+	let mode = c.get('alphawrt', 'setup', 'mode');
+	if (mode == 'ap') return 'ap';
+	if (mode == 'bridge') return 'none';
+	if (mode) return 'main';
+	if (trim(readfile('/sys/class/net/pon0/carrier') || '') == '1' || (ubus.call('network.interface.wan', 'status') || {}).up) return 'main';
+	return 'ap';
+}
+
+/* A fresh box to AP mode, the same settings as Quick Setup's AP choice:
+ * DHCP client named AlphaWRT-<model>-<MAC4>, backup 192.168.254.1, no DHCP
+ * server, every LAN port bridged, WAN and guest Wi-Fi off. */
+export function apmode(c, board) {
+	let model = replace(pop(split(board?.model || 'Router', ' ')) || 'Router', /[^A-Za-z0-9-]/g, '');
+	let mac4 = uc(substr(replace(box_id(), /:/g, ''), -4)) || '0000';
+	ensure(c, 'network', 'lan', 'interface', { proto: 'dhcp', hostname: `AlphaWRT-${model}-${mac4}` });
+	ensure(c, 'network', 'apbackup', 'interface', { proto: 'static', device: 'br-lan', ipaddr: '192.168.254.1', netmask: '255.255.255.0' });
+	if (c.get('dhcp', 'lan')) ensure(c, 'dhcp', 'lan', 'dhcp', { ignore: '1', dhcpv6: 'disabled', ra: 'disabled' });
+	let ports = sort(filter(lsdir('/sys/class/net') || [], n => match(n, /^lan[0-9]+$/)));
+	c.foreach('network', 'device', s => { if (s.name == 'br-lan' && length(ports)) c.set('network', s['.name'], 'ports', ports); });
+	for (let i in [ 'wan', 'wan6' ]) if (c.get('network', i)) c.set('network', i, 'disabled', '1');
+	c.foreach('wireless', 'wifi-iface', s => { if (s.network == 'guest') c.set('wireless', s['.name'], 'disabled', '1'); });
+	ensure(c, 'alphawrt', 'setup', 'setup', { mode: 'ap', done: '1' });
+	for (let f in [ 'network', 'dhcp', 'wireless', 'alphawrt' ]) c.commit(f);
 }

@@ -13,6 +13,11 @@
 # main's Wi-Fi and hotspot setting, the Mesh status lists the AP with traffic,
 # the backup address 192.168.254.1 answers the AP's own side only, and the
 # bridge hotspot block drops TTL 63 from the client but not from the uplink.
+# Test6: AP name from network.lan.hostname, LAN bounce after switching to AP
+# mode, STP, cabled APs approved by themselves (and the toggle), the pairing
+# window (wireless AP approved only inside it), backhaul credentials and
+# 802.11k/v + WPS settings, neighbour lists, root password for a box without
+# one, the WPS button hook, role and AP-mode switch of a fresh box.
 #
 #   tools/test-mesh.sh        (needs docker; pulls openwrt/rootfs:x86-64)
 set -u
@@ -21,6 +26,8 @@ IMG=openwrt/rootfs:x86-64
 NET=alphawrt-mesh-test
 D="docker exec"
 fail=0
+# no pkill in the OpenWrt rootfs
+killpair() { $D $1 sh -c 'for p in /proc/[0-9]*; do grep -q mesh-pair $p/cmdline 2>/dev/null && kill ${p#/proc/}; done; true'; }
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 
@@ -31,7 +38,7 @@ docker network create $NET >/dev/null
 for n in main ap; do
 	docker run -d --name mesh-$n --hostname mesh-$n --privileged --platform linux/amd64 --network $NET \
 		-v "$HERE/package:/src:ro" $IMG sleep 3600 >/dev/null
-	$D mesh-$n sh -c 'mkdir -p /var/run /tmp; apk update >/dev/null 2>&1; apk add ip-full >/dev/null 2>&1; cp -r /src/alphawrt-mesh/root/* /src/alphawrt-antitether/root/* /; touch /etc/config/alphawrt /etc/config/wireless; ubusd >/dev/null 2>&1 &'
+	$D mesh-$n sh -c 'mkdir -p /var/run /tmp; apk update >/dev/null 2>&1; apk add ip-full >/dev/null 2>&1; cp -r /src/alphawrt-mesh/root/* /src/alphawrt-antitether/root/* /; touch /etc/config/alphawrt /etc/config/wireless /etc/config/network /etc/config/dhcp; ubusd >/dev/null 2>&1 &'
 done
 MAIN=$($D mesh-main sh -c "ip -4 -o addr show eth0 | awk '{print \$4}' | cut -d/ -f1")
 
@@ -39,7 +46,7 @@ MAIN=$($D mesh-main sh -c "ip -4 -o addr show eth0 | awk '{print \$4}' | cut -d/
 $D mesh-main sh -c '
 	apk add uhttpd >/dev/null 2>&1
 	uci set alphawrt.setup=setup; uci set alphawrt.setup.mode=combo
-	uci set alphawrt.mesh=mesh; uci set alphawrt.mesh.enabled=1
+	uci set alphawrt.mesh=mesh; uci set alphawrt.mesh.enabled=1; uci set alphawrt.mesh.autoapprove=0
 	uci set alphawrt.antitether=antitether; uci set alphawrt.antitether.enabled=1; uci commit alphawrt
 	uci set wireless.radio0=wifi-device; uci set wireless.radio0.band=2g
 	uci set wireless.radio1=wifi-device; uci set wireless.radio1.band=5g
@@ -48,7 +55,16 @@ $D mesh-main sh -c '
 	uci set wireless.default_radio1=wifi-iface; uci set wireless.default_radio1.device=radio1; uci set wireless.default_radio1.mode=ap
 	uci set wireless.default_radio1.network=lan; uci set wireless.default_radio1.ssid="Rumah Sewa 5G"; uci set wireless.default_radio1.key=sewa12345; uci set wireless.default_radio1.encryption=sae-mixed
 	uci commit wireless
+	sed -i "s#^root:[^:]*:#root:\\\$1\\\$abcdefgh\\\$0123456789abcdefghijkl:#" /etc/shadow
+	/usr/libexec/alphawrt/mesh-ap
 	uhttpd -p 0.0.0.0:80 -h /www -x /cgi-bin -t 20'
+[ "$($D mesh-main uci -q get wireless.default_radio1.multi_ap)$($D mesh-main uci -q get wireless.default_radio1.wps_pushbutton)" = 21 ] \
+	&& [ -n "$($D mesh-main uci -q get wireless.default_radio1.multi_ap_backhaul_key)" ] && ok "main: 5 GHz Wi-Fi hands out the backhaul by WPS" || bad "main WPS settings"
+[ "$($D mesh-main uci -q get wireless.alphawrt_bh.multi_ap)$($D mesh-main uci -q get wireless.alphawrt_bh.hidden)$($D mesh-main uci -q get wireless.alphawrt_bh.device)" = 11radio1 ] \
+	&& ok "main: hidden 5 GHz backhaul" || bad "main backhaul: $($D mesh-main uci show wireless.alphawrt_bh)"
+[ "$($D mesh-main uci -q get wireless.default_radio0.ieee80211k)$($D mesh-main uci -q get wireless.default_radio0.bss_transition)" = 11 ] \
+	&& [ -z "$($D mesh-main uci -q get wireless.default_radio0.ieee80211r)" ] && ok "802.11k/v on, 802.11r not" || bad "11k/v"
+[ "$($D mesh-main uci -q get wireless.default_radio0.multi_ap)" = "" ] && ok "2.4 GHz Wi-Fi not in WPS pairing" || bad "2.4 multi_ap" 
 
 # ap: AP mode, br-lan over eth0, a client namespace, fake netifd + hostapd
 $D mesh-ap sh -c "
@@ -60,6 +76,8 @@ $D mesh-ap sh -c "
 	uci set wireless.default_radio1=wifi-iface; uci set wireless.default_radio1.device=radio1; uci set wireless.default_radio1.mode=ap
 	uci set wireless.default_radio1.network=lan; uci set wireless.default_radio1.ssid='AlphaWRT GN630V 5G'; uci set wireless.default_radio1.key=12345678
 	uci commit wireless
+	uci set network.lan=interface; uci set network.lan.proto=dhcp; uci set network.lan.hostname=AlphaWRT-GN630V-4D36
+	uci set network.brlan=device; uci set network.brlan.name=br-lan; uci set network.brlan.type=bridge; uci commit network
 	A=\$(ip -4 -o addr show eth0 | awk '{print \$4}')
 	ip addr flush dev eth0
 	ip link add br-lan type bridge
@@ -76,11 +94,14 @@ CLI=$($D mesh-ap sh -c "ip -n cli -4 -o addr show c0 | awk '{print \$4}' | head 
 $D mesh-ap sh -c "cat > /tmp/fake.uc <<'EOF'
 import { connect } from 'ubus';
 import * as uloop from 'uloop';
+import { open } from 'fs';
 uloop.init();
 let u = connect(), n = 0;
 u.publish('network.interface.lan', { status: { call: () => ({ up: true,
 	route: [ { target: '0.0.0.0', mask: 0, nexthop: '$MAIN' } ], 'ipv4-address': [ { address: 'ap' } ] }) } });
 u.publish('hostapd.phy0-ap0', {
+	rrm_nr_get_own: { call: () => ({ value: [ '02:00:00:00:00:01', 'Rumah Sewa', '0000cd' ] }) },
+	rrm_nr_set: { args: { list: [] }, call: r => { let f = open('/tmp/nr-set.json', 'w'); f.write(sprintf('%J', r.args.list)); f.close(); return null; } },
 	get_status: { call: () => ({ freq: 2437 }) },
 	get_clients: { call: () => { n++; return { clients: { 'aa:bb:cc:00:00:01': { signal: -51, bytes: { rx: n * 125000, tx: n * 1250000 } } } }; } } });
 uloop.run();
@@ -90,6 +111,15 @@ sleep 1"
 
 run_ap() { $D mesh-ap /usr/libexec/alphawrt/mesh-ap; $D mesh-ap cat /tmp/alphawrt-mesh-ap.json; }
 
+# 0. first round after switching to AP mode: LAN ports bounced ~3 s, STP on
+$D mesh-ap sh -c 'echo "{\"state\":\"off\"}" > /tmp/alphawrt-mesh-ap.json'
+t=$(date +%s); run_ap >/dev/null; t=$(( $(date +%s) - t ))
+[ $t -ge 3 ] && [ "$($D mesh-ap cat /sys/class/net/lan1/operstate)" != down ] && ok "LAN ports bounced after the switch (${t}s)" || bad "bounce (${t}s)"
+[ "$($D mesh-ap cat /sys/class/net/br-lan/bridge/stp_state)" != 0 ] && [ "$($D mesh-ap uci -q get network.brlan.stp)" = 1 ] && ok "STP on br-lan in AP mode" || bad "STP"
+t=$(date +%s); run_ap >/dev/null; t=$(( $(date +%s) - t ))
+[ $t -lt 3 ] && ok "no bounce on later rounds" || bad "bounced again (${t}s)"
+sleep 9   # STP: a port forwards 2 x 4 s after it comes up
+
 # 1. unknown AP: pending on both sides; uplink found as eth0
 st=$(run_ap)
 echo "$st" | grep -q '"state": "pending"' && ok "AP waits for approval" || bad "AP pending: $st"
@@ -98,6 +128,7 @@ RPC='let m = loadfile("/usr/share/rpcd/ucode/alphawrt.mesh")()["alphawrt.mesh"];
 pend=$($D mesh-main ucode -e "$RPC print(m.status.call({}).pending);")
 echo "$pend" | grep -q "$($D mesh-ap cat /sys/class/net/br-lan/address)" && ok "main lists it as waiting" || bad "pending list: $pend"
 ID=$($D mesh-ap cat /sys/class/net/br-lan/address)
+echo "$pend" | grep -q 'AlphaWRT-GN630V-4D36' && ok "AP named by network.lan.hostname" || bad "AP name: $pend"
 
 # 2. a wrong token is refused once approved; approve, then AP syncs
 $D mesh-main ucode -e "$RPC print(m.approve.call({ args: { id: '$ID' } }));" | grep -q true && ok "approve" || bad "approve"
@@ -106,6 +137,19 @@ echo "$st" | grep -q '"state": "ok"' && ok "AP joined" || bad "AP state: $st"
 [ "$($D mesh-ap uci get wireless.default_radio0.ssid)" = "Rumah Sewa" ] && [ "$($D mesh-ap uci get wireless.default_radio1.ssid)" = "Rumah Sewa 5G" ] \
 	&& [ "$($D mesh-ap uci get wireless.default_radio0.key)" = sewa12345 ] && ok "AP took main's Wi-Fi by band" || bad "Wi-Fi sync"
 [ "$($D mesh-ap uci get alphawrt.antitether.enabled)" = 1 ] && ok "AP took the hotspot block setting" || bad "antitether sync"
+BH=$($D mesh-main uci get alphawrt.mesh.bh_key)
+[ "$($D mesh-ap uci -q get wireless.alphawrt_bhsta.key)" = "$BH" ] && [ "$($D mesh-ap uci -q get wireless.alphawrt_bhsta.disabled)" = 1 ] \
+	&& [ "$($D mesh-ap uci -q get wireless.alphawrt_bhsta.multi_ap)$($D mesh-ap uci -q get wireless.alphawrt_bhsta.wds)" = 11 ] \
+	&& ok "AP keeps the backhaul key, wireless link off while cabled" || bad "AP bhsta: $($D mesh-ap uci show wireless.alphawrt_bhsta)"
+[ "$($D mesh-ap uci -q get wireless.alphawrt_bh.key)" = "$BH" ] && [ "$($D mesh-ap uci -q get wireless.alphawrt_bh.disabled)" = 0 ] \
+	&& [ "$($D mesh-ap uci get wireless.default_radio1.ssid)" = "Rumah Sewa 5G" ] && ok "AP offers the backhaul to the next box" || bad "AP bh: $($D mesh-ap uci show wireless.alphawrt_bh)"
+$D mesh-ap grep -q '^root:\$1\$abcdefgh' /etc/shadow && ok "AP without a password took main's" || bad "root hash: $($D mesh-ap grep ^root: /etc/shadow | cut -c1-12)"
+$D mesh-main sh -c 'echo "{\"id\":\"02:00:00:00:00:99\",\"seen\":$(date +%s),\"nr\":[[\"02:00:00:00:00:99\",\"Rumah Sewa\",\"0000ab\"],[\"02:00:00:00:00:98\",\"Other\",\"0000ef\"]]}" > /tmp/alphawrt-mesh/020000000099.json'
+run_ap >/dev/null
+nr=$($D mesh-ap cat /tmp/nr-set.json 2>/dev/null)
+echo "$nr" | grep -q '02:00:00:00:00:99' && ! echo "$nr" | grep -q '02:00:00:00:00:01' && ! echo "$nr" | grep -q 'Other' \
+	&& ok "802.11k neighbour list from the other boxes" || bad "nr: $nr"
+$D mesh-main rm -f /tmp/alphawrt-mesh/020000000099.json
 $D mesh-ap sh -c 'uci set alphawrt.meshap.token=00000000000000000000000000000000; uci commit alphawrt'
 st=$(run_ap); echo "$st" | grep -q '"state": "denied"' && ok "wrong token refused" || bad "token: $st"
 $D mesh-ap sh -c 'uci delete alphawrt.meshap.token; uci commit alphawrt'
@@ -113,6 +157,24 @@ $D mesh-main ucode -e "$RPC m.forget.call({ args: { id: '$ID' } });"
 run_ap >/dev/null
 $D mesh-main ucode -e "$RPC m.approve.call({ args: { id: '$ID' } });" >/dev/null
 run_ap >/dev/null; sleep 2; run_ap >/dev/null
+
+# 2b. cabled AP approved by itself once the toggle is on (default)
+$D mesh-main ucode -e "$RPC m.forget.call({ args: { id: '$ID' } });"
+$D mesh-ap sh -c 'uci delete alphawrt.meshap.token; uci commit alphawrt'
+$D mesh-main ucode -e "$RPC m.set.call({ args: { autoapprove: true } });"
+[ "$($D mesh-main uci get alphawrt.mesh.enabled)" = 1 ] && ok "set autoapprove leaves enabled alone" || bad "set enabled"
+st=$(run_ap); echo "$st" | grep -q '"state": "ok"' && ok "cabled AP approved by itself" || bad "auto-approve: $st"
+
+# 2c. a wireless AP: pending outside the pairing window, approved inside it
+post() { $D mesh-ap sh -c "echo '{\"id\":\"02:00:00:00:00:77\",\"token\":\"77777777777777777777777777777777\",\"link\":\"wireless\",\"pair\":$1}' > /tmp/w.json; uclient-fetch -q -O - --post-file=/tmp/w.json http://$MAIN/cgi-bin/alphawrt-mesh"; }
+post true | grep -q pending && ok "wireless AP waits outside the window" || bad "wireless outside window"
+r=$($D mesh-main ucode -e "$RPC print(m.pair.call({}));")
+sleep 1
+[ "$($D mesh-main ucode -e "$RPC print(m.status.call({}).pair);")" -gt 100 ] && ok "Add access point opens a 120 s window" || bad "pair: $r"
+post false | grep -q pending && ok "a box not pairing still waits" || bad "pair:false approved"
+post true | grep -q '"state": "ok"' && ok "wireless AP approved inside the window" || bad "wireless in window"
+killpair mesh-main; $D mesh-main rm -f /tmp/alphawrt-mesh/pair-until
+$D mesh-main ucode -e "$RPC m.forget.call({ args: { id: '02:00:00:00:00:77' } });"
 
 # 3. Mesh status on main: the AP with its client and traffic
 s=$($D mesh-main ucode -e "$RPC print(m.status.call({}));")
@@ -132,6 +194,7 @@ $D mesh-ap sh -c "ip netns add upn; ip link add u0 netns upn type veth peer name
 	ip link set up0 master br-lan; ip link set up0 up; ip -n upn link set u0 up
 	ip -n upn addr add 10.99.0.1/24 dev u0; ip -n cli addr add 10.99.0.50/24 dev c0
 	echo up0 > /tmp/alphawrt-uplink; /usr/libexec/alphawrt/antitether apply"
+sleep 9   # STP forward delay on the new port
 $D mesh-ap nft list table bridge alphawrt_antitether >/dev/null 2>&1 && ok "bridge hotspot table loaded" || bad "bridge table"
 $D mesh-ap ip netns exec cli ping -c 1 -W 2 -t 64 10.99.0.1 >/dev/null && ok "client TTL 64 passes" || bad "TTL 64 from client"
 $D mesh-ap ip netns exec cli ping -c 1 -W 2 -t 63 10.99.0.1 >/dev/null && bad "client TTL 63 passed" || ok "client TTL 63 dropped (shared)"
@@ -147,6 +210,32 @@ $D mesh-main sh -c 'T=$(date +%s)
 p=$($D mesh-main ucode -e "$RPC for (let a in m.status.call({}).aps) print(a.id, ' > ', a.parent ?? 'main', '\n');")
 echo "$p" | grep -q "aa > main" && echo "$p" | grep -q "bb > 00:00:00:00:00:aa" && echo "$p" | grep -q "cc > 00:00:00:00:00:bb" \
 	&& ok "daisy chain: main > A > B > C" || bad "chain parents: $p"
+
+# 7. WPS button: a short press does nothing (and stops client WPS); a 5 s hold pairs
+$D mesh-ap sh -c 'ACTION=released SEEN=1 /etc/rc.wps/10-alphawrt-mesh; echo $?' | grep -qx 0 && sleep 1 \
+	&& ! $D mesh-ap test -e /tmp/alphawrt-mesh/pair-until && ok "short WPS press: nothing" || bad "short press"
+$D mesh-ap sh -c 'ACTION=timeout SEEN=5 /etc/rc.wps/10-alphawrt-mesh'; sleep 2
+$D mesh-ap test -e /tmp/alphawrt-mesh/pair-until && ok "5 s WPS hold opens the pairing window" || bad "hold"
+run_ap | grep -q '"state": "ok"' && sleep 3 && ! $D mesh-ap test -e /tmp/alphawrt-mesh/pair-until && ok "AP pairing ends when it is online" || bad "pair end"
+killpair mesh-ap
+
+# 8. role and AP mode for a fresh box (a copy of the config)
+$D mesh-ap sh -c 'rm -rf /tmp/cfg; cp -r /etc/config /tmp/cfg
+	uci -c /tmp/cfg delete alphawrt.setup.mode; uci -c /tmp/cfg set network.lan.proto=static; uci -c /tmp/cfg set network.lan.ipaddr=192.168.1.1
+	uci -c /tmp/cfg set dhcp.lan=dhcp; uci -c /tmp/cfg set network.wan=interface; uci -c /tmp/cfg set wireless.guest=wifi-iface; uci -c /tmp/cfg set wireless.guest.network=guest
+	uci -c /tmp/cfg commit'
+r=$($D mesh-ap ucode -e 'import * as m from "/usr/share/alphawrt/mesh.uc"; import { cursor } from "uci"; import { connect } from "ubus";
+	let c = cursor("/tmp/cfg"); print(m.role(c, connect()), " "); m.apmode(c, { model: "Skyworth GN630V" });
+	c = cursor("/tmp/cfg"); print(join(" ", [ c.get("network","lan","proto"), c.get("network","lan","hostname"), c.get("network","apbackup","ipaddr"),
+		c.get("dhcp","lan","ignore"), c.get("network","wan","disabled"), c.get("wireless","guest","disabled"), c.get("alphawrt","setup","mode"), c.get("alphawrt","setup","done") ]));')
+echo "$r" | grep -Eq '^ap dhcp AlphaWRT-GN630V-[0-9A-F]{4} 192.168.254.1 1 1 1 ap 1$' && ok "fresh box: role ap, switched to AP mode" || bad "apmode: $r"
+r=$($D mesh-main ucode -e 'import * as m from "/usr/share/alphawrt/mesh.uc"; import { cursor } from "uci"; import { connect } from "ubus"; print(m.role(cursor(), connect()));')
+[ "$r" = main ] && ok "router/combo box: role main" || bad "role main: $r"
+
+# 9. leaving AP mode: STP off again, wireless link removed
+$D mesh-ap sh -c 'uci set alphawrt.setup.mode=router; uci commit alphawrt; /usr/libexec/alphawrt/mesh-ap'
+[ "$($D mesh-ap cat /sys/class/net/br-lan/bridge/stp_state)" = 0 ] && [ -z "$($D mesh-ap uci -q get network.brlan.stp)" ] \
+	&& [ -z "$($D mesh-ap uci -q get wireless.alphawrt_bhsta)" ] && ok "leaving AP mode: STP off, wireless link gone" || bad "leave AP"
 
 [ $fail = 0 ] && echo "ALL PASS" || echo "SOME FAILED"
 exit $fail

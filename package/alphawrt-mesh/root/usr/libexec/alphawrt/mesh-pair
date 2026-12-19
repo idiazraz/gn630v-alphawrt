@@ -1,0 +1,98 @@
+#!/usr/bin/ucode -S
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
+'use strict';
+
+/*
+ * Mesh pairing, started by holding WPS 5 s (/etc/rc.wps/10-alphawrt-mesh) or
+ * by "Add access point" on the Mesh page (argument "main"). The WPS LED blinks
+ * for the 120 s window, stays on 10 s when a box joins.
+ *   main box  opens the window: APs asking in it are approved by themselves
+ *             (/cgi-bin/alphawrt-mesh); its 5 GHz Wi-Fi runs WPS, which hands
+ *             a multi-AP box the backhaul credentials.
+ *   other     a fresh box switches to AP mode. With a cable to the network it
+ *             joins over the cable; with none after 20 s it runs WPS on 5 GHz
+ *             (bhsta, multi-AP) and keeps the credentials it gets.
+ * Limit: only the main box runs WPS (two at once is a WPS "overlap" and fails),
+ * so a box pairs over the air within reach of the main box; afterwards it
+ * takes the strongest backhaul, an AP's included.
+ */
+
+import { readfile, writefile, unlink, mkdir } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as uloop from 'uloop';
+import * as mesh from '/usr/share/alphawrt/mesh.uc';
+
+const ubus = connect();
+let c = cursor();
+let role = ARGV[0] || mesh.role(c, ubus);
+if (role == 'none') exit(0);
+mkdir(mesh.DIR);
+let t0 = time();
+writefile(mesh.PAIR, `${t0 + mesh.WINDOW}`);
+system(`${mesh.LED} blink`);
+
+if (role == 'main') {
+	/* the backhaul and WPS settings are set at boot; wait out a reload */
+	let cr = mesh.bh_creds(c);
+	if (mesh.wifi_main(c, true) | mesh.bh_bss(c, cr, true)) {
+		c.commit('wireless');
+		system('wifi reload');
+	}
+	for (let i = 0; i < 20; i++) {
+		let n = 0;
+		for (let o in mesh.bss(ubus, true)) { ubus.call(o, 'wps_start'); ubus.error() || n++; }
+		if (n) break;
+		sleep(1000);
+	}
+	exit(0);
+}
+
+if (c.get('alphawrt', 'setup', 'mode') != 'ap') {
+	mesh.apmode(c, ubus.call('system', 'board'));
+	system('reload_config');
+}
+
+let creds = false, started = false, placeholder = false;
+const reload = () => { c.commit('wireless'); system('wifi reload >/dev/null 2>&1'); };
+
+function finish(ok) {
+	unlink(mesh.PAIR);
+	if (!ok && !creds && placeholder) {
+		c.delete('wireless', 'alphawrt_bhsta');
+		reload();
+	}
+	system(`${mesh.LED} ${ok ? 'joined' : 'tick'}`);
+	exit(0);
+}
+
+uloop.init();
+let sub = ubus.listener('wps_credentials', (ev, m) => {
+	if (m?.ifname != 'bhsta' || !length(m.ssid)) return;
+	creds = true;
+	mesh.bh_sta(c, { ssid: m.ssid, key: m.key, encryption: m.encryption || 'psk2+ccmp' }, true);
+	reload();
+});
+
+let tick;
+tick = uloop.timer(2000, () => {
+	tick.set(2000);
+	c = cursor();
+	let st = json(readfile('/tmp/alphawrt-mesh-ap.json') || 'null');
+	if (st?.state == 'ok' && st.time >= t0) finish(true);
+	if (time() >= t0 + mesh.WINDOW) finish(false);
+	let wired = st?.port && st.port != 'bhsta';
+	if (wired || creds || time() - t0 < 20) return;
+	/* no cable: pair over the air */
+	if (!placeholder && !c.get('wireless', 'alphawrt_bhsta')) {
+		mesh.bh_sta(c, { ssid: 'AlphaWRT-pairing', encryption: 'wps' }, true);
+		reload();
+		placeholder = true;
+	}
+	else if (!started) {
+		ubus.call('wpa_supplicant.bhsta', 'wps_start', { multi_ap: true });
+		started = !ubus.error();
+	}
+});
+uloop.run();

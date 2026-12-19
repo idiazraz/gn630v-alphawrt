@@ -6,20 +6,29 @@
 /*
  * The main box's end of the AlphaWRT mesh. An AP in AP mode posts its report
  * here every 10 s (/usr/libexec/alphawrt/mesh-ap).
- *   unknown AP   -> kept in /tmp/alphawrt-mesh/pending (16 at most) until the
- *                   owner approves it on the Mesh page; answer "pending"
+ *   unknown AP   -> approved by itself when it is on a cable (Mesh page
+ *                   toggle, on by default) or asks while this box's pairing
+ *                   window is open (WPS button, "Add access point"); else kept
+ *                   in /tmp/alphawrt-mesh/pending (16 at most) until the owner
+ *                   approves it on the Mesh page; answer "pending"
  *   approved AP  -> its report goes to /tmp/alphawrt-mesh/<id>.json for the
- *                   Mesh page; answer "ok" with this box's Wi-Fi by band and
- *                   the hotspot block setting
+ *                   Mesh page; answer "ok" with this box's Wi-Fi by band, the
+ *                   hotspot block setting, the 5 GHz backhaul credentials, the
+ *                   802.11k neighbour list and, for an AP without one, the
+ *                   root password hash
+ * Limit (accepted, user 2026-12-19): "on a cable" is what the AP reports; a
+ * LAN device faking an AP report gets the Wi-Fi password. Wi-Fi clients of
+ * this box are refused (their MAC is on a Wi-Fi port here).
  * An approved AP is known by the token it sent when it was approved
  * (uci alphawrt.ap_<id>). Only a box that routes (not AP or bridge mode) answers.
  */
 
 import { stdin, readfile, writefile, mkdir, lsdir, stat } from 'fs';
 import { cursor } from 'uci';
-import { MAC } from '/usr/share/alphawrt/mesh.uc';
+import { connect } from 'ubus';
+import * as mesh from '/usr/share/alphawrt/mesh.uc';
 
-const DIR = '/tmp/alphawrt-mesh';
+const DIR = mesh.DIR, MAC = mesh.MAC;
 
 function reply(o) {
 	print('Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n', sprintf('%J', o), '\n');
@@ -45,6 +54,22 @@ let info = { id: r.id, name: str(r.name, 64), model: str(r.model, 64), fw: str(r
 
 mkdir(DIR);
 let known = c.get('alphawrt', sec, 'token');
+let window = mesh.pair_left() > 0;
+if (!known) {
+	let port;
+	for (let e in mesh.fdb('br-lan')) if (e.mac == r.id && !e.local) port = e.port;
+	let cable = r.link == 'cable' && c.get('alphawrt', 'mesh', 'autoapprove') != '0' && !mesh.wifi_port(port);
+	if (cable || r.pair === true && window) {
+		c.set('alphawrt', sec, 'meshpeer');
+		c.set('alphawrt', sec, 'id', r.id);
+		c.set('alphawrt', sec, 'token', r.token);
+		info.name && c.set('alphawrt', sec, 'name', info.name);
+		c.commit('alphawrt');
+		system(`rm -f ${DIR}/pending/${key}.json`);
+		if (window) system(`${mesh.LED} joined </dev/null >/dev/null 2>&1 &`);
+		known = r.token;
+	}
+}
 if (!known) {
 	mkdir(DIR + '/pending');
 	let f = `${DIR}/pending/${key}.json`;
@@ -60,14 +85,28 @@ for (let x in type(r.clients) == 'array' ? slice(r.clients, 0, 128) : [])
 		push(clients, { mac: x.mac, band: str(x.band, 4), signal: n(x.signal), rate: pair(x.rate) });
 writefile(`${DIR}/${key}.json`, sprintf('%J', { ...info,
 	ip: str(r.ip, 40), port: str(r.port, 16), speed: n(r.speed), rate: pair(r.rate), uptime: n(r.uptime), clients,
+	link: r.link in [ 'cable', 'wireless' ] ? r.link : null, signal: n(r.signal),
+	nr: filter(type(r.nr) == 'array' ? slice(r.nr, 0, 8) : [], mesh.nr_ok),
 	down: filter(type(r.down) == 'array' ? slice(r.down, 0, 64) : [], m => match(m || '', MAC)) }));
 
 /* this box's Wi-Fi on the LAN, one per band */
 let wifi = {};
 c.foreach('wireless', 'wifi-iface', s => {
 	let band = c.get('wireless', s.device, 'band');
-	if (s.mode != 'ap' || !band || wifi[band] || !(s.network == 'lan' || type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
+	if (s['.name'] == 'alphawrt_bh' || s.mode != 'ap' || !band || wifi[band] || !(s.network == 'lan' || type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
 	wifi[band] = { ssid: s.ssid, key: s.key, encryption: s.encryption, disabled: s.disabled == '1' || c.get('wireless', s.device, 'disabled') == '1' ? '1' : null };
 });
+
+/* 802.11k: every box's Wi-Fi, this one's included; this box learns the APs' too */
+let ubus = connect(), nr = mesh.nr_own(ubus), now = time();
+for (let f in lsdir(DIR) || []) {
+	let a = match(f, /^[0-9a-f]{12}\.json$/) && json(readfile(`${DIR}/${f}`) || 'null');
+	if (a?.seen > now - 35) for (let e in a.nr || []) push(nr, e);
+}
+mesh.nr_set(ubus, nr);
+
+let root = match(readfile('/etc/shadow') || '', /^root:([^:]+):/)?.[1];
 reply({ state: 'ok', name: trim(readfile('/proc/sys/kernel/hostname') || ''), wifi,
-	antitether: c.get('alphawrt', 'antitether', 'enabled') == '1' });
+	antitether: c.get('alphawrt', 'antitether', 'enabled') == '1',
+	backhaul: c.get('alphawrt', 'mesh', 'bh_key') ? { ssid: c.get('alphawrt', 'mesh', 'bh_ssid'), key: c.get('alphawrt', 'mesh', 'bh_key') } : null,
+	nr, root: r.nopass === true && root && root != '*' && root != 'x' ? root : null });
