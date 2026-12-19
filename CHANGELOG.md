@@ -36,6 +36,7 @@ How this file is kept:
 - **Flood protection for port forwards.** A flood of fake connection attempts (a SYN flood) on a port you forward could fill up the device behind it, and the box's own flood guard only covered the box itself. Now, when a flood hits a forwarded port, the box answers the connection attempts itself and only lets real clients through to your device. It turns on by itself within a second and turns off 10 minutes after the flood stops; normal traffic keeps the usual fast path. Its state and counts are on the Network page, under Port forwards, where you can also set it to always on or off. It covers IPv4 TCP forwards; forwards the firewall limits (by source, schedule, or a block rule) stay with the firewall as before. See [docs/FLOOD-PROTECTION.md](docs/FLOOD-PROTECTION.md).
 
 ### Changed
+- The Fibre page is hidden in Router and Mesh access point modes, where the fibre isn't used.
 - 5 GHz Wi-Fi now uses 80 MHz on channels 36-48 by default (was 160 MHz). At 160 MHz the box had to check for radar for a minute every time its Wi-Fi restarted or a mesh access point linked up, and 5 GHz was off meanwhile. Upgrading switches a 160 MHz setting to 80 MHz once; you can pick 160 MHz again on the Wi-Fi page.
 - 5 GHz Wi-Fi now uses 80 MHz on channels 36-48 by default (was 160 MHz). At 160 MHz the box had to check for radar for a minute every time its Wi-Fi restarted or a mesh access point linked up, and 5 GHz was off meanwhile. Upgrading switches a 160 MHz setting to 80 MHz once; you can pick 160 MHz again on the Wi-Fi page.
 - **A new look for the web interface.** Same colours as before, a shorter menu grouped into Connection, Extras and This box, and the box's model, mode and online state at the top of the menu.
@@ -57,6 +58,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- **Mesh: no more network flood when an access point's cable comes back.** If an access point was on its wireless link and its cable was plugged back in (or it started up with the cable in), both links could carry traffic at once and flood the network for up to a minute. The wireless link now drops as soon as the cable has link again.
 - Mesh page: an access point on the wireless link showed no traffic; its speed now comes from the Wi-Fi link's own counters.
 - Mesh: an access point that switched to its wireless link could show up twice on the main box's Mesh page, once as offline. It now keeps one identity, and an entry left from before merges by itself.
 - Mesh: when the main box restarts, its cabled access points no longer switch to the wireless link and back (each switch dropped their Wi-Fi devices for a moment). A pulled cable still moves to wireless within about 30 seconds, and each switch now restarts the access point's Wi-Fi once instead of up to three times.

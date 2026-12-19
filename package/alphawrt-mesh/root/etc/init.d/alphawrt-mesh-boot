@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# Before the network starts: an AP boots with its wireless uplink (bhsta) off.
+# Left on from the last run, it came up together with a cabled uplink and the
+# two looped (a broadcast storm, about a minute) until mesh-ap turned it off.
+# mesh-ap turns it on again after 15 s without a cable.
+
+START=19
+
+boot() {
+	[ "$(uci -q get wireless.alphawrt_bhsta.disabled)" = 0 ] || return 0
+	uci set wireless.alphawrt_bhsta.disabled=1
+	uci commit wireless
+}

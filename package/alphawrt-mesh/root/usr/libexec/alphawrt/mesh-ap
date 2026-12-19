@@ -123,15 +123,27 @@ let wired = port && port != 'bhsta';
  * likely restarting than gone: a reboot takes 80-95 s and flaps the link,
  * so wait 180 s after the gateway went, or both links come up when it's back.
  * WIRED: <time the cable last reached the gateway> <port> <time it last had
- * link> <its carrier_up_count then> */
+ * link> <its carrier_up_count then> <the count last tried> <when>
+ *
+ * Back to the cable: STP can't catch the loop (the GN630V's switch doesn't
+ * pass BPDUs) and the gateway only shows on the cable port for its 4 s of
+ * learning, so a 10 s round often missed it and both links forwarded (a
+ * broadcast storm). So when that port regains link while the wireless link
+ * is on, the wireless link goes off at once; no gateway on the cable within
+ * 20 s, it comes back and that link-up isn't tried again. */
 let wl = split(trim(readfile(WIRED) || ''), ' ');
 let lp = wired ? port : (match(wl[1] || '', /^[A-Za-z0-9_.-]+$/) ? wl[1] : '');
 let cup = lp ? trim(readfile(`/sys/class/net/${lp}/carrier_up_count`) || '') : '';
 let link = lp && (trim(readfile(`/sys/class/net/${lp}/carrier`) || '') == '1' || cup != (wl[3] || ''));
 let tw = wired || !wl[0] ? time() : +wl[0], ts = link ? time() : +(wl[2] || 0);
-writefile(WIRED, `${tw} ${lp} ${ts} ${cup}`);
-let sta_on = !wired && time() - tw > (time() - ts < 30 ? 180 : 15);
 let sta = c.get_all('wireless', 'alphawrt_bhsta');
+let carrier = lp && trim(readfile(`/sys/class/net/${lp}/carrier`) || '') == '1';
+let tried = wl[4] || '', tt = +(wl[5] || 0);
+/* link came back since the last round (not merely still up) */
+if (!wired && carrier && cup != (wl[3] || '') && cup != tried && sta?.disabled == '0') { tried = cup; tt = time(); }
+let retry = !wired && carrier && cup == tried;
+writefile(WIRED, `${tw} ${lp} ${ts} ${cup} ${tried} ${tt}`);
+let sta_on = !wired && (retry ? time() - tt >= 20 : time() - tw > (time() - ts < 30 ? 180 : 15));
 if (sta && sta.encryption != 'wps')
 	wifi_changed = mesh.bh_sta(c, sta, sta_on) || wifi_changed;
 

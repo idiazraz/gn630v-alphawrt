@@ -263,6 +263,18 @@ wset 30 lan9; gwoff; run_ap >/dev/null; r3=$(bhs)
 gwon; run_ap >/dev/null; r4=$(bhs)
 [ "$r1$r2$r3$r4" = "1001" ] && [ "$b1$b2$b3" = "001" ] && ok "wireless link: waits 180 s while the cable has link, 15 s without; own backhaul off only after a minute with no way up; cable wins" || bad "failover timing: $r1$r2$r3$r4 (want 1001), bh0 $b1$b2$b3 (want 001)"
 
+# 8b4. the cable back on its port while the wireless link is on: wireless off
+# at once (STP can't catch the loop); no gateway on it within 20 s, back on
+# and not tried again for that link-up; the gateway showing wins
+$D mesh-ap sh -c 'uci set wireless.alphawrt_bhsta.disabled=0; uci commit wireless; n=$(date +%s); echo "$((n-200)) eth0 $((n-200)) x" > /tmp/alphawrt-mesh-wired'
+gwoff; run_ap >/dev/null; r1=$(bhs)
+gwoff; run_ap >/dev/null; r2=$(bhs)
+$D mesh-ap sh -c 'set -- $(cat /tmp/alphawrt-mesh-wired); echo "$1 $2 $3 $4 $5 $(( $(date +%s) - 25 ))" > /tmp/alphawrt-mesh-wired'
+gwoff; run_ap >/dev/null; r3=$(bhs)
+gwoff; run_ap >/dev/null; r4=$(bhs)
+gwon; run_ap >/dev/null; r5=$(bhs)
+[ "$r1$r2$r3$r4$r5" = "11001" ] && ok "cable back: wireless off at once, back after 20 s without the gateway, not retried; gateway wins" || bad "cable back: $r1$r2$r3$r4$r5 (want 11001)"
+
 # 8b3. an approved box whose id changed is matched by its token: one entry, moved
 TOK=$($D mesh-ap uci get alphawrt.meshap.token); OLD=$($D mesh-main sh -c "uci show alphawrt | grep -F \"token='$TOK'\" | cut -d. -f2")
 r=$($D mesh-ap sh -c "echo '{\"id\":\"02:00:00:00:00:99\",\"token\":\"$TOK\",\"link\":\"cable\"}' > /tmp/m.json; uclient-fetch -q -O - --post-file=/tmp/m.json http://$MAIN/cgi-bin/alphawrt-mesh")

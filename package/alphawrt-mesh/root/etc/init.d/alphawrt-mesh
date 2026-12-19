@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 Razman Zaidi
 # AlphaWRT mesh, AP side: in AP mode (alphawrt.setup.mode=ap) runs one round of
-# /usr/libexec/alphawrt/mesh-ap every 10 s. Other modes: one round that clears
+# /usr/libexec/alphawrt/mesh-ap every 10 s and when a LAN port changes. Other modes: one round that clears
 # the AP rules. The main box's side is /www/cgi-bin/alphawrt-mesh (no daemon).
 
 START=95
@@ -13,8 +13,15 @@ start_service() {
 		/usr/libexec/alphawrt/mesh-ap
 		return
 	fi
+	# one round at a time: the 10 s loop and the link watcher share a lock
 	procd_open_instance
-	procd_set_param command /bin/sh -c 'while :; do /usr/libexec/alphawrt/mesh-ap; sleep 10; done'
+	procd_set_param command /bin/sh -c 'while :; do lock /var/lock/alphawrt-mesh-ap; /usr/libexec/alphawrt/mesh-ap; lock -u /var/lock/alphawrt-mesh-ap; sleep 10; done'
+	procd_set_param respawn
+	procd_close_instance
+	# and a round as soon as a LAN port changes (link, STP state): the cable's
+	# return must turn the wireless link off before the port forwards (8 s)
+	procd_open_instance link
+	procd_set_param command /bin/sh -c 'ip monitor link | while read -r l; do case "$l" in *" lan"[0-9]*) lock /var/lock/alphawrt-mesh-ap; /usr/libexec/alphawrt/mesh-ap; lock -u /var/lock/alphawrt-mesh-ap ;; esac; done'
 	procd_set_param respawn
 	procd_close_instance
 }
