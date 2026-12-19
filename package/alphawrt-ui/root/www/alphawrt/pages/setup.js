@@ -26,9 +26,11 @@ const PORT_LABEL = p => [ p, p.replace(/^lan/, 'LAN ') ];
 let PORTS = LAN_PORTS.map(PORT_LABEL);
 /* combo mode can give this port to the ISP's IPTV box (br-iptv), as stock does for Unifi */
 const IPTV_PORT = 'lan4';
-const MODES = { combo: 'Fibre and router (combo)', halfbridge: 'Fibre and your router (half-bridge)', bridge: 'Fibre only (bridge)', router: 'Router only' };
+const MODES = { combo: 'Fibre and router (combo)', halfbridge: 'Fibre and your router (half-bridge)', bridge: 'Fibre only (bridge)', router: 'Router only', ap: 'Mesh access point' };
 /* the modes where this box dials the Internet over the fibre */
 const routed = () => d.mode == 'combo' || d.mode == 'halfbridge';
+/* AP mode: no fibre, no internet login, no router of its own (alphawrt-mesh) */
+const noFibre = () => d.mode == 'router' || d.mode == 'ap';
 /* boards with a WAN port on the fibre's SerDes: Router only uses that port, after a restart */
 const wanPort = () => d.mode == 'router' && wanSwitch.supported;
 /* the countries in wireless-regdb, which sets the channels and power Wi-Fi may use */
@@ -185,11 +187,13 @@ const STEPS = {
 			card('mode', 'bridge', MODES.bridge, 'This box only converts the fibre. Your own router (ASUS, TP-Link, Deco…) plugs into a LAN port and does the Internet login and Wi-Fi.', null, modeVlan),
 			card('mode', 'router', MODES.router, wanSwitch.supported
 				? 'Keep your provider’s fibre box. Plug it into the 2.5G WAN port, and this box works as your router. It restarts when setup finishes, and the fibre port is off in this mode.'
-				: 'Keep your provider’s fibre box. Plug it into a LAN port of this box, which then works as your router.', null, modeVlan))
+				: 'Keep your provider’s fibre box. Plug it into a LAN port of this box, which then works as your router.', null, modeVlan),
+			wifiRadios().length && card('mode', 'ap', MODES.ap, 'Extend the Wi-Fi of your main AlphaWRT box. Plug any port of this box into the main box (or into another access point) with a cable. It takes the main box’s Wi-Fi name, password and hotspot block once you approve it there.', null, modeVlan))
 	},
 
 	pihole: {
 		rail: 'Block ads & trackers',
+		skip: () => d.mode == 'ap',
 		title: 'Block ads and trackers with Pi-hole?',
 		lead: () => 'Pi-hole stops ads, tracking and malicious domains for every phone, laptop and smart TV on your network automatically.',
 		body() {
@@ -238,6 +242,7 @@ const STEPS = {
 
 	isp: {
 		rail: 'Provider',
+		skip: () => d.mode == 'ap',
 		title: 'Who is your fibre provider?',
 		lead: () => 'This only fills in the usual settings. You can change them on the next screens.',
 		body: () => h('div', { class: 'space-y-3' }, presets.map(p => card('isp', p.id, p.name,
@@ -259,7 +264,7 @@ const STEPS = {
 	identity: {
 		rail: 'Fibre identity',
 		title: 'Fibre identity',
-		skip: () => d.mode == 'router',
+		skip: noFibre,
 		lead: () => 'Copy these from the fibre box your provider installed, so the provider’s equipment accepts this one in its place. Don’t guess: ask your provider if they aren’t on its label or status page.',
 		body() {
 			const p = preset() || {}, models = onts.filter(t => !t.isps || t.isps.includes(p.id) || p.id == 'other');
@@ -303,6 +308,7 @@ const STEPS = {
 	},
 
 	login: {
+		skip: () => d.mode == 'ap',
 		rail: () => d.mode == 'bridge' ? 'Your router' : 'Internet login',
 		title: () => d.mode == 'bridge' ? 'Connect your own router' : 'Internet login',
 		body() {
@@ -379,7 +385,7 @@ const STEPS = {
 	fibre: {
 		rail: 'Plug in the fibre',
 		title: 'Plug in the fibre',
-		skip: () => d.mode == 'router',
+		skip: noFibre,
 		body() {
 			const stages = [ 'No light', 'Light from the fibre', 'Talking to your provider', 'Registered' ], st = fibre.stage;
 			return [
@@ -406,20 +412,23 @@ const STEPS = {
 			return [
 				h('div', { class: 'card bg-base-100 border border-base-300' }, h('div', { class: 'card-body p-5' }, rows([
 					[ 'Use', MODES[d.mode] ],
-					[ 'Provider', p?.name || '—' ],
-					d.mode != 'router' && [ 'Serial number', d.serial || '—' ],
-					wanPort() ? [ 'Provider’s box on', '2.5G WAN port (restarts when you finish)' ] : d.mode != 'combo' && [ d.mode == 'router' ? 'Provider’s box on' : 'Your router on', d.port.replace(/^lan/, 'LAN ') ],
+					d.mode != 'ap' && [ 'Provider', p?.name || '—' ],
+					!noFibre() && [ 'Serial number', d.serial || '—' ],
+					wanPort() ? [ 'Provider’s box on', '2.5G WAN port (restarts when you finish)' ] : d.mode != 'combo' && d.mode != 'ap' && [ d.mode == 'router' ? 'Provider’s box on' : 'Your router on', d.port.replace(/^lan/, 'LAN ') ],
 					routed() && d.iptv && LAN_PORTS.includes(IPTV_PORT) && [ 'IPTV', `LAN 4 · VLAN ${d.iptv_vlan}` ],
-					d.mode != 'bridge' && [ 'Internet', d.proto == 'pppoe' ? `PPPoE as ${d.username}` : 'Automatic' ],
-					[ 'VLAN', d.mode == 'bridge' && d.trunk ? 'All, passed to your router' : d.vlan || 'none' ],
+					d.mode == 'ap' && [ 'Internet', 'From your main box, over a cable on any port' ],
+					d.mode != 'bridge' && d.mode != 'ap' && [ 'Internet', d.proto == 'pppoe' ? `PPPoE as ${d.username}` : 'Automatic' ],
+					d.mode != 'ap' && [ 'VLAN', d.mode == 'bridge' && d.trunk ? 'All, passed to your router' : d.vlan || 'none' ],
 					wifiRadios().length && [ 'Country', countryName(d.country) ],
 					wifiRadios().length && [ 'Wi-Fi', wifi ],
 					phStatus && [ 'Ad blocking', d.pihole == '1' ? `On · Pi-hole (${phPresets.find(p => p.id == d.pihole_preset)?.name || 'Normal'})` : 'Off' ]
 				]))),
 				d.country == 'MY' && h('div', { class: 'mt-4' }, sw('Malaysian time zone (UTC+8)', 'tz')),
-				d.mode != 'router' && !saved() && note('alert-warning', 'warn', [ h('b', {}, 'Have the fibre unplugged until this finishes. '),
+				!noFibre() && !saved() && note('alert-warning', 'warn', [ h('b', {}, 'Have the fibre unplugged until this finishes. '),
 					'Finish saves the fibre identity first, so your provider never sees an unknown box. The identity stays saved even if the other settings are undone.' ]),
-				note('alert-info', 'info', `Finish applies everything with a safety net: if this page can’t reach the box afterwards, the old settings come back by themselves within ${SETUP_TIMEOUT} seconds.`),
+				d.mode == 'ap' ? note('alert-warning', 'warn', [ h('b', {}, 'This page loses the box when you finish. '),
+					'It stops handing out addresses and takes one from your main box instead. Then plug it into the main box, open the main box’s Mesh page and approve it. A computer plugged straight into this box can still open it at 192.168.254.1 (set the computer to 192.168.254.2).' ])
+					: note('alert-info', 'info', `Finish applies everything with a safety net: if this page can’t reach the box afterwards, the old settings come back by themselves within ${SETUP_TIMEOUT} seconds.`),
 				h('p', { class: 'text-xs opacity-70 mt-4' }, 'The stock firmware stays in the other flash bank. System → Firmware banks switches back to it.')
 			];
 		}
@@ -508,12 +517,32 @@ function networkOps() {
 		if (tv) ops.push([ 'remove', 'network', tv['.name'] ]);
 	}
 
+	/* AP mode (alphawrt-mesh): every port and the Wi-Fi on one bridge, an address
+	 * from the main box's DHCP, no DHCP/RA of its own, WAN off. 192.168.254.1 stays
+	 * on the bridge as a way in from this box's own ports (mesh-ap keeps it off the
+	 * uplink). Leaving it: back to the static address the LAN had before. */
+	const lanDhcp = uci.get('dhcp', 'lan');
+	if (d.mode == 'ap') {
+		ops.push([ 'set', 'network', 'lan', { proto: 'dhcp', hostname: d.ap_host || 'AlphaWRT' } ]);
+		setOrAdd('network', 'apbackup', 'interface', { proto: 'static', device: 'br-lan', ipaddr: '192.168.254.1', netmask: '255.255.255.0' });
+		if (lanDhcp) ops.push([ 'set', 'dhcp', 'lan', { ignore: '1', dhcpv6: 'disabled', ra: 'disabled' } ]);
+	}
+	else if (uci.get('network', 'lan', 'proto') == 'dhcp') {
+		ops.push([ 'set', 'network', 'lan', { proto: 'static', ipaddr: uci.get('network', 'lan', 'ipaddr') || '192.168.1.1', netmask: uci.get('network', 'lan', 'netmask') || '255.255.255.0' } ]);
+		ops.push([ 'unset', 'network', 'lan', 'hostname' ]);
+		if (has('apbackup')) ops.push([ 'remove', 'network', 'apbackup' ]);
+		if (lanDhcp) {
+			ops.push([ 'unset', 'dhcp', 'lan', 'ignore' ]);
+			ops.push([ 'set', 'dhcp', 'lan', { dhcpv6: 'server', ra: 'server' } ]);
+		}
+	}
+
 	/* LAN bridge: every port except the one this mode takes */
 	const lanBr = devices.find(s => s.name == 'br-lan');
 	/* bridge_empty: on a one-port box (GN630E) the bridge keeps its addresses with
 	 * no port left, so the router side still reaches this box at 192.168.100.1 */
 	if (lanBr) {
-		const ports = LAN_PORTS.filter(p => !(iptv && p == IPTV_PORT) && (d.mode == 'combo' || wanPort() || p != d.port));
+		const ports = LAN_PORTS.filter(p => !(iptv && p == IPTV_PORT) && (d.mode == 'combo' || d.mode == 'ap' || wanPort() || p != d.port));
 		/* uci.set refuses an empty list: no port left is an unset */
 		ops.push([ 'set', 'network', lanBr['.name'], ports.length ? { ports, bridge_empty: '1' } : { bridge_empty: '1' } ]);
 		if (!ports.length) ops.push([ 'unset', 'network', lanBr['.name'], 'ports' ]);
@@ -536,6 +565,11 @@ function networkOps() {
 	for (const i of uci.sections('network', 'interface').filter(i => i['.name'] != 'gnmgmt' && String(i.ipaddr).split('/')[0] == '192.168.100.1'))
 		ops.push(d.mode == 'bridge' ? [ 'set', 'network', i['.name'], { disabled: '1' } ] : [ 'unset', 'network', i['.name'], 'disabled' ]);
 
+	if (d.mode == 'ap') {
+		setOrAdd('network', 'wan', 'interface', { device: 'pon0', disabled: '1' });
+		if (has('wan6')) ops.push([ 'set', 'network', 'wan6', { disabled: '1' } ]);
+		return ops;
+	}
 	if (d.mode == 'bridge') {
 		/* trunk: pon0 itself passes every ISP VLAN tagged; else only the Internet VLAN, untagged */
 		const bv = { type: 'bridge', name: 'br-wan', ports: [ d.port, vlan && !d.trunk ? `pon0.${vlan}` : 'pon0' ] };
@@ -593,6 +627,10 @@ function networkOps() {
 
 function allOps() {
 	const ops = networkOps();
+	/* guest Wi-Fi is routed out of this box's WAN, which AP mode turns off */
+	if (d.mode == 'ap')
+		for (const w of uci.sections('wireless', 'wifi-iface').filter(w => w.network == 'guest'))
+			ops.push([ 'set', 'wireless', w['.name'], { disabled: '1' } ]);
 	for (const r of [ '0', '1' ]) {
 		const sid = `default_radio${r}`, w = uci.get('wireless', sid);
 		if (!w) continue;
@@ -609,7 +647,7 @@ function allOps() {
 	if (d.tz && d.country == 'MY' && sys) ops.push([ 'set', 'system', sys['.name'], { zonename: 'Asia/Kuala Lumpur', timezone: '<+08>-8' } ]);
 	if (phStatus && uci.get('pihole', 'main')) {
 		ops.push([ 'set', 'pihole', 'main', {
-			enabled: d.pihole == '1' ? '1' : '0',
+			enabled: d.pihole == '1' && d.mode != 'ap' ? '1' : '0',
 			preset: d.pihole_preset || 'multi',
 			tif: d.pihole_tif ? '1' : '0'
 		} ]);
@@ -622,10 +660,11 @@ function allOps() {
 }
 
 /* the address to open afterwards, when the computer's connection moves with the mode */
-const newAddress = () => d.mode == 'bridge' ? (LAN_PORTS.length == 1 ? '192.168.100.1 (from your router)' : '192.168.100.1 (from your router) or 192.168.1.1 (from LAN 2–4)') : String(uci.get('network', 'lan', 'ipaddr') || '192.168.1.1').split('/')[0];
+const newAddress = () => d.mode == 'ap' ? `the address your main box gives ${d.ap_host || 'it'} (its Mesh page links to it), or 192.168.254.1 from a computer plugged into this box` : d.mode == 'bridge' ? (LAN_PORTS.length == 1 ? '192.168.100.1 (from your router)' : '192.168.100.1 (from your router) or 192.168.1.1 (from LAN 2–4)') : String(uci.get('network', 'lan', 'ipaddr') || '192.168.1.1').split('/')[0];
 
 async function finish() {
 	clearInterval(fibre.timer);
+	if (d.mode == 'ap') return finishAp();
 	/* once registered, the VLAN the OLT provisioned beats the preset */
 	if (d.mode != 'router') {
 		const pon = await maybe('alphawrt', 'pon_info');
@@ -668,6 +707,18 @@ async function finish() {
 		history.replaceState(null, '', '#/home');   // setup is done: come back to Home
 		return awaitReconnect(busy('Restarting the router', 'Setup is done. Internet and Wi-Fi go away for about two minutes. This page comes back by itself.'));
 	}
+	cur = 'done';
+	draw();
+}
+
+/* AP mode: the page can't follow the box to its new address, so no safety net.
+ * The box names itself AlphaWRT-<model>-<last 4 of its MAC> to the main box. */
+async function finishAp() {
+	const [ board, br ] = await Promise.all([ maybe('system', 'board'), maybe('network.device', 'status', { name: 'br-lan' }) ]);
+	const model = (String(board.model || '').split(' ').pop() || 'Router').replace(/[^A-Za-z0-9-]/g, '');
+	d.ap_host = `AlphaWRT-${model}-${String(br.macaddr || '').replace(/:/g, '').slice(-4).toUpperCase() || '0000'}`;
+	const ok = await save(allOps(), { rollback: false, what: 'Switching to access point' }).catch(e => { toast('bad', e.message); return null; });
+	if (!ok) return;
 	cur = 'done';
 	draw();
 }
@@ -723,7 +774,7 @@ function draw() {
 		return root.replaceChildren(h('div', { class: 'text-center py-12' },
 			h('span', { class: 'inline-grid place-items-center size-20 rounded-full bg-base-100 text-success' }, icon('ok', 'size-10')),
 			h('h1', { class: 'text-2xl font-bold mt-6' }, 'All set'),
-			h('p', { class: 'opacity-70 mt-2' }, d.mode == 'bridge' ? `Plug your router into ${d.port.replace(/^lan/, 'LAN ')}. This box stays reachable at ${newAddress()}.` : 'Home shows whether the fibre and the Internet are up.'),
+			h('p', { class: 'opacity-70 mt-2' }, d.mode == 'ap' ? `Now plug this box into your main box, then approve ${d.ap_host} on the main box’s Mesh page. Its address there: ${newAddress()}.` : d.mode == 'bridge' ? `Plug your router into ${d.port.replace(/^lan/, 'LAN ')}. This box stays reachable at ${newAddress()}.` : 'Home shows whether the fibre and the Internet are up.'),
 			h('a', { href: '#/home', class: 'btn btn-primary mt-8' }, 'Go to Home', icon('chevron', 'size-4'))));
 
 	const steps = visible(), i = steps.indexOf(cur), s = STEPS[cur], n = steps.length - 1;

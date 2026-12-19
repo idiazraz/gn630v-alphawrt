@@ -238,9 +238,9 @@ status() {
 	json_close_array
 
 	json_add_object guest
-	if [ "$mode" = bridge ]; then
+	if [ "$mode" = bridge ] || [ "$mode" = ap ]; then
 		json_add_boolean available 0
-		json_add_string reason bridge
+		json_add_string reason "$mode"
 	else
 		json_add_boolean available 1
 	fi
@@ -292,8 +292,9 @@ guest_setup() {
 	local band radio ssid
 
 	json_init
-	if [ "$(uci -q get alphawrt.setup.mode)" = bridge ]; then
-		json_add_string error bridge
+	local m=$(uci -q get alphawrt.setup.mode)
+	if [ "$m" = bridge ] || [ "$m" = ap ]; then
+		json_add_string error "$m"
 		json_dump
 		return
 	fi

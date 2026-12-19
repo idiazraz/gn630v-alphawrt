@@ -1,0 +1,73 @@
+#!/usr/bin/ucode -S
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
+'use strict';
+
+/*
+ * The main box's end of the AlphaWRT mesh. An AP in AP mode posts its report
+ * here every 10 s (/usr/libexec/alphawrt/mesh-ap).
+ *   unknown AP   -> kept in /tmp/alphawrt-mesh/pending (16 at most) until the
+ *                   owner approves it on the Mesh page; answer "pending"
+ *   approved AP  -> its report goes to /tmp/alphawrt-mesh/<id>.json for the
+ *                   Mesh page; answer "ok" with this box's Wi-Fi by band and
+ *                   the hotspot block setting
+ * An approved AP is known by the token it sent when it was approved
+ * (uci alphawrt.ap_<id>). Only a box that routes (not AP or bridge mode) answers.
+ */
+
+import { stdin, readfile, writefile, mkdir, lsdir, stat } from 'fs';
+import { cursor } from 'uci';
+import { MAC } from '/usr/share/alphawrt/mesh.uc';
+
+const DIR = '/tmp/alphawrt-mesh';
+
+function reply(o) {
+	print('Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n', sprintf('%J', o), '\n');
+	exit(0);
+}
+
+/* uclient-fetch posts chunked, so there's no CONTENT_LENGTH: read to the end, 64 KiB at most */
+if (getenv('REQUEST_METHOD') != 'POST') reply({ state: 'error' });
+let body = '', b;
+while (length(body) <= 65536 && length(b = stdin.read(4096) || '')) body += b;
+if (length(body) > 65536) reply({ state: 'error' });
+let r = json(body || 'null');
+if (type(r) != 'object' || !match(r.id || '', MAC) || !match(r.token || '', /^[0-9a-f]{32}$/)) reply({ state: 'error' });
+
+let c = cursor(), mode = c.get('alphawrt', 'setup', 'mode');
+if (c.get('alphawrt', 'mesh', 'enabled') == '0' || mode == 'ap' || mode == 'bridge') reply({ state: 'none' });
+
+const str = (v, n) => type(v) == 'string' ? substr(v, 0, n) : null;
+const n = v => type(v) in [ 'int', 'double' ] ? v : null;
+const pair = v => type(v) == 'array' ? [ n(v[0]) || 0, n(v[1]) || 0 ] : [ 0, 0 ];
+let key = replace(r.id, /:/g, ''), sec = 'ap_' + key, addr = getenv('REMOTE_ADDR');
+let info = { id: r.id, name: str(r.name, 64), model: str(r.model, 64), fw: str(r.fw, 64), addr, seen: time() };
+
+mkdir(DIR);
+let known = c.get('alphawrt', sec, 'token');
+if (!known) {
+	mkdir(DIR + '/pending');
+	let f = `${DIR}/pending/${key}.json`;
+	if (stat(f) || length(lsdir(DIR + '/pending') || []) < 16)
+		writefile(f, sprintf('%J', { ...info, token: r.token }));
+	reply({ state: 'pending' });
+}
+if (known != r.token) reply({ state: 'denied' });
+
+let clients = [];
+for (let x in type(r.clients) == 'array' ? slice(r.clients, 0, 128) : [])
+	if (type(x) == 'object' && match(x.mac || '', MAC))
+		push(clients, { mac: x.mac, band: str(x.band, 4), signal: n(x.signal), rate: pair(x.rate) });
+writefile(`${DIR}/${key}.json`, sprintf('%J', { ...info,
+	ip: str(r.ip, 40), port: str(r.port, 16), speed: n(r.speed), rate: pair(r.rate), uptime: n(r.uptime), clients,
+	down: filter(type(r.down) == 'array' ? slice(r.down, 0, 64) : [], m => match(m || '', MAC)) }));
+
+/* this box's Wi-Fi on the LAN, one per band */
+let wifi = {};
+c.foreach('wireless', 'wifi-iface', s => {
+	let band = c.get('wireless', s.device, 'band');
+	if (s.mode != 'ap' || !band || wifi[band] || !(s.network == 'lan' || type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
+	wifi[band] = { ssid: s.ssid, key: s.key, encryption: s.encryption, disabled: s.disabled == '1' || c.get('wireless', s.device, 'disabled') == '1' ? '1' : null };
+});
+reply({ state: 'ok', name: trim(readfile('/proc/sys/kernel/hostname') || ''), wifi,
+	antitether: c.get('alphawrt', 'antitether', 'enabled') == '1' });

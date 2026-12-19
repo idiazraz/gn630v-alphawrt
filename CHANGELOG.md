@@ -12,6 +12,9 @@ How this file is kept:
 ## Unreleased
 
 ### Added
+- **Mesh: more AlphaWRT boxes, one Wi-Fi.** Quick Setup has a new "Mesh access point" mode. Plug the box into your main AlphaWRT box with a cable (on any port, or into another access point, so boxes can be chained), approve it once on the main box's new Mesh page, and it takes the main box's Wi-Fi names, passwords and hotspot block, and keeps them in step within 10 seconds of a change. The main box stays the only router and DHCP server. Access points get their address from the main box, and a computer plugged straight into one can always open it at 192.168.254.1.
+- **Mesh page with a live map.** The main box shows your network as a tree: internet, main box, then each access point under the box it's plugged into, with its port, cable speed, online/offline, its Wi-Fi devices and live download and upload for the internet, every box and every device. Boxes asking to join wait there for your approval.
+- **Hotspot block on access points too.** In mesh access point mode the hotspot block works on the bridge, so devices on the access point's Wi-Fi and ports can't share their connection on either.
 - **Works behind Starlink and other routers that use 192.168.1.x.** When the router this box gets its internet from hands it an address on the box's own network (both on 192.168.1.x), nothing could get out. The box now moves itself to the next free network (192.168.2.1, and so on) by itself, with fixed addresses and port forwards, and says so on Home. Devices pick up new addresses on their own; open the box at its new address.
 - **Block hotspot sharing.** A new switch on the Network page stops devices on your Wi-Fi or cables from sharing their connection on, with a phone hotspot or a router of their own. Their own internet keeps working. It works by the hop count (TTL) of the shared traffic, lists which devices tried in the last day, and is off by default. It also blocks a mesh node or router in router mode behind the box; access points and switches are fine. A phone set up to hide its hotspot (changed TTL) can still get through.
 - **Signed releases.** Each release now has a `SHA256SUMS.sig` signed with the AlphaWRT release key, so you can check that a download is an official image (see "Check that a download is official" in the README).
@@ -94,6 +97,7 @@ How this file is kept:
 - **Router mode: the line monitor no longer polls the unused fibre side every 2 seconds**, which kept the CPU busy with nothing plugged into the fibre port ([#11](https://github.com/idiazraz/gn630v-alphawrt/issues/11)).
 
 ### Known issues
+- Mesh access points need a cable to the main box (no wireless link between boxes yet), and devices don't get help moving between boxes (no fast roaming yet). Never plug boxes in a loop. Guest Wi-Fi isn't available on an access point.
 - Hardware offload of bridged traffic (bridge mode, IPTV on a LAN port) is off on the new base until its entry format is ported; routed IPv4 and IPv6 are offloaded. Bridged traffic still works, through the CPU.
 - The new base has not been tested on a board or a live fibre line yet.
 

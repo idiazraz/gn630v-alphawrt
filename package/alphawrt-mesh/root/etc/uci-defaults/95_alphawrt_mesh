@@ -1,0 +1,6 @@
+#!/bin/sh
+# AlphaWRT mesh: the main box answers APs (each still needs approving on the Mesh page)
+uci -q get alphawrt.mesh >/dev/null && exit 0
+uci set alphawrt.mesh=mesh
+uci set alphawrt.mesh.enabled=1
+uci commit alphawrt

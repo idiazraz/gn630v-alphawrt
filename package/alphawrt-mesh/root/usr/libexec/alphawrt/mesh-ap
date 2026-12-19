@@ -1,0 +1,133 @@
+#!/usr/bin/ucode -S
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
+'use strict';
+
+/*
+ * One round of a mesh access point (AP mode): find the port toward the main
+ * router, keep the backup address 192.168.254.1 on this box's own side of it,
+ * report Wi-Fi clients and traffic to the main AlphaWRT box, and take the
+ * Wi-Fi names, password and hotspot block setting it answers with.
+ * Run every 10 s by /etc/init.d/alphawrt-mesh. Last result in /tmp/alphawrt-mesh-ap.json.
+ *
+ * Limit: the main box is the DHCP gateway. A plain router on top (Starlink's)
+ * with AlphaWRT boxes below it as APs only: each AP keeps its own settings.
+ * Limit: HTTPS without a pinned certificate, so a device on the LAN posing as
+ * the gateway could hand APs another Wi-Fi setting.
+ */
+
+import { readfile, writefile, popen, unlink, open } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as mesh from '/usr/share/alphawrt/mesh.uc';
+
+const STATE = '/tmp/alphawrt-mesh-ap.json', UPLINK = '/tmp/alphawrt-uplink', BACKUP = '192.168.254.1';
+const ubus = connect(), c = cursor();
+
+function done(st) {
+	writefile(STATE, sprintf('%J', { ...st, time: time() }));
+	mesh.save_rates();
+	exit(0);
+}
+
+if (c.get('alphawrt', 'setup', 'mode') != 'ap') {
+	unlink(UPLINK);
+	system('nft delete table bridge alphawrt_ap 2>/dev/null');
+	done({ state: 'off' });
+}
+
+/* the backup address answers only this box's own ports and Wi-Fi: ARP for it
+ * never crosses the uplink, so a chain of APs each keeps its own */
+function guard(port) {
+	let rules = port ? `
+		chain forward { type filter hook forward priority filter; policy accept;
+			ether type arp oifname "${port}" arp daddr ip ${BACKUP} drop
+			ether type arp iifname "${port}" arp daddr ip ${BACKUP} drop
+		}
+		chain input { type filter hook input priority filter; policy accept;
+			ether type arp iifname "${port}" arp daddr ip ${BACKUP} drop
+		}
+		chain output { type filter hook output priority filter; policy accept;
+			ether type arp oifname "${port}" arp saddr ip ${BACKUP} drop
+			ether type ip oifname "${port}" ip saddr ${BACKUP} drop
+		}` : '';
+	let f = '/tmp/alphawrt-ap.nft';
+	writefile(f, `table bridge alphawrt_ap\ndelete table bridge alphawrt_ap\ntable bridge alphawrt_ap {${rules}\n}\n`);
+	system(`nft -f ${f}`);
+}
+
+let up = mesh.uplink(ubus), port = up?.port, was = trim(readfile(UPLINK) || '');
+if ((port || '') != was) {
+	guard(port);
+	port ? writefile(UPLINK, port) : unlink(UPLINK);
+	/* the hotspot block skips the uplink port in AP mode */
+	system('/usr/libexec/alphawrt/antitether apply >/dev/null 2>&1');
+}
+if (!up?.gw) done({ state: 'nogw' });
+
+let token = c.get('alphawrt', 'meshap', 'token');
+if (!match(token || '', /^[0-9a-f]{32}$/)) {
+	let f = open('/dev/urandom'), r = f.read(16);
+	f.close();
+	token = '';
+	for (let i = 0; i < 16; i++) token += sprintf('%02x', ord(r, i));
+	c.get('alphawrt', 'meshap') || c.set('alphawrt', 'meshap', 'meshap');
+	c.set('alphawrt', 'meshap', 'token', token);
+	c.commit('alphawrt');
+}
+
+let id = mesh.box_id(), board = ubus.call('system', 'board') || {}, lan = ubus.call('network.interface.lan', 'status') || {};
+let down = [];
+for (let e in mesh.fdb('br-lan'))
+	if (!e.local && e.port && e.port != port && !mesh.wifi_port(e.port) && length(down) < 64) push(down, e.mac);
+let ups = mesh.stats(port || 'br-lan');
+
+let report = {
+	id, token,
+	name: board.hostname || trim(readfile('/proc/sys/kernel/hostname') || ''), model: board.model, fw: board.release?.version,
+	ip: lan['ipv4-address']?.[0]?.address,
+	port, speed: port ? mesh.speed(port) : null,
+	rate: mesh.rate('up:' + (port || ''), ups.rx, ups.tx),
+	uptime: (ubus.call('system', 'info') || {}).uptime,
+	clients: slice(mesh.clients(ubus), 0, 128),
+	down
+};
+let body = '/tmp/alphawrt-mesh-report.json';
+writefile(body, sprintf('%J', report));
+
+let reply;
+for (let url in [ `https://${up.gw}/cgi-bin/alphawrt-mesh`, `http://${up.gw}/cgi-bin/alphawrt-mesh` ]) {
+	let p = popen(`uclient-fetch -q -T 5 --no-check-certificate -O - --post-file=${body} '${url}' 2>/dev/null`);
+	reply = json(p.read('all') || 'null');
+	p.close();
+	if (reply) break;
+}
+unlink(body);
+if (type(reply) != 'object') done({ state: 'none', gw: up.gw, port });
+if (reply.state != 'ok') done({ state: reply.state, gw: up.gw, port });
+
+/* the main box's Wi-Fi, matched by band */
+let changed = false, wifi = reply.wifi || {};
+c.foreach('wireless', 'wifi-iface', s => {
+	if (s.mode != 'ap' || s.network != 'lan' && !(type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
+	let w = wifi[c.get('wireless', s.device, 'band')];
+	if (!w) return;
+	for (let o in [ 'ssid', 'key', 'encryption', 'disabled' ]) {
+		let v = w[o] == null ? null : `${w[o]}`;
+		if ((s[o] ?? null) == v) continue;
+		v == null ? c.delete('wireless', s['.name'], o) : c.set('wireless', s['.name'], o, v);
+		changed = true;
+	}
+});
+if (changed) {
+	c.commit('wireless');
+	system('wifi reload >/dev/null 2>&1 &');
+}
+let at = reply.antitether ? '1' : '0';
+if (c.get('alphawrt', 'antitether', 'enabled') != at) {
+	c.get('alphawrt', 'antitether') || c.set('alphawrt', 'antitether', 'antitether');
+	c.set('alphawrt', 'antitether', 'enabled', at);
+	c.commit('alphawrt');
+	system('/usr/libexec/alphawrt/antitether apply >/dev/null 2>&1');
+}
+done({ state: 'ok', gw: up.gw, port, main: reply.name, synced: changed });

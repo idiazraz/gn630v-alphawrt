@@ -116,7 +116,7 @@ export default {
 		const body = h('div', { class: 'grid gap-4 lg:grid-cols-2 items-start' });
 		const guestCard = () => card('wifi', 'Guest Wi-Fi', g.enabled ? badge('ok', `${g.clients || 0} connected`) : badge('off', 'Off'),
 			h('div', { class: g.available ? '' : 'opacity-50' }, guest.on, guest.ssid, guest.key, guest.sec,
-				!g.available && h('p', { class: 'text-sm mt-2' }, g.reason == 'bridge' ? 'Your own router handles guest Wi-Fi in bridge mode.' : 'Guest Wi-Fi isn’t available right now.'),
+				!g.available && h('p', { class: 'text-sm mt-2' }, g.reason == 'bridge' ? 'Your own router handles guest Wi-Fi in bridge mode.' : g.reason == 'ap' ? 'This box is a mesh access point: guest Wi-Fi isn’t available on it.' : 'Guest Wi-Fi isn’t available right now.'),
 				g.enabled && h('div', { class: 'card-actions justify-end mt-3' }, qrButton(g.ssid, g.key))));
 		/* two columns: the two bands always share a row, and the guest card
 		 * sits beside the tall card it matches */
@@ -168,7 +168,7 @@ export default {
 			if (on && !keyOk(key, sec)) problems.add('The guest password needs 8 to 63 characters.');
 			if (on && !g.configured && !problems.size) {
 				const r = await call('alphawrt.wifi', 'guest_setup');
-				if (!r.ok) return toast('bad', r.error == 'bridge' ? 'Guest Wi-Fi isn’t available in bridge mode.' : 'Setting up guest Wi-Fi failed.');
+				if (!r.ok) return toast('bad', r.error == 'bridge' ? 'Guest Wi-Fi isn’t available in bridge mode.' : r.error == 'ap' ? 'Guest Wi-Fi isn’t available on a mesh access point.' : 'Setting up guest Wi-Fi failed.');
 			}
 			for (const s of [ 'guest_2g', 'guest_5g' ]) {
 				ops.push([ 'set', 'wireless', s, on ? { disabled: '0', ssid, key, encryption: ENCRYPTION[sec] } : { disabled: '1' } ]);

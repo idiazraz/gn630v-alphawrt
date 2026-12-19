@@ -12,7 +12,7 @@ import line from '../lib/line.js';
 import { usage } from '../lib/stats.js';
 
 const PON_STATES = [ null, 'Initial', 'Standby', 'Serial number', 'Ranging', 'Registered', 'Signal lost', 'Stopped by the ISP' ];
-const MODES = { combo: 'Combo (fibre and router)', bridge: 'Bridge (fibre only)', router: 'Router' };
+const MODES = { combo: 'Combo (fibre and router)', bridge: 'Bridge (fibre only)', router: 'Router', ap: 'Mesh access point' };
 const SETUP = '#/setup';
 const setupLink = () => h('a', { href: SETUP, class: 'btn btn-sm btn-warning mt-2' }, 'Open Quick Setup');
 
@@ -127,6 +127,17 @@ export default {
 			const v = line.verdict(st, ln, mode, wanUp);
 
 			await u.tick();
+			if (mode == 'ap') {
+				const ap = (await maybe('alphawrt.mesh', 'status', {}, {})).ap || {};
+				banner.replaceChildren(this.apBanner(ap));
+				cards.replaceChildren(...[
+					this.apCard(ap, ifaces.find(i => i.interface == 'lan')),
+					wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc, radios),
+					card('system', 'CPU and memory', null, u.el, [ 'System', '#/system' ]),
+					this.box(mode, port, board, banks, sys)
+				].filter(Boolean));
+				return;
+			}
 			const sn = line.serialWarning(pon, mode);
 			banner.replaceChildren(this.banner(v, mode, port, dev, wan, wanUp), sn ? alert('warn', sn.title, sn.text, setupLink()) : '', this.lanMoved());
 			cards.replaceChildren(...[
@@ -141,6 +152,31 @@ export default {
 		};
 		await tick();
 		return tick;
+	},
+
+	/* AP mode: how the mesh agent is doing (alphawrt.mesh status .ap) */
+	apBanner(ap) {
+		const main = ap.main ? `${ap.main} (${ap.gw})` : ap.gw;
+		switch (ap.state) {
+		case 'ok': return alert('ok', 'Working as a mesh access point', `Wi-Fi and devices here reach the internet through ${main}, on ${portName(ap.port)}. Wi-Fi name and password come from that box.`);
+		case 'pending': return alert('warn', 'Waiting to be approved', `Open the Mesh page on ${ap.gw} and approve this box. Until then it keeps its own Wi-Fi settings.`, h('a', { href: `http://${ap.gw}/#/mesh`, class: 'btn btn-sm btn-warning mt-2' }, 'Open the main box'));
+		case 'denied': return alert('bad', 'The main box doesn’t know this box any more', 'Forget it on the main box’s Mesh page, then approve it again.');
+		case 'none': return alert('warn', 'No main AlphaWRT box above this one', `This box gets its internet from ${ap.gw}, which isn’t an AlphaWRT box running as the router. Wi-Fi still works, with this box’s own settings.`);
+		case 'nogw': return alert('warn', 'Not connected to a router', 'Plug one of this box’s ports into your main router or another AlphaWRT box. This page stays at 192.168.254.1 for a computer on this box.');
+		default: return alert('off', 'Starting the access point', 'Looking for the main router.');
+		}
+	},
+
+	apCard(ap, lan) {
+		const ip = lan?.['ipv4-address']?.[0]?.address;
+		return card('mesh', 'Access point', ap.state == 'ok' ? badge('ok', 'Connected') : badge('warn', ap.state == 'pending' ? 'Waiting' : 'Not connected'),
+			rows([
+				[ 'Mode', MODES.ap ],
+				[ 'Main box', ap.main ? `${ap.main} (${ap.gw})` : ap.gw || '—' ],
+				[ 'Connected through', ap.port ? portName(ap.port) : '—' ],
+				[ 'This box’s address', ip ? `${ip} (from your router)` : '—' ],
+				[ 'Backup address', '192.168.254.1 (from this box’s own ports and Wi-Fi)' ]
+			]), [ 'Mesh', '#/mesh' ]);
 	},
 
 	banner(v, mode, port, dev, wan, wanUp) {

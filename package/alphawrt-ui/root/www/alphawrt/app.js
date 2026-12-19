@@ -15,6 +15,7 @@ const NAV = [
 	[ 'fibre', 'Fibre', 'fibre' ],
 	[ 'wifi', 'Wi-Fi', 'wifi' ],
 	[ 'devices', 'Devices', 'devices' ],
+	[ 'mesh', 'Mesh', 'mesh' ],
 	[ 'network', 'Network', 'globe' ],
 	[ 'speedtest', 'Speed test', 'speed' ],
 	[ 'pihole', 'Pi-hole', 'block' ],
@@ -24,13 +25,15 @@ const NAV = [
 	[ 'homelab', 'Home lab', 'box' ]
 ];
 const DOCK = [ 'home', 'wifi', 'devices', 'more' ];
-const PAGES = [ 'home', 'fibre', 'wifi', 'devices', 'network', 'system', 'homelab', 'vpn', 'phone', 'pihole', 'speedtest', 'setup' ];
+const PAGES = [ 'home', 'fibre', 'wifi', 'devices', 'mesh', 'network', 'system', 'homelab', 'vpn', 'phone', 'pihole', 'speedtest', 'setup' ];
 
 const app = document.getElementById('app');
 let timer = null;
 
 /* the Phone page only on boards with a TEL port (alphawrt-voice sets alphawrt.board.voice) */
-const nav = () => NAV.filter(n => (n[0] != 'phone' || uci.get('alphawrt', 'board', 'voice') == '1') && (n[0] != 'wifi' || hasWifi()));
+const nav = () => NAV.filter(n => (n[0] != 'phone' || uci.get('alphawrt', 'board', 'voice') == '1') && (n[0] != 'wifi' || hasWifi())
+	/* the Mesh page needs Wi-Fi, and has nothing to show in bridge mode */
+	&& (n[0] != 'mesh' || hasWifi() && uci.get('alphawrt', 'setup', 'mode') != 'bridge'));
 /* the Wi-Fi page only on boards with a radio (the GN630E has none); the dock shows Fibre in its place */
 const hasWifi = () => uci.sections('wireless', 'wifi-device').length > 0;
 const dock = () => hasWifi() ? DOCK : DOCK.map(id => id == 'wifi' ? 'fibre' : id);

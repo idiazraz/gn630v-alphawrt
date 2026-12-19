@@ -53,6 +53,9 @@
 				"alphawrt-antitether": [
 					"status"
 				],
+				"alphawrt.mesh": [
+					"status"
+				],
 				"alphawrt.fibre": [
 					"status",
 					"topology"
@@ -170,6 +173,11 @@
 				"alphawrt-antitether": [
 					"set",
 					"clear"
+				],
+				"alphawrt.mesh": [
+					"approve",
+					"forget",
+					"set"
 				],
 				"alphawrt-pihole": [
 					"set",

@@ -20,6 +20,11 @@
 # through. A router or mesh node in router mode behind the box is blocked
 # too; access points and switches aren't (they don't route).
 #
+# AP mode (alphawrt.setup.mode=ap): the box bridges, so nothing takes a hop
+# off. A bridge table matches 63 and 127 on frames coming in from its ports
+# and Wi-Fi, except the uplink toward the main router (the mesh agent writes
+# it to /tmp/alphawrt-uplink); with no uplink known it stays unloaded.
+#
 # uci alphawrt.antitether.enabled 0|1 (default 0)
 #
 #   antitether [apply]  load or remove the table from uci
@@ -29,6 +34,8 @@
 
 TABLE=alphawrt_antitether
 HOLD=86400
+FAMILY=inet
+[ "$(uci -q get alphawrt.setup.mode)" = ap ] && FAMILY=bridge
 
 # the bridges of the lan and guest zones; fw4 never touches this table, and
 # iifname matches by name, so a bridge that isn't up yet is covered too
@@ -43,10 +50,15 @@ devs() {
 }
 
 render() {
-	local list="" d
+	local list="" d match ttl="62, 126"
 	for d in $DEVS; do list="${list:+$list, }\"$d\""; done
+	match="iifname { $list }"
+	if [ "$FAMILY" = bridge ]; then
+		match="iifname != \"$UPLINK\""
+		ttl="63, 127"
+	fi
 	cat <<EOF
-table inet $TABLE {
+table $FAMILY $TABLE {
 	set sharers {
 		type ether_addr
 		flags dynamic, timeout
@@ -56,18 +68,25 @@ table inet $TABLE {
 	counter dropped {}
 	chain forward {
 		type filter hook forward priority filter - 1; policy accept;
-		iifname { $list } ip ttl { 62, 126 } update @sharers { ether saddr } counter name dropped drop
-		iifname { $list } ip6 hoplimit { 62, 126 } update @sharers { ether saddr } counter name dropped drop
+		$match ip ttl { $ttl } update @sharers { ether saddr } counter name dropped drop
+		$match ip6 hoplimit { $ttl } update @sharers { ether saddr } counter name dropped drop
 	}
 }
 EOF
 }
 
-stop() { nft delete table inet $TABLE 2>/dev/null; }
+stop() {
+	nft delete table inet $TABLE 2>/dev/null
+	nft delete table bridge $TABLE 2>/dev/null
+}
 
 apply() {
 	stop
 	[ "$(uci -q get alphawrt.antitether.enabled)" = 1 ] || return 0
+	if [ "$FAMILY" = bridge ]; then
+		UPLINK=$(cat /tmp/alphawrt-uplink 2>/dev/null)
+		[ -n "$UPLINK" ] || return 0
+	fi
 	DEVS=$(devs)
 	[ -n "$DEVS" ] || DEVS=br-lan
 	render | nft -f - || { logger -t alphawrt-antitether "rules didn't load"; return 1; }
@@ -79,10 +98,10 @@ status() {
 	. /usr/share/libubox/jshn.sh
 	json_init
 	json_add_boolean enabled $on
-	if nft list table inet $TABLE >/dev/null 2>&1; then
+	if nft list table $FAMILY $TABLE >/dev/null 2>&1; then
 		loaded=1
-		dropped=$(nft -j list counter inet $TABLE dropped | jsonfilter -q -e '@.nftables[*].counter.packets')
-		local js=$(nft -j list set inet $TABLE sharers)
+		dropped=$(nft -j list counter $FAMILY $TABLE dropped | jsonfilter -q -e '@.nftables[*].counter.packets')
+		local js=$(nft -j list set $FAMILY $TABLE sharers)
 		macs=$(echo "$js" | jsonfilter -q -e '@.nftables[*].set.elem[*].elem.val')
 		left=$(echo "$js" | jsonfilter -q -e '@.nftables[*].set.elem[*].elem.expires')
 	fi

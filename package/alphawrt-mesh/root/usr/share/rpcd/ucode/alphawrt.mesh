@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
+'use strict';
+
+/*
+ * rpcd backend for the Simple UI's Mesh page.
+ *   status   main box: its Internet traffic, its Wi-Fi clients, the approved
+ *            APs (last report, online, which box each hangs off) and the APs
+ *            waiting for approval. AP mode: how this box's agent is doing.
+ *   approve  { id }       let a waiting AP join
+ *   forget   { id }       drop an AP; it shows up as waiting again
+ *   set      { enabled }  answer APs at all
+ * Rates are bit/s, [ down, up ].
+ */
+
+import { readfile, unlink, lsdir } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import * as mesh from '/usr/share/alphawrt/mesh.uc';
+
+const DIR = '/tmp/alphawrt-mesh', ONLINE = 35;
+const read = f => json(readfile(f) || 'null');
+const key = id => replace(id, /:/g, '');
+
+function status(ubus) {
+	let c = cursor(), mode = c.get('alphawrt', 'setup', 'mode');
+	if (mode == 'ap')
+		return { role: 'ap', ap: read('/tmp/alphawrt-mesh-ap.json') || { state: 'starting' } };
+
+	let wan = ubus.call('network.interface.wan', 'status') || {}, dev = wan.l3_device || wan.device;
+	let ports = {};
+	for (let e in mesh.fdb('br-lan'))
+		if (!e.local) ports[e.mac] = e.port;
+
+	let aps = [], now = time();
+	c.foreach('alphawrt', 'meshpeer', s => {
+		let r = read(`${DIR}/${key(s.id)}.json`) || { id: s.id, name: s.name };
+		push(aps, { ...r, name: r.name || s.name, online: r.seen > now - ONLINE, via: ports[s.id] });
+	});
+	/* daisy chain: an AP hangs off the closest AP that sees it on a wired port */
+	for (let b in aps) {
+		let best;
+		for (let a in aps)
+			if (a.id != b.id && a.online && index(a.down || [], b.id) >= 0 && (!best || length(a.down) < length(best.down))) best = a;
+		b.parent = best?.id;
+	}
+	let pending = [];
+	for (let f in lsdir(DIR + '/pending') || []) {
+		let p = read(`${DIR}/pending/${f}`);
+		if (p?.seen > now - 300) push(pending, { id: p.id, name: p.name, model: p.model, addr: p.addr });
+	}
+	let st = { role: 'main', mode, name: trim(readfile('/proc/sys/kernel/hostname') || ''), enabled: c.get('alphawrt', 'mesh', 'enabled') != '0',
+		wan: dev && wan.up ? { dev, rate: mesh.port_rate(dev) } : null,
+		clients: mesh.clients(ubus), aps, pending };
+	mesh.save_rates();
+	return st;
+}
+
+function peer(c, id) {
+	let s;
+	c.foreach('alphawrt', 'meshpeer', x => { if (x.id == id) s = x['.name']; });
+	return s;
+}
+
+return {
+	'alphawrt.mesh': {
+		status: {
+			/* its own bus connection: hostapd and netifd, never rpcd itself */
+			call: () => status(connect())
+		},
+		approve: {
+			args: { id: '' },
+			call: function(req) {
+				let id = lc(req.args.id || '');
+				if (!match(id, mesh.MAC)) return { ok: false };
+				let p = read(`${DIR}/pending/${key(id)}.json`), c = cursor();
+				if (!p?.token) return { ok: false };
+				let s = 'ap_' + key(id);
+				c.set('alphawrt', s, 'meshpeer');
+				c.set('alphawrt', s, 'id', id);
+				c.set('alphawrt', s, 'token', p.token);
+				p.name && c.set('alphawrt', s, 'name', p.name);
+				c.commit('alphawrt');
+				unlink(`${DIR}/pending/${key(id)}.json`);
+				return { ok: true };
+			}
+		},
+		forget: {
+			args: { id: '' },
+			call: function(req) {
+				let id = lc(req.args.id || ''), c = cursor(), s;
+				if (!match(id, mesh.MAC)) return { ok: false };
+				if ((s = peer(c, id))) { c.delete('alphawrt', s); c.commit('alphawrt'); }
+				unlink(`${DIR}/${key(id)}.json`);
+				unlink(`${DIR}/pending/${key(id)}.json`);
+				return { ok: true };
+			}
+		},
+		set: {
+			args: { enabled: true },
+			call: function(req) {
+				let c = cursor();
+				c.get('alphawrt', 'mesh') || c.set('alphawrt', 'mesh', 'mesh');
+				c.set('alphawrt', 'mesh', 'enabled', req.args.enabled ? '1' : '0');
+				c.commit('alphawrt');
+				return { ok: true };
+			}
+		}
+	}
+};
