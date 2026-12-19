@@ -9,7 +9,7 @@
  * counters against the previous reading kept in /tmp.
  */
 
-import { readfile, writefile, lsdir, open } from 'fs';
+import { readfile, writefile, lsdir, open, popen } from 'fs';
 
 const RATES = '/tmp/alphawrt-mesh-rates.json';
 export const DIR = '/tmp/alphawrt-mesh', PAIR = DIR + '/pair-until', WINDOW = 120;
@@ -41,7 +41,28 @@ function num(path) {
 	let v = trim(readfile(path) || '');
 	return v == '' ? null : +v;
 }
+/* the real port under a stacked device: pon0.621 -> pon0 */
+export function root(dev) {
+	for (let i = 0; dev && i < 4; i++) {
+		let low = filter(lsdir(`/sys/class/net/${dev}`) || [], f => match(f, /^lower_/));
+		if (length(low) != 1) break;
+		dev = substr(low[0], 6);
+	}
+	return dev;
+}
+
+/* Byte counters of a port: its MAC's (ethtool eth-mac group), then the switch
+ * MIB, then the netdev's. With the PPE (and bridger) forwarding in hardware the
+ * netdev counters miss nearly all traffic (PLAN.md, offload tests).
+ * Note: same reader as the Simple UI's alphawrt.traffic; keep them alike. */
 export function stats(dev) {
+	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/)) return { rx: 0, tx: 0 };
+	let p = popen(`ethtool -S ${dev} --all-groups 2>/dev/null; ethtool -S ${dev} 2>/dev/null`), out = p ? p.read('all') : '';
+	p?.close();
+	for (let k in [ [ 'OctetsReceivedOK', 'OctetsTransmittedOK' ], [ 'RxGoodBytes', 'TxBytes' ] ]) {
+		let rx = match(out, regexp(k[0] + ': *([0-9]+)')), tx = match(out, regexp(k[1] + ': *([0-9]+)'));
+		if (rx && tx) return { rx: +rx[1], tx: +tx[1] };
+	}
 	return { rx: num(`/sys/class/net/${dev}/statistics/rx_bytes`) || 0, tx: num(`/sys/class/net/${dev}/statistics/tx_bytes`) || 0 };
 }
 export function speed(dev) {

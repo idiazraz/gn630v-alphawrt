@@ -29,7 +29,8 @@ function status(ubus) {
 	if (mode == 'ap')
 		return { role: 'ap', ap: read('/tmp/alphawrt-mesh-ap.json') || { state: 'starting' } };
 
-	let wan = ubus.call('network.interface.wan', 'status') || {}, dev = wan.l3_device || wan.device;
+	/* the line's own port (pon0, lan1), not pppoe-wan: hardware counters */
+	let wan = ubus.call('network.interface.wan', 'status') || {}, dev = mesh.root(wan.device || wan.l3_device);
 	let ports = {};
 	for (let e in mesh.fdb('br-lan'))
 		if (!e.local) ports[e.mac] = e.port;

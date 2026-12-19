@@ -232,6 +232,19 @@ echo "$r" | grep -Eq '^ap dhcp AlphaWRT-GN630V-[0-9A-F]{4} 192.168.254.1 1 1 1 a
 r=$($D mesh-main ucode -e 'import * as m from "/usr/share/alphawrt/mesh.uc"; import { cursor } from "uci"; import { connect } from "ubus"; print(m.role(cursor(), connect()));')
 [ "$r" = main ] && ok "router/combo box: role main" || bad "role main: $r"
 
+# 8b. port byte counters: the MAC's eth-mac group, then the switch MIB, then /sys
+$D mesh-ap sh -c 'cat > /usr/bin/ethtool <<"EOS"
+#!/bin/sh
+case "$2" in
+pon0) [ "$3" = --all-groups ] && printf "Standard stats for pon0:\neth-mac-FramesTransmittedOK: 5\neth-mac-OctetsTransmittedOK: 2000\neth-mac-OctetsReceivedOK: 9000\n" ;;
+lan9) [ -z "$3" ] && printf "NIC statistics:\n     TxBytes: 300\n     TxUnicast: 3\n     RxGoodBytes: 700\n" ;;
+esac
+EOS
+chmod +x /usr/bin/ethtool'
+r=$($D mesh-ap ucode -e 'import * as m from "/usr/share/alphawrt/mesh.uc"; let a = m.stats("pon0"), b = m.stats("lan9"), c = m.stats("lan1"), d = m.stats("x;y"); print(a.rx, " ", a.tx, " ", b.rx, " ", b.tx, " ", c.rx > 0, " ", d.rx);')
+[ "$r" = "9000 2000 700 300 true 0" ] && ok "port counters: eth-mac, switch MIB, /sys fallback" || bad "stats: $r"
+$D mesh-ap rm -f /usr/bin/ethtool
+
 # 9. leaving AP mode: STP off again, wireless link removed
 $D mesh-ap sh -c 'uci set alphawrt.setup.mode=router; uci commit alphawrt; /usr/libexec/alphawrt/mesh-ap'
 [ "$($D mesh-ap cat /sys/class/net/br-lan/bridge/stp_state)" = 0 ] && [ -z "$($D mesh-ap uci -q get network.brlan.stp)" ] \

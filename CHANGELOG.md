@@ -51,6 +51,7 @@ How this file is kept:
 
 ### Fixed
 - Two GN630Vs cabled together had no link at 1 Gbps (or none at all): both ports insisted on being the master end. Ports now prefer master instead, so box-to-box cables link at 1 Gbps.
+- Mesh page: the internet and access point speeds now count traffic the hardware forwards; at full speed they showed almost nothing.
 - A mesh access point now shows on the main box under the name Quick Setup gave it (AlphaWRT-<model>-<code>), not "AlphaWRT".
 - After a box switches to access point, its LAN ports restart for 3 seconds, so a computer plugged into it gets a new address from the main box instead of losing the connection.
 - GN630V: fewer dropped packets on fast downloads. The box's internal switch dropped hundreds of packets every few seconds on a single fast download, which slowed it down; three upstream driver fixes make the box slow the sender down instead. Limit: traffic to the LAN ports now tops out at 1 Gbps in total.
