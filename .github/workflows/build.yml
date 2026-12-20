@@ -64,7 +64,7 @@ jobs:
         run: |
           sh -n build.sh
           for f in tools/*.sh package/alphawrt-ui/ui/*.sh; do
-            sh -n "$f"
+            case "$(head -n 1 "$f")" in *bash*) bash -n "$f" ;; *) sh -n "$f" ;; esac
           done
           while IFS= read -r -d '' f; do
             case "$(head -n 1 "$f" 2>/dev/null || true)" in
