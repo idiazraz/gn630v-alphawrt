@@ -57,7 +57,11 @@ if (mode != 'ap') {
 	}
 	let main = mode != 'bridge' && c.get('alphawrt', 'mesh', 'enabled') != '0';
 	let cr = main && mesh.bh_creds(c);
-	wifi_changed = mesh.wifi_main(c, main) | mesh.bh_bss(c, cr, main);
+	/* fast roaming (802.11r) once an access point is approved, unless turned off */
+	let ft = false;
+	c.foreach('alphawrt', 'meshpeer', s => { if (s.token) ft = true; });
+	ft = ft && main && c.get('alphawrt', 'mesh', 'ft') != '0';
+	wifi_changed = mesh.wifi_main(c, main, ft) | mesh.bh_bss(c, cr, main);
 	if (!main && c.get('wireless', 'alphawrt_bh')) wifi_changed = mesh.ensure(c, 'wireless', 'alphawrt_bh', 'wifi-iface', { disabled: '1' }) || wifi_changed;
 	if (c.get('wireless', 'alphawrt_bhsta')) { c.delete('wireless', 'alphawrt_bhsta'); wifi_changed = true; }
 	done({ state: 'off' });
@@ -292,7 +296,7 @@ c.foreach('wireless', 'wifi-iface', s => {
 	if (s['.name'] == 'alphawrt_bh' || s.mode != 'ap' || s.network != 'lan' && !(type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
 	let w = wifi[c.get('wireless', s.device, 'band')];
 	if (!w) return;
-	for (let o in [ 'ssid', 'key', 'encryption', 'disabled' ]) {
+	for (let o in [ 'ssid', 'key', 'encryption', 'disabled', 'ieee80211r' ]) {
 		let v = w[o] == null ? null : `${w[o]}`;
 		if ((s[o] ?? null) == v) continue;
 		v == null ? c.delete('wireless', s['.name'], o) : c.set('wireless', s['.name'], o, v);

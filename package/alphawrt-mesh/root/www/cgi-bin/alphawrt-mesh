@@ -114,7 +114,8 @@ let wifi = {};
 c.foreach('wireless', 'wifi-iface', s => {
 	let band = c.get('wireless', s.device, 'band');
 	if (s['.name'] == 'alphawrt_bh' || s.mode != 'ap' || !band || wifi[band] || !(s.network == 'lan' || type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
-	wifi[band] = { ssid: s.ssid, key: s.key, encryption: s.encryption, disabled: s.disabled == '1' || c.get('wireless', s.device, 'disabled') == '1' ? '1' : null };
+	wifi[band] = { ssid: s.ssid, key: s.key, encryption: s.encryption, disabled: s.disabled == '1' || c.get('wireless', s.device, 'disabled') == '1' ? '1' : null,
+		ieee80211r: s.ieee80211r == '1' ? '1' : null };
 });
 
 /* 802.11k: every box's Wi-Fi, this one's included; this box learns the APs' too */

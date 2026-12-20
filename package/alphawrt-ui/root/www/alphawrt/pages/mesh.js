@@ -124,7 +124,12 @@ export default {
 			await call('alphawrt.mesh', 'set', { autoapprove: auto.input.checked }).catch(() => {});
 			redraw();
 		});
-		out.push(card('system', 'Mesh settings', null, h('div', { class: 'space-y-3' }, on, auto,
+		const ft = toggle('Fast roaming (802.11r)', st.ft, 'Phones move between this box and its access points without dropping calls. Turn off if an old device (a printer, an old laptop) can’t join the Wi-Fi.');
+		ft.input.addEventListener('change', async () => {
+			await call('alphawrt.mesh', 'set', { ft: ft.input.checked }).catch(() => {});
+			redraw();
+		});
+		out.push(card('system', 'Mesh settings', null, h('div', { class: 'space-y-3' }, on, auto, ft,
 			h('p', { class: 'text-sm opacity-70' }, 'Access points copy this box’s Wi-Fi names, passwords and hotspot block within 10 seconds of a change. A cable between boxes always beats the wireless link.'))));
 		return out;
 	},

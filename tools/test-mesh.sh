@@ -143,6 +143,13 @@ BH=$($D mesh-main uci get alphawrt.mesh.bh_key)
 	&& ok "AP keeps the backhaul key, wireless link off while cabled" || bad "AP bhsta: $($D mesh-ap uci show wireless.alphawrt_bhsta)"
 [ "$($D mesh-ap uci -q get wireless.alphawrt_bh.key)" = "$BH" ] && [ "$($D mesh-ap uci -q get wireless.alphawrt_bh.disabled)" = 0 ] \
 	&& [ "$($D mesh-ap uci get wireless.default_radio1.ssid)" = "Rumah Sewa 5G" ] && ok "AP offers the backhaul to the next box" || bad "AP bh: $($D mesh-ap uci show wireless.alphawrt_bh)"
+# 802.11r: on once an AP is approved, copied to the AP; off on both with the toggle
+$D mesh-main /usr/libexec/alphawrt/mesh-ap >/dev/null; run_ap >/dev/null
+r1="$($D mesh-main uci -q get wireless.default_radio0.ieee80211r)$($D mesh-main uci -q get wireless.default_radio1.ieee80211r)$($D mesh-ap uci -q get wireless.default_radio0.ieee80211r)$($D mesh-ap uci -q get wireless.default_radio1.ieee80211r)"
+$D mesh-main ucode -e "$RPC m.set.call({ args: { ft: false } });"; $D mesh-main /usr/libexec/alphawrt/mesh-ap >/dev/null; run_ap >/dev/null
+r0="$($D mesh-main uci -q get wireless.default_radio0.ieee80211r)$($D mesh-ap uci -q get wireless.default_radio1.ieee80211r)"
+$D mesh-main ucode -e "$RPC m.set.call({ args: { ft: true } });"; $D mesh-main /usr/libexec/alphawrt/mesh-ap >/dev/null; run_ap >/dev/null
+[ "$r1" = 1111 ] && [ -z "$r0" ] && ok "802.11r on with an approved AP and copied to it; toggle turns it off on both" || bad "11r: on=$r1 off=$r0"
 $D mesh-ap grep -q '^root:\$1\$abcdefgh' /etc/shadow && ok "AP without a password took main's" || bad "root hash: $($D mesh-ap grep ^root: /etc/shadow | cut -c1-12)"
 $D mesh-main sh -c 'echo "{\"id\":\"02:00:00:00:00:99\",\"seen\":$(date +%s),\"nr\":[[\"02:00:00:00:00:99\",\"Rumah Sewa\",\"0000ab\"],[\"02:00:00:00:00:98\",\"Other\",\"0000ef\"]]}" > /tmp/alphawrt-mesh/020000000099.json'
 run_ap >/dev/null

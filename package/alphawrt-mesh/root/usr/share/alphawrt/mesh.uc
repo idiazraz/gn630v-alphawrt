@@ -188,14 +188,18 @@ export function radio5(c) {
 }
 
 /* Every box: 802.11k neighbour reports and 802.11v BSS transition on the
- * LAN Wi-Fi, unless set by hand (no 802.11r: it broke some phones). Main box:
+ * LAN Wi-Fi, unless set by hand. ft true/false: 802.11r (fast roaming) on or
+ * off, null: left as is (an AP copies it from the main box). OpenWrt makes
+ * the mobility domain from the SSID and the FT key from it and the password,
+ * so every box with the same Wi-Fi gets the same ones. Main box:
  * the hidden 5 GHz backhaul (multi-AP, 4addr) and its 5 GHz LAN Wi-Fi handing
  * the backhaul out by WPS while a pairing window is open. True if changed. */
-export function wifi_main(c, main) {
+export function wifi_main(c, main, ft) {
 	let ch = false, radio = radio5(c);
 	c.foreach('wireless', 'wifi-iface', s => {
 		if (!lan_ap(s) || s['.name'] == 'alphawrt_bh') return;
 		let v = { ieee80211k: s.ieee80211k ?? '1', bss_transition: s.bss_transition ?? '1' };
+		if (ft != null) v.ieee80211r = ft ? '1' : null;
 		if (main && radio && s.device == radio)
 			v = { ...v, multi_ap: '2', wps_pushbutton: '1',
 				multi_ap_backhaul_ssid: c.get('alphawrt', 'mesh', 'bh_ssid'), multi_ap_backhaul_key: c.get('alphawrt', 'mesh', 'bh_key') };

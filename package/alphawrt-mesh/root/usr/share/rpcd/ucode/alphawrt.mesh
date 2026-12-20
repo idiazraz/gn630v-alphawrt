@@ -9,8 +9,8 @@
  *            waiting for approval. AP mode: how this box's agent is doing.
  *   approve  { id }       let a waiting AP join
  *   forget   { id }       drop an AP; it shows up as waiting again
- *   set      { enabled, autoapprove }  answer APs at all; approve cabled
- *            APs by themselves
+ *   set      { enabled, autoapprove, ft }  answer APs at all; approve cabled
+ *            APs by themselves; fast roaming (802.11r) with APs
  *   pair     open the 120 s pairing window (same as holding WPS 5 s)
  * Rates are bit/s, [ down, up ].
  */
@@ -53,7 +53,7 @@ function status(ubus) {
 		if (p?.seen > now - 300) push(pending, { id: p.id, name: p.name, model: p.model, addr: p.addr });
 	}
 	let st = { role: 'main', mode, name: trim(readfile('/proc/sys/kernel/hostname') || ''), enabled: c.get('alphawrt', 'mesh', 'enabled') != '0',
-		autoapprove: c.get('alphawrt', 'mesh', 'autoapprove') != '0', pair: mesh.pair_left(),
+		autoapprove: c.get('alphawrt', 'mesh', 'autoapprove') != '0', ft: c.get('alphawrt', 'mesh', 'ft') != '0', pair: mesh.pair_left(),
 		wan: dev && wan.up ? { dev, rate: mesh.port_rate(dev) } : null,
 		clients: mesh.clients(ubus), aps, pending };
 	mesh.save_rates();
@@ -101,11 +101,11 @@ return {
 			}
 		},
 		set: {
-			args: { enabled: true, autoapprove: true },
+			args: { enabled: true, autoapprove: true, ft: true },
 			call: function(req) {
 				let c = cursor();
 				c.get('alphawrt', 'mesh') || c.set('alphawrt', 'mesh', 'mesh');
-				for (let k in [ 'enabled', 'autoapprove' ])
+				for (let k in [ 'enabled', 'autoapprove', 'ft' ])
 					if (req.args[k] != null) c.set('alphawrt', 'mesh', k, req.args[k] ? '1' : '0');
 				c.commit('alphawrt');
 				return { ok: true };
