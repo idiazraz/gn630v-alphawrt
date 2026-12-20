@@ -8,7 +8,7 @@
 # are left alone.
 
 [ "$ACTION" = add ] || exit 0
-[ "$(uci -q get wireless.alphawrt.wifi030)" = 1 ] && [ "$(uci -q get wireless.alphawrt.wifi070)" = 1 ] && exit 0
+[ "$(uci -q get wireless.alphawrt.wifi030)" = 1 ] && [ "$(uci -q get wireless.alphawrt.wifi070)" = 1 ] && [ "$(uci -q get wireless.alphawrt.wifi071)" = 1 ] && exit 0
 uci -q get wireless.radio1 >/dev/null || exit 0
 
 [ "$(uci -q get wireless.alphawrt.wifi030)" != 1 ] && for iface in $(uci show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-iface$/\1/p"); do
@@ -39,7 +39,19 @@ if [ "$(uci -q get wireless.alphawrt.wifi070)" != 1 ]; then
 	done
 fi
 
+# 0.7.1, once: no 20/40 MHz neighbour scan on 5 GHz. With it, hostapd could
+# move its primary channel from 36 to 40 when a neighbour used 40, while mesh
+# access points stayed on 36 and their backhaul couldn't join. 5 GHz has no
+# 20/40 coexistence rule; 2.4 GHz keeps its scan.
+if [ "$(uci -q get wireless.alphawrt.wifi071)" != 1 ]; then
+	for radio in $(uci show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
+		[ "$(uci -q get wireless.$radio.band)" = 5g ] || continue
+		[ -n "$(uci -q get wireless.$radio.noscan)" ] || uci set wireless.$radio.noscan=1
+	done
+fi
+
 uci -q get wireless.alphawrt >/dev/null || uci set wireless.alphawrt=alphawrt
 uci set wireless.alphawrt.wifi030=1
 uci set wireless.alphawrt.wifi070=1
+uci set wireless.alphawrt.wifi071=1
 uci commit wireless

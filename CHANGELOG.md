@@ -48,7 +48,6 @@ How this file is kept:
 - Quick Setup sets the box's time zone from the device you set it up on, in any country, with daylight saving where it applies. Before, only Malaysia got a time zone and every other box stayed on UTC.
 - The Fibre page is hidden in Router and Mesh access point modes, where the fibre isn't used.
 - 5 GHz Wi-Fi now uses 80 MHz on channels 36-48 by default (was 160 MHz). At 160 MHz the box had to check for radar for a minute every time its Wi-Fi restarted or a mesh access point linked up, and 5 GHz was off meanwhile. Upgrading switches a 160 MHz setting to 80 MHz once; you can pick 160 MHz again on the Wi-Fi page.
-- 5 GHz Wi-Fi now uses 80 MHz on channels 36-48 by default (was 160 MHz). At 160 MHz the box had to check for radar for a minute every time its Wi-Fi restarted or a mesh access point linked up, and 5 GHz was off meanwhile. Upgrading switches a 160 MHz setting to 80 MHz once; you can pick 160 MHz again on the Wi-Fi page.
 - **A new look for the web interface.** Same colours as before, a shorter menu grouped into Connection, Extras and This box, and the box's model, mode and online state at the top of the menu.
 - **Home shows the connection at a glance**, like the stock status page: each service on the fibre (Internet, Voice, ACS, IPTV) with its VLAN and address, then the fibre reading (Rx, Tx, optics temperature, line state). Box details moved to the System page.
 - **Shorter pages.** Settings few people change are folded under "More settings": IPv6, local names and hotspot sharing on Network; extra Wi-Fi names, band steering, and each band's channel and width on Wi-Fi; line errors, events and ISP management on Fibre. Help text is shorter throughout.
@@ -68,6 +67,8 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- GN630V: **the wireless mesh link is about 15 times faster**: 380-510 Mbit/s between two boxes, up from 25-30. The chip that took the Wi-Fi's incoming traffic off the processor could only pass about 2,300 frames a second; the processor now takes it again, and Wi-Fi from the LAN stays hardware-forwarded.
+- Mesh: after a Wi-Fi restart the main box could move its 5 GHz Wi-Fi from channel 36 to 40 while its access points stayed on 36, and a wireless access point couldn't link until both matched. 5 GHz now stays on the channel you set.
 - A mesh access point's Home page no longer shows an empty "Internet traffic" card; the main box's Mesh page shows each access point's traffic.
 - **Mesh access points blinked the red fibre alarm light**, though they don't use the fibre. It stays off now, as in Router mode.
 - **On a mesh access point, Wi-Fi name and password changes were undone within seconds** (they come from the main box). The Wi-Fi page now shows them read-only and says to change them on the main box; channel and width can still be set there.
@@ -132,7 +133,6 @@ How this file is kept:
 - **Router mode: the line monitor no longer polls the unused fibre side every 2 seconds**, which kept the CPU busy with nothing plugged into the fibre port ([#11](https://github.com/idiazraz/gn630v-alphawrt/issues/11)).
 
 ### Known issues
-- On the GN630V the wireless mesh link between boxes runs at only about 25-30 Mbit/s (a cable between them gives 690+). Use a cable between boxes where you can.
 - Mesh: pairing over the air needs the new box within reach of the main box (afterwards it can link through an access point).
 - Hardware offload of bridged traffic (bridge mode, IPTV on a LAN port) is off on the new base until its entry format is ported; routed IPv4 and IPv6 are offloaded. Bridged traffic still works, through the CPU.
 - The new base has not been tested on a board or a live fibre line yet.

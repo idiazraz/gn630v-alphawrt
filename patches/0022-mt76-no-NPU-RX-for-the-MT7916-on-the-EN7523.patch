@@ -1,0 +1,37 @@
+From f2742401302f07c0bcd6ba9c35e78e5465d7cccb Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 08:29:35 +0000
+Subject: [PATCH] mt76: no NPU RX for the MT7916 on the EN7523
+
+With the NPU taking the MT7916 RX rings (CONFIG_MT7915_NPU on the
+EN7523), Wi-Fi receive tops out at about 2,300 frames a second: a
+wireless mesh link between two GN630Vs ran at 25-28 Mbit/s each way,
+UDP from a client lost 46%, and the host side was idle (no full
+budget, ring empty). With RX on the host again the same link runs at
+384/488 Mbit/s. WED stays on for LAN to Wi-Fi.
+---
+ package/kernel/mt76/Makefile | 8 ++------
+ 1 file changed, 2 insertions(+), 6 deletions(-)
+
+diff --git a/package/kernel/mt76/Makefile b/package/kernel/mt76/Makefile
+index df4cb014e5..40504a0238 100644
+--- a/package/kernel/mt76/Makefile
++++ b/package/kernel/mt76/Makefile
+@@ -476,12 +476,8 @@ ifdef CONFIG_PACKAGE_kmod-mt7663u
+ endif
+ ifdef CONFIG_PACKAGE_kmod-mt7915e
+   PKG_MAKE_FLAGS += CONFIG_MT7915E=m
+-  ifdef CONFIG_TARGET_airoha_en7523
+-    PKG_MAKE_FLAGS += CONFIG_MT76_NPU=y
+-    PKG_MAKE_FLAGS += CONFIG_MT7915_NPU=y
+-    NOSTDINC_FLAGS += -DCONFIG_MT76_NPU
+-    NOSTDINC_FLAGS += -DCONFIG_MT7915_NPU
+-  endif
++  # Note: no NPU RX on the EN7523 (GN630V): it caps Wi-Fi receive at
++  # about 2,300 frames a second (~28 Mbit/s); WED still offloads LAN to Wi-Fi.
+   ifdef CONFIG_TARGET_mediatek_filogic
+     PKG_MAKE_FLAGS += CONFIG_MT798X_WMAC=y
+     NOSTDINC_FLAGS += -DCONFIG_MT798X_WMAC
+-- 
+2.53.0
+
