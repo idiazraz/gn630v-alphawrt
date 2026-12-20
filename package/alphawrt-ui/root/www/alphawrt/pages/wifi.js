@@ -116,14 +116,23 @@ export default {
 				extras.map((r, i) => h('div', { class: 'border border-base-300 rounded-box p-3' }, r.on, r.ssid, r.key, h('div', { class: 'grid grid-cols-2 gap-3' }, r.sec, r.band),
 					h('div', { class: 'card-actions justify-end mt-2' },
 						r.x.enabled && r.x.ssid && qrButton(r.x.ssid, r.x.key),
-						h('button', { type: 'button', class: 'btn btn-ghost btn-sm text-error', onclick: () => { extras.splice(i, 1); draw(); } }, 'Remove')))),
-				extras.length < MAX_EXTRAS && h('button', { type: 'button', class: 'btn btn-outline btn-sm self-start',
+						!fromMain && h('button', { type: 'button', class: 'btn btn-ghost btn-sm text-error', onclick: () => { extras.splice(i, 1); draw(); } }, 'Remove')))),
+				!fromMain && extras.length < MAX_EXTRAS && h('button', { type: 'button', class: 'btn btn-outline btn-sm self-start',
 					onclick: () => { extras.push(extraRow({ ssid: `${bands[0].ssid || 'AlphaWRT'}-${extras.length + 2}`.slice(-32) })); draw(); } }, 'Add a Wi-Fi name')));
 
+		/* a mesh access point copies names, passwords, on/off, extra names and
+		 * guest Wi-Fi from the main box every 10 s: shown, not editable here */
+		const fromMain = st.mode == 'ap';
+		if (fromMain) {
+			main.append(h('div', { role: 'status', class: 'alert alert-soft alert-info text-sm items-start' }, icon('info', 'size-5 shrink-0'),
+				'This box is a mesh access point: its Wi-Fi names, passwords, extra names and guest Wi-Fi come from the main box, so change them there. Channel and width are set here.'));
+			for (const x of [ together, shared.ssid, shared.key, shared.sec, ...per.flatMap(p => [ p.on, p.ssid, p.key, p.sec ]),
+				...extras.flatMap(r => [ r.on, r.ssid, r.key, r.sec, r.band ]) ]) x.input.disabled = true;
+		}
 		const body = h('div', { class: 'grid gap-4 lg:grid-cols-2 items-start' });
 		const guestCard = () => card('wifi', 'Guest Wi-Fi', g.enabled ? badge('ok', `${g.clients || 0} connected`) : badge('off', 'Off'),
 			h('div', { class: g.available ? '' : 'opacity-50' }, guest.on, guest.ssid, guest.key, guest.sec,
-				!g.available && h('p', { class: 'text-sm mt-2' }, g.reason == 'bridge' ? 'Your own router handles guest Wi-Fi in bridge mode.' : g.reason == 'ap' ? 'This box is a mesh access point: guest Wi-Fi isn’t available on it.' : 'Guest Wi-Fi isn’t available right now.'),
+				!g.available && h('p', { class: 'text-sm mt-2' }, g.reason == 'bridge' ? 'Your own router handles guest Wi-Fi in bridge mode.' : g.reason == 'ap' ? 'This box is a mesh access point: guest Wi-Fi comes from the main box. Turn it on and set it there.' : 'Guest Wi-Fi isn’t available right now.'),
 				g.enabled && h('div', { class: 'card-actions justify-end mt-3' }, qrButton(g.ssid, g.key))));
 		/* two columns: the two bands always share a row, and the guest card
 		 * sits beside the tall card it matches */

@@ -67,6 +67,8 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- **Mesh access points blinked the red fibre alarm light**, though they don't use the fibre. It stays off now, as in Router mode.
+- **On a mesh access point, Wi-Fi name and password changes were undone within seconds** (they come from the main box). The Wi-Fi page now shows them read-only and says to change them on the main box; channel and width can still be set there.
 - **Saving a page with nothing changed** no longer shows an error.
 - **Mesh: no more network flood when an access point's cable comes back.** If an access point was on its wireless link and its cable was plugged back in (or it started up with the cable in), both links could carry traffic at once and flood the network for up to a minute. Now a cable plugged into an access point that's on its wireless link is checked for a few seconds first: if it leads to the main box, the wireless link drops; if it's a computer or TV of its own, nothing changes.
 - Mesh page: an access point on the wireless link showed no traffic; its speed now comes from the Wi-Fi link's own counters.

@@ -199,9 +199,9 @@ ev "monitor started"
 trap 'kill $! 2>/dev/null; wait $!; exit 0' TERM INT
 while :; do
 	st= rx= tx= bias= temp= btemp=
-	# router mode (set on the previous pass) doesn't use the fibre: skip the
+	# router and AP modes (set on the previous pass) don't use the fibre: skip the
 	# agent's ubus calls on every pass (GitHub #11)
-	if [ "$mode" = router ]; then
+	if [ "$mode" = router ] || [ "$mode" = ap ]; then
 		:
 	elif [ $AG = xpon.agent ]; then
 		st=$(ubus call xpon.agent ploam '{"device":0}' 2>/dev/null | jsonfilter -e @.ploam.state)
@@ -312,8 +312,8 @@ while :; do
 
 	# PON on whenever the fibre has light (stock behaviour), LOS blinking
 	# when it has none; the ISP disabling the box (O7) counts as down.
-	# Router mode doesn't use the fibre: both stay off
-	if [ "$mode" = router ]; then
+	# Router and mesh access point modes don't use the fibre: both stay off
+	if [ "$mode" = router ] || [ "$mode" = ap ]; then
 		led "$LED_PON" off
 		led "$LED_LOS" off
 	elif [ $dark = 1 ] || [ "$st" = 7 ]; then
