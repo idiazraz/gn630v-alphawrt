@@ -123,6 +123,13 @@ function bound(el, key, redraw) {
 }
 const text = (label, key, o = {}) => bound(field(label, { value: d[key] || '', ...o }), key, o.redraw);
 const sw = (label, key, hint) => bound(toggle(label, !!d[key], hint), key, true);
+/* the out-of-box band names: one name without "2.4G" when they share it */
+const sameName = n => { const m = /^(AlphaWRT .+) 2\.4G$/.exec(n || ''); return m && d.ssid1 == `${m[1]} 5G` && d.key0 == d.key1 ? m[1] : n; };
+function sameSw() {
+	const el = sw('Same name and password on both bands', 'same', 'Phones pick the faster band by themselves.');
+	el.input.addEventListener('change', () => { if (d.same) { d.ssid0 = sameName(d.ssid0); draw(); } });
+	return el;
+}
 const pick = (label, key, options) => bound(choice(label, options, d[key]), key, true);
 
 function card(key, value, title, textLine, tag, onpick) {
@@ -371,7 +378,7 @@ const STEPS = {
 				!d.same && text('Wi-Fi name (5 GHz)', 'ssid1', { maxlength: 32 }),
 				text(d.same ? 'Wi-Fi password' : 'Password (2.4 GHz)', 'key0', { password: true, autocomplete: 'new-password', hint: 'At least 8 characters.' }),
 				!d.same && text('Password (5 GHz)', 'key1', { password: true, autocomplete: 'new-password' }),
-				h('div', { class: 'mt-3' }, sw('Same name and password on both bands', 'same', 'Phones pick the faster band by themselves.'))
+				h('div', { class: 'mt-3' }, sameSw())
 			];
 			if (d.mode != 'bridge') return fields;
 			return [
@@ -893,6 +900,8 @@ export default {
 			d[`key${r}`] = uci.get('wireless', `default_radio${r}`, 'key') || '';
 		}
 		d.same = d.ssid0 == d.ssid1 && d.key0 == d.key1;
+		/* the out-of-box names ("AlphaWRT <model> 2.4G" / "… 5G"): one name for both */
+		if (!d.same && sameName(d.ssid0) != d.ssid0) { d.ssid0 = sameName(d.ssid0); d.same = true; }
 
 		cur = 'welcome';
 		err = null;
