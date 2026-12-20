@@ -132,6 +132,7 @@ How this file is kept:
 - **Router mode: the line monitor no longer polls the unused fibre side every 2 seconds**, which kept the CPU busy with nothing plugged into the fibre port ([#11](https://github.com/idiazraz/gn630v-alphawrt/issues/11)).
 
 ### Known issues
+- On the GN630V the wireless mesh link between boxes runs at only about 25-30 Mbit/s (a cable between them gives 690+). Use a cable between boxes where you can.
 - Mesh: pairing over the air needs the new box within reach of the main box (afterwards it can link through an access point). Guest Wi-Fi isn't available on an access point.
 - Hardware offload of bridged traffic (bridge mode, IPTV on a LAN port) is off on the new base until its entry format is ported; routed IPv4 and IPv6 are offloaded. Bridged traffic still works, through the CPU.
 - The new base has not been tested on a board or a live fibre line yet.
