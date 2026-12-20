@@ -17,8 +17,7 @@ Open an [issue](https://github.com/idiazraz/gn630v-alphawrt/issues/new/choose) u
 ## Running the checks
 
 ```bash
-pip install pytest
-pytest
+python3 tests/test_syntax.py
 ```
 
 ## License
