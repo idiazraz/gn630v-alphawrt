@@ -36,6 +36,7 @@ How this file is kept:
 - **Flood protection for port forwards.** A flood of fake connection attempts (a SYN flood) on a port you forward could fill up the device behind it, and the box's own flood guard only covered the box itself. Now, when a flood hits a forwarded port, the box answers the connection attempts itself and only lets real clients through to your device. It turns on by itself within a second and turns off 10 minutes after the flood stops; normal traffic keeps the usual fast path. Its state and counts are on the Network page, under Port forwards, where you can also set it to always on or off. It covers IPv4 TCP forwards; forwards the firewall limits (by source, schedule, or a block rule) stay with the firewall as before. See [docs/FLOOD-PROTECTION.md](docs/FLOOD-PROTECTION.md).
 
 ### Changed
+- The menu on the left shows its icons again.
 - **One Wi-Fi name by default:** with "Same name and password on both bands" on, Quick Setup now offers "AlphaWRT <model>" instead of the 2.4 GHz name with "2.4G" on the end.
 - 160 MHz is offered on the Wi-Fi page only where the radio supports it.
 - Quick Setup sets the box's time zone from the device you set it up on, in any country, with daylight saving where it applies. Before, only Malaysia got a time zone and every other box stayed on UTC.

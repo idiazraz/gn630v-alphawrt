@@ -83,7 +83,7 @@ async function boxLine(el) {
 }
 
 function shell(page, main) {
-	const link = ([ id, label ], cls) => h('a', { href: `#/${id}`, class: cls, 'aria-current': id == page ? 'page' : null }, label);
+	const link = ([ id, label, ic ], cls) => h('a', { href: `#/${id}`, class: cls, 'aria-current': id == page ? 'page' : null }, icon(ic), label);
 	const who = h('div', { class: 'text-xs opacity-60 mt-1 min-h-4' });
 	boxLine(who);
 	const quiet = 'inline-flex items-center gap-1 opacity-70 hover:opacity-100';
