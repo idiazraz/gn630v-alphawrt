@@ -8,9 +8,20 @@
 # wiping the one the mesh sets. Over IPv6 link-local multicast, because its
 # IPv4 broadcast leaves an AP from the 192.168.254.1 backup address, which
 # the AP drops on its uplink.
+# Roaming between boxes: a phone stays on the box it joined even when it is
+# far away and another box is much closer (usteer's roam check is off by
+# default). Below -70 dBm usteer asks the phone what it hears and sends it to
+# a box at least 8 dB stronger (802.11v; 802.11r makes the move fast). A
+# phone that refuses stays. After 3 tries with no better box it waits 5 min
+# before asking again (each ask makes the phone scan every channel, which a
+# phone at the edge of a lone box would otherwise do every 30 s). Values the
+# user set are kept.
 
 uci -q get usteer.@usteer[0] >/dev/null || exit 0
 uci set usteer.@usteer[0].local_mode=0
 uci set usteer.@usteer[0].ipv6=1
+[ -n "$(uci -q get usteer.@usteer[0].roam_scan_snr)" ] || uci set usteer.@usteer[0].roam_scan_snr=-70
+[ -n "$(uci -q get usteer.@usteer[0].signal_diff_threshold)" ] || uci set usteer.@usteer[0].signal_diff_threshold=8
+[ -n "$(uci -q get usteer.@usteer[0].roam_scan_timeout)" ] || uci set usteer.@usteer[0].roam_scan_timeout=300000
 uci commit usteer
 exit 0

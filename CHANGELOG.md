@@ -40,6 +40,7 @@ How this file is kept:
 - **Flood protection for port forwards.** A flood of fake connection attempts (a SYN flood) on a port you forward could fill up the device behind it, and the box's own flood guard only covered the box itself. Now, when a flood hits a forwarded port, the box answers the connection attempts itself and only lets real clients through to your device. It turns on by itself within a second and turns off 10 minutes after the flood stops; normal traffic keeps the usual fast path. Its state and counts are on the Network page, under Port forwards, where you can also set it to always on or off. It covers IPv4 TCP forwards; forwards the firewall limits (by source, schedule, or a block rule) stay with the firewall as before. See [docs/FLOOD-PROTECTION.md](docs/FLOOD-PROTECTION.md).
 
 ### Changed
+- **Phones move to the nearer box in a mesh.** A phone that stays on a far box (weaker than -70 dBm) while another box hears it at least 8 dB better is now asked to move there, and with fast roaming the move takes under a second. A phone that says no stays where it is. If no box is better, the box asks again only every 5 minutes, so phones at the edge of a single box don't keep scanning.
 - Mesh: access points set their clock from the main box, and the main box serves the time to the LAN (not the guest network or the internet side).
 - Mesh: access points take the main box's time zone, so their clocks and logs match it.
 - A new guest network is named "AlphaWRT <model>-Guest", without "2.4G".
