@@ -1,0 +1,45 @@
+From f3829a15737ced10a833d4b37693410131282e76 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 09:19:58 +0000
+Subject: [PATCH] net: bridge: NTF_USE refreshes an entry without marking it
+ user-added
+
+bridger keeps the FDB entries its fast path forwards alive with
+RTM_NEWNEIGH + NTF_USE. That set BR_FDB_ADDED_BY_USER on a learned
+entry, and br_switchdev_fdb_notifies() then hides it from switchdev.
+With assisted learning (mt7530), an entry learned on a foreign port
+(a Wi-Fi WDS station) gets a host address on the CPU port; after one
+refresh its roam to a switch port notified nothing, so the CPU port
+kept the address and the switch sent that MAC's frames from other
+ports to the CPU, where the bridge didn't forward them.
+
+Seen on a GN630V mesh: after an access point's cable came back while
+its wireless link was up, devices on the main box's ports couldn't
+reach it (3 of 6 tries) until the address was removed.
+
+Treat NTF_USE as a refresh, like a received frame.
+---
+ net/bridge/br_fdb.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/net/bridge/br_fdb.c b/net/bridge/br_fdb.c
+index fe85c8f19..411a8fe49 100644
+--- a/net/bridge/br_fdb.c
++++ b/net/bridge/br_fdb.c
+@@ -1289,7 +1289,12 @@ static int __br_fdb_add(struct ndmsg *ndm, struct net_bridge *br,
+ 
+ 		local_bh_disable();
+ 		rcu_read_lock();
+-		br_fdb_update(br, p, addr, vid, BIT(BR_FDB_ADDED_BY_USER));
++		/* Note: a refresh, as if a frame came in (bridger refreshes the
++		 * entries its fast path forwards). Marking it added by user made
++		 * switchdev ignore the entry, so a host address installed for it
++		 * on a foreign port stayed behind when it roamed to a switch port.
++		 */
++		br_fdb_update(br, p, addr, vid, 0);
+ 		rcu_read_unlock();
+ 		local_bh_enable();
+ 	} else if (ndm->ndm_flags & NTF_EXT_LEARNED) {
+-- 
+2.53.0
+
