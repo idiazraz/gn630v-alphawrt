@@ -78,20 +78,31 @@ function read_romfile() {
 	return length(xml) ? xml : null;
 }
 
+// Note: reading all 2 MB of reservearea takes about 4.5 s on the NAND, so
+// the result is kept in RAM for the boot (it never changes)
+const PB_CACHE = '/tmp/cwmp/production.json';
+
 function production_block(serial) {
 	let dev = mtd('reservearea');
 	if (!dev || !serial) return {};
+	let c = json(fs.readfile(PB_CACHE) || 'null');
+	if (c?.serial == serial) return c.pb;
 	let f = fs.open(dev);
 	let d = f.read('all');
 	f.close();
-	let i = index(d, serial);
-	if (i < 0x80) return {};
-	let pc = printable(substr(d, i - 0x80, 64));
-	let oui = printable(substr(d, i - 0x40, 64));
-	return {
-		product_class: length(pc) ? pc : null,
-		oui: match(oui, /^[0-9A-F]{6}$/) ? oui : null,
-	};
+	let i = index(d, serial), pb = {};
+	if (i >= 0x80) {
+		let pc = printable(substr(d, i - 0x80, 64));
+		let oui = printable(substr(d, i - 0x40, 64));
+		pb = {
+			product_class: length(pc) ? pc : null,
+			oui: match(oui, /^[0-9A-F]{6}$/) ? oui : null,
+		};
+	}
+	fs.mkdir('/tmp/cwmp');
+	let w = fs.open(PB_CACHE, 'w', 0600);
+	if (w) { w.write(sprintf('%J', { serial, pb })); w.close(); }
+	return pb;
 }
 
 function bank_a_version() {
