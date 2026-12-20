@@ -11,7 +11,7 @@
  */
 import { h, icon, badge, field, toggle, modal, toast, redraw, fmtTime, portName } from '../lib/ui.js';
 import { mbps } from '../lib/chart.js';
-import { call, maybe, uci, list } from '../lib/rpc.js';
+import { call, maybe, uci, list, hintName } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 
 const BAND = { '2g': '2.4 GHz', '5g': '5 GHz', '6g': '6 GHz' };
@@ -28,11 +28,12 @@ export default {
 			main.append(h('p', { class: 'text-sm opacity-70' }, 'In bridge mode your devices are on your own router; only devices on this box’s other ports and Wi-Fi show here.'));
 
 		const tick = async () => {
-			const [ leases, hints, wstatus, traffic ] = await Promise.all([
+			const [ leases, hints, wstatus, traffic, mesh ] = await Promise.all([
 				maybe('luci-rpc', 'getDHCPLeases', { family: 4 }).then(r => r.dhcp_leases || []),
 				maybe('luci-rpc', 'getHostHints'),
 				maybe('luci-rpc', 'getWirelessDevices'),
-				maybe('alphawrt.traffic', 'now', {}, {})
+				maybe('alphawrt.traffic', 'now', {}, {}),
+				maybe('alphawrt.mesh', 'status', {}, {})
 			]);
 			/* live speed by MAC; a cabled device gets its port's speed when it is alone on it */
 			const rate = {}, port = {};
@@ -47,6 +48,13 @@ export default {
 			await Promise.all(Object.keys(radioOf).map(dev => maybe('iwinfo', 'assoclist', { device: dev }).then(r => {
 				for (const a of r.results || []) wifi[a.mac.toUpperCase()] = { ...a, band: BAND[uci.get('wireless', radioOf[dev], 'band')] || '' };
 			})));
+			/* Wi-Fi devices on mesh access points, as the access points report them */
+			for (const a of mesh.aps || []) if (a.online)
+				for (const c of a.clients || []) {
+					const m = c.mac.toUpperCase();
+					wifi[m] ??= { signal: c.signal, band: BAND[c.band] || '', ap: a.name || 'an access point' };
+					rate[m] ??= c.rate;
+				}
 
 			/* one row per MAC: leases first, then Wi-Fi devices with a fixed address */
 			const named = Object.fromEntries(uci.sections('dhcp', 'host').flatMap(s => list(s.mac).map(m => [ m.toUpperCase(), s ])));
@@ -54,7 +62,7 @@ export default {
 			for (const l of leases) rows.set(String(l.macaddr).toUpperCase(), { name: l.hostname, ip: l.ipaddr });
 			/* blocked devices stay listed while away, so they can be unblocked */
 			const blocked = new Set(list(uci.get('firewall', 'alphawrt_blocked', 'mac')).map(m => m.toUpperCase()));
-			for (const mac of [ ...Object.keys(wifi), ...blocked ]) if (!rows.has(mac)) rows.set(mac, { name: hints[mac.toLowerCase()]?.name || hints[mac]?.name, ip: (hints[mac]?.ipaddrs || [])[0] });
+			for (const mac of [ ...Object.keys(wifi), ...blocked ]) if (!rows.has(mac)) rows.set(mac, { name: hintName(hints[mac.toLowerCase()]) || hintName(hints[mac]), ip: (hints[mac]?.ipaddrs || [])[0] });
 			const devs = [ ...rows ].map(([ mac, d ]) => ({ mac, ...d, name: named[mac]?.name || d.name, w: wifi[mac], blocked: blocked.has(mac), rate: rate[mac], port: port[mac] }))
 				/* busiest first, then by name, unnamed last */
 				.sort((a, b) => busy(b.rate) - busy(a.rate) || !a.name - !b.name || (a.name || '').localeCompare(b.name || ''));
@@ -69,7 +77,7 @@ export default {
 							h('span', { class: 'flex items-center gap-2' }, h('span', { class: 'font-medium truncate' }, d.name || 'Unnamed device'),
 								d.blocked && badge('bad', 'Blocked')),
 							h('span', { class: 'block text-sm opacity-70 truncate' }, d.blocked && !d.ip && !d.w ? 'Not connected' : d.w
-								? `Wi-Fi ${d.w.band}${d.w.signal != null ? ` · ${d.w.signal} dBm` : ''}${d.w.connected_time ? ` · ${fmtTime(d.w.connected_time)}` : ''}`
+								? `Wi-Fi ${d.w.band}${d.w.ap ? ` on ${d.w.ap}` : ''}${d.w.signal != null ? ` · ${d.w.signal} dBm` : ''}${d.w.connected_time ? ` · ${fmtTime(d.w.connected_time)}` : ''}`
 								: d.port ? `Cable · ${portName(d.port)}` : 'Cable or other')),
 						h('span', { class: 'flex flex-col items-end text-sm tabular-nums whitespace-nowrap' },
 							busy(d.rate) > 0 && h('span', {}, h('span', { class: 'text-primary font-medium' }, '↓ ', mbps(d.rate[0])), h('span', { class: 'opacity-70 ml-2' }, '↑ ', mbps(d.rate[1]))),

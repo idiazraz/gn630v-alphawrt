@@ -9,7 +9,7 @@
  * Backend: rpcd alphawrt.mesh (alphawrt-mesh package), refreshed every 5 s.
  */
 import { h, icon, badge, alert, rows, card, toast, modal, toggle, portName, redraw } from '../lib/ui.js';
-import { call, maybe } from '../lib/rpc.js';
+import { call, maybe, hintName } from '../lib/rpc.js';
 
 /* bit/s, as people read it on speed tests */
 function rate(b) {
@@ -37,7 +37,7 @@ export default {
 				maybe('luci-rpc', 'getHostHints', {}, {})
 			]);
 			if (!st) return body.replaceChildren(alert('bad', 'The mesh service isn’t answering', 'Restart the box, or update to a build with the Mesh page.'));
-			const name = mac => { const x = hints[mac.toUpperCase()] || hints[mac]; return x?.name || (x?.ipaddrs || [])[0] || mac.toUpperCase(); };
+			const name = mac => { const x = hints[mac.toUpperCase()] || hints[mac]; return hintName(x) || (x?.ipaddrs || [])[0] || mac.toUpperCase(); };
 			body.replaceChildren(...(st.role == 'ap' ? this.apView(st.ap || {}) : this.mainView(st, name)));
 		};
 		await tick();

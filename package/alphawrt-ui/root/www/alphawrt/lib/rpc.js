@@ -104,6 +104,9 @@ export const list = v => v == null ? [] : Array.isArray(v) ? v : String(v).split
 
 export const sessionId = () => sid;
 
+/* a host hint's name without the local domain ("tv.lan" -> "tv") */
+export const hintName = x => x?.name?.replace(/\..*$/, '');
+
 /* upload a file to the box through cgi-io (the same way LuCI's ui.uploadFile does) */
 export async function upload(path, file) {
 	const body = new FormData();

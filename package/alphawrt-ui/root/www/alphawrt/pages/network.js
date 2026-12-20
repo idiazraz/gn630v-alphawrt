@@ -8,7 +8,7 @@
  * Home lab.
  */
 import { h, icon, card, badge, field, choice, toggle, modal, busy, toast, redraw, fmtTime, more } from '../lib/ui.js';
-import { uci, list, call, maybe } from '../lib/rpc.js';
+import { uci, list, call, maybe, hintName } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 
 const IP4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
@@ -61,7 +61,7 @@ export default {
 		});
 		const [ level, word ] = !st.enabled ? [ 'off', 'Off' ] : !st.loaded ? [ 'bad', 'Not running' ] : [ 'ok', 'On' ];
 		const ago = s => s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
-		const name = mac => { const x = hints[mac.toUpperCase()] || hints[mac]; return x?.name || (x?.ipaddrs || [])[0] || mac; };
+		const name = mac => { const x = hints[mac.toUpperCase()] || hints[mac]; return hintName(x) || (x?.ipaddrs || [])[0] || mac; };
 		const who = st.sharers || [];
 		const clear = async () => { await call('alphawrt-antitether', 'clear', {}).catch(() => null); redraw(); };
 		return card('block', 'Hotspot sharing', badge(level, word), h('div', { class: 'space-y-3' },
