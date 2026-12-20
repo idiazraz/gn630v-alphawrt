@@ -377,6 +377,17 @@ if (type(tz) == 'object' && tzv(tz.zonename) && tzv(tz.timezone)) {
 		system('/etc/init.d/system reload >/dev/null 2>&1');
 	}
 }
+/* the clock: the main box first, the pool after it (the main box only
+ * answers once it has the time itself) */
+if (match(up.gw || '', /^[0-9.]+$/) && c.get('system', 'ntp')) {
+	let srv = c.get('system', 'ntp', 'server') ?? [];
+	if (type(srv) != 'array') srv = [ srv ];
+	if (srv[0] != up.gw) {
+		c.set('system', 'ntp', 'server', [ up.gw, ...filter(srv, x => x != up.gw && !match(x, /^[0-9.]+$/)) ]);
+		c.commit('system');
+		system('/etc/init.d/sysntpd restart >/dev/null 2>&1');
+	}
+}
 let at = reply.antitether ? '1' : '0';
 if (c.get('alphawrt', 'antitether', 'enabled') != at) {
 	c.get('alphawrt', 'antitether') || c.set('alphawrt', 'antitether', 'antitether');

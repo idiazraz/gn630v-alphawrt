@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# Serve the time on the LAN, as the stock firmware does, so mesh access
+# points (and LAN devices) can set their clock from this box. The firewall
+# keeps it off the WAN and the guest network. Once: a later "off" is kept.
+
+[ "$(uci -q get alphawrt.setup.ntp_server)" = 1 ] && exit 0
+uci -q get system.ntp >/dev/null && uci -q set system.ntp.enable_server=1
+uci -q commit system
+uci -q get alphawrt.setup >/dev/null || uci -q set alphawrt.setup=setup
+uci -q set alphawrt.setup.ntp_server=1
+uci -q commit alphawrt
+exit 0
