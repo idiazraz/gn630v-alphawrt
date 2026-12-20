@@ -118,7 +118,7 @@ How this file is kept:
 - **Home page no longer shows "Error: USER_REQUEST"** when the internet is down. That code only means the box closed the login itself (for example after the fibre lost its light), not that the login failed.
 - **SSH and the web page sometimes broke on the new base (SK-G7220).** Now and then the router put 16 stray bytes at the start of its replies on the LAN ports, so SSH refused to connect and pages failed to load until it cleared. The send path that caused it is off on this chip; the system splits large sends itself instead. Test build.
 - **Fibre on the new base: the box tells the OLT its real identity.** When the OLT asked over OMCI, the box answered with placeholder values (vendor AIRH, model XPON-ONU, a random serial) instead of the ones in its fibre settings, because those were only applied after the answers were built. A Huawei OLT saw two different serials, failed the login and dropped the fibre a moment after it connected, over and over. Test build.
-- **Bridge mode is hardware-accelerated again.** On 0.6.0 the box forwarded bridged traffic (fibre to your own router) with the CPU, which capped speed and kept the CPU busy. The hardware path from 0.5 is back. Test build: please report your bridge-mode speeds.
+- **Bridge mode stays hardware-accelerated on the new base.** Bridged traffic (fibre to your own router) runs in hardware as on 0.5, not through the CPU.
 - **Home, Fibre and Quick Setup said "No light from the fibre" on the new base even with a good signal.** The pages still asked the old fibre service for the light level and line state, so they showed "No light" and "No fibre". They now read the fibre status from the new one, and so does the LuCI status page.
 - **Fibre on the new base: the box no longer claims China Telecom style login (LOID) support it doesn't have.** When the provider's equipment asks, it now answers like the older firmware did, as a box without that feature, instead of claiming the feature with no LOID set. If your provider does give you a LOID, enter it in the xPON settings.
 - **Fibre on the new base: the box never sent its serial number and password.** The fibre agent crashed as it started (a lookup table went missing upstream), so the provider's equipment never let the line in. Fixed.
@@ -141,8 +141,6 @@ How this file is kept:
 
 ### Known issues
 - Mesh: pairing over the air needs the new box within reach of the main box (afterwards it can link through an access point).
-- Hardware offload of bridged traffic (bridge mode, IPTV on a LAN port) is off on the new base until its entry format is ported; routed IPv4 and IPv6 are offloaded. Bridged traffic still works, through the CPU.
-- The new base has not been tested on a board or a live fibre line yet.
 
 ## 0.5.1 (2026-11-16)
 
