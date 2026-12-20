@@ -89,9 +89,15 @@ export default {
 				[ a.model, a.link == 'wireless' ? `Wireless${a.signal != null ? `, ${a.signal} dBm` : ''}` : a.via && !/^bh/.test(a.via) && `on this box’s ${portName(a.via)}`,
 					a.link != 'wireless' && a.speed && `${a.speed >= 1000 ? a.speed / 1000 + ' Gbps' : a.speed + ' Mbps'} cable` ].filter(Boolean).join(' · '),
 				a.online && traffic(a.rate),
-				this.clients(a.clients || [], name),
+				h('div', { class: 'space-y-2' }, this.speedLine(a.speedtest), this.clients(a.clients || [], name)),
 				h('div', { class: 'flex gap-2' },
 					a.ip && h('a', { href: `http://${a.ip}/`, target: '_blank', rel: 'noopener', class: 'btn btn-xs btn-ghost' }, icon('external', 'size-4'), 'Open'),
+					a.online && h('button', { class: 'btn btn-xs btn-ghost', disabled: this.testing(a.speedtest), onclick: async ev => {
+						ev.currentTarget.disabled = true;
+						const r = await call('alphawrt.mesh', 'speedtest', { id: a.id }).catch(() => ({}));
+						toast(r.ok ? 'ok' : 'bad', r.ok ? `Testing the link to ${a.name || 'the access point'}: about 30 seconds.` : 'Couldn’t start the speed test.');
+						redraw();
+					} }, icon('speed', 'size-4'), 'Test speed'),
 					h('button', { class: 'btn btn-xs btn-ghost text-error', onclick: () => this.forget(a) }, icon('trash', 'size-4'), 'Forget'))),
 			this.branch(kids(a.id).map(apNode)));
 
@@ -132,6 +138,17 @@ export default {
 		out.push(card('system', 'Mesh settings', null, h('div', { class: 'space-y-3' }, on, auto, ft,
 			h('p', { class: 'text-sm opacity-70' }, 'Access points copy this box’s Wi-Fi names, passwords and hotspot block within 10 seconds of a change. A cable between boxes always beats the wireless link.'))));
 		return out;
+	},
+
+	/* the link speed test: running, or its last result (iperf3, TCP, one stream each way) */
+	testing: t => !!t && [ 'asked', 'running' ].includes(t.state) && Date.now() / 1000 - t.at < 70,
+	speedLine(t) {
+		if (!t) return null;
+		const mb = b => b == null ? '—' : `${Math.round(b / 1e6)} Mbit/s`;
+		const text = this.testing(t) ? 'Speed test running…'
+			: t.state == 'done' ? `Link speed ${ago(Math.max(0, Date.now() / 1000 - t.at))}: ↓ ${mb(t.down)} to it, ↑ ${mb(t.up)} from it`
+			: t.state == 'failed' ? `Speed test failed: ${t.error || 'no result'}` : null;
+		return text && h('p', { class: 'text-sm tabular-nums' + (t.state == 'failed' ? ' text-error' : '') }, text);
 	},
 
 	node(ic, title, status, sub, traf, more, actions) {

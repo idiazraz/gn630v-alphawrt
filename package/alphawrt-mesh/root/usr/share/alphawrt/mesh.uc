@@ -14,6 +14,8 @@ import { readfile, writefile, lsdir, open, popen } from 'fs';
 const RATES = '/tmp/alphawrt-mesh-rates.json';
 export const DIR = '/tmp/alphawrt-mesh', PAIR = DIR + '/pair-until', WINDOW = 120;
 export const LED = '/usr/libexec/alphawrt/mesh-led';
+/* the link speed test's iperf3 port on the main box (not 5201, which a user's own iperf3 may hold) */
+export const SPEED_PORT = 5202;
 export const MAC = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
 export const IPV4 = /^([0-9]{1,3}\.){3}[0-9]{1,3}$/;
 

@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# Mesh link speed test, run on an access point when the main box asks (Mesh
+# page, "Test speed"): iperf3 to the main box's one-off server, 5 s from this
+# box up to the main box, then 5 s down (-R). The result goes in the next
+# report, sent at once. bits/s; empty where a direction got no answer.
+# Usage: mesh-speed <main box IPv4> <port>
+
+gw=$1 port=$2 R=/tmp/alphawrt-mesh-speed.json
+bps() { timeout 20 iperf3 -c "$gw" -p "$port" -t 5 -O 1 -J "$@" 2>/dev/null |
+	jsonfilter -e '@.end.sum_received.bits_per_second' 2>/dev/null | cut -d. -f1; }
+up=$(bps)
+sleep 1
+down=$(bps -R)
+if [ -z "$up$down" ]; then
+	echo '{ "error": "no answer from the main box" }' > $R
+else
+	echo "{ \"up\": ${up:-null}, \"down\": ${down:-null} }" > $R
+fi
+# report now rather than at the next 10 s round
+lock /var/lock/alphawrt-mesh-ap
+/usr/libexec/alphawrt/mesh-ap >/dev/null 2>&1
+lock -u /var/lock/alphawrt-mesh-ap

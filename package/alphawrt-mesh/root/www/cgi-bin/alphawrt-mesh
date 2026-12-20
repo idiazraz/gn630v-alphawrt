@@ -101,6 +101,19 @@ if (!known) {
 }
 if (known != r.token) reply({ state: 'denied' });
 
+/* the link speed test (Mesh page): asked -> the AP runs it -> its result */
+let sf = `${DIR}/speed-${key}.json`, sp = json(readfile(sf) || 'null'), speedtest = null;
+if (sp?.state == 'running' && type(r.speedtest) == 'object') {
+	sp = { state: r.speedtest.error ? 'failed' : 'done', at: time(), up: n(r.speedtest.up), down: n(r.speedtest.down), error: str(r.speedtest.error, 64) };
+	writefile(sf, sprintf('%J', sp));
+}
+else if (sp?.state == 'asked' && sp.at > time() - 40) {
+	speedtest = { port: mesh.SPEED_PORT };
+	writefile(sf, sprintf('%J', { state: 'running', at: time() }));
+}
+else if (sp?.state in [ 'asked', 'running' ] && sp.at < time() - 60)
+	writefile(sf, sprintf('%J', { state: 'failed', at: time(), error: 'no result from the access point' }));
+
 let clients = [];
 for (let x in type(r.clients) == 'array' ? slice(r.clients, 0, 128) : [])
 	if (type(x) == 'object' && match(x.mac || '', MAC))
@@ -147,7 +160,7 @@ for (let f in lsdir(DIR) || []) {
 mesh.nr_set(ubus, nr);
 
 let root = match(readfile('/etc/shadow') || '', /^root:([^:]+):/)?.[1];
-reply({ state: 'ok', name: trim(readfile('/proc/sys/kernel/hostname') || ''), wifi, extras, guest,
+reply({ state: 'ok', name: trim(readfile('/proc/sys/kernel/hostname') || ''), wifi, extras, guest, speedtest,
 	antitether: c.get('alphawrt', 'antitether', 'enabled') == '1',
 	backhaul: c.get('alphawrt', 'mesh', 'bh_key') ? { ssid: c.get('alphawrt', 'mesh', 'bh_ssid'), key: c.get('alphawrt', 'mesh', 'bh_key') } : null,
 	nr, root: r.nopass === true && c.get('alphawrt', sec, 'auto') != '1' && root && root != '*' && root != 'x' ? root : null });

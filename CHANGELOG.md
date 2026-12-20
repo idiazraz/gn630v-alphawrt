@@ -12,6 +12,7 @@ How this file is kept:
 ## Unreleased
 
 ### Added
+- **Mesh link speed test.** "Test speed" on each access point on the Mesh page measures the real speed between the boxes, both ways, over cable or the wireless link (about 30 seconds).
 - **Guest Wi-Fi on mesh access points.** Your guest network now reaches every access point, over cable or the wireless link. Guests still get their address and internet from the main box and can't reach your home network.
 - **Mesh access points carry your extra Wi-Fi names too** (Wi-Fi page, "More Wi-Fi names"), not just the main one, so devices on them keep Wi-Fi all over the house.
 - **Fast roaming (802.11r) in a mesh.** Once an access point has joined, phones move between the boxes without a full reconnect (calls and video don't drop). It's on by default; turn it off on the Mesh page if an old device can't join the Wi-Fi. A single box without access points doesn't use it.

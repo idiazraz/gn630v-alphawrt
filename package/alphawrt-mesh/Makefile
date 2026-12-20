@@ -22,7 +22,7 @@ define Package/alphawrt-mesh
   SECTION:=net
   CATEGORY:=Network
   TITLE:=AlphaWRT mesh: main box and access points
-  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +rpcd-mod-ucode +uhttpd +uclient-fetch +nftables-json +alphawrt-antitether +ucode-mod-uloop
+  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +rpcd-mod-ucode +uhttpd +uclient-fetch +nftables-json +alphawrt-antitether +ucode-mod-uloop +iperf3
   PKGARCH:=all
 endef
 

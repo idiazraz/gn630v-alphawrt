@@ -265,7 +265,9 @@ let report = {
 	rate: mesh.rate('up:' + (port || ''), ups.rx, ups.tx),
 	uptime: (ubus.call('system', 'info') || {}).uptime,
 	clients: slice(mesh.clients(ubus), 0, 128),
-	down
+	down,
+	/* a finished link speed test (mesh-speed), sent until the main box answers */
+	speedtest: json(readfile('/tmp/alphawrt-mesh-speed.json') || 'null')
 };
 let body = '/tmp/alphawrt-mesh-report.json';
 writefile(body, sprintf('%J', report));
@@ -280,6 +282,11 @@ for (let url in [ `https://${up.gw}/cgi-bin/alphawrt-mesh`, `http://${up.gw}/cgi
 unlink(body);
 if (type(reply) != 'object') done({ state: 'none', gw: up.gw, port });
 if (reply.state != 'ok') done({ state: reply.state, gw: up.gw, port });
+if (report.speedtest) unlink('/tmp/alphawrt-mesh-speed.json');
+/* the main box asks for a link speed test: run it apart, it takes ~12 s */
+let spd = reply.speedtest?.port;
+if (type(spd) == 'int' && spd > 1024 && spd < 65536 && system("pgrep -f '[m]esh-speed' >/dev/null") != 0)
+	system(`/usr/libexec/alphawrt/mesh-speed ${up.gw} ${spd} </dev/null >/dev/null 2>&1 &`);
 
 /* the backhaul: link to it when the cable goes, and offer it to the next box */
 let bh = reply.backhaul;
