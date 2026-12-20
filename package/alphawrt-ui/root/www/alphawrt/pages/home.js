@@ -147,7 +147,8 @@ export default {
 				: trafficChart(hist.points, hist.step, { from: Math.max(hist.points[0][0], t - 86400), to: t, avg: 300 }));
 		};
 		const tick = async mode => {
-			if (mode == 'bridge') return;
+			/* no internet of its own in bridge and AP modes (the main box's Mesh page has each AP's traffic) */
+			if (mode == 'bridge' || mode == 'ap') return;
 			const r = await maybe('alphawrt.traffic', 'now', {}, null);
 			if (!r) return;
 			el.classList.remove('hidden');

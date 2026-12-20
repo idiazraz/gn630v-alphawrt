@@ -67,6 +67,7 @@ How this file is kept:
 - **Quick Setup is now one page.** After the first-time setup, Quick Setup shows every setting together with one Save, instead of walking through screen by screen. It no longer asks for a password: first-time setup asks only while the box has none.
 
 ### Fixed
+- A mesh access point's Home page no longer shows an empty "Internet traffic" card; the main box's Mesh page shows each access point's traffic.
 - **Mesh access points blinked the red fibre alarm light**, though they don't use the fibre. It stays off now, as in Router mode.
 - **On a mesh access point, Wi-Fi name and password changes were undone within seconds** (they come from the main box). The Wi-Fi page now shows them read-only and says to change them on the main box; channel and width can still be set there.
 - **Saving a page with nothing changed** no longer shows an error.
