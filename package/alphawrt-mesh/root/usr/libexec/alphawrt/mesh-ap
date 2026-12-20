@@ -361,6 +361,22 @@ if ('guest' in reply) {
 	}
 }
 wifi_changed ||= changed;
+/* the main box's time zone; absent: an older main box */
+let tz = reply.tz, tzv = v => v == null || type(v) == 'string' && length(v) <= 64 && match(v, /^[A-Za-z0-9 _\/+:<>,.-]*$/);
+if (type(tz) == 'object' && tzv(tz.zonename) && tzv(tz.timezone)) {
+	let sys;
+	c.foreach('system', 'system', s => { sys ??= s['.name']; });
+	let tch = false;
+	if (sys) for (let o in [ 'zonename', 'timezone' ]) {
+		if ((c.get('system', sys, o) ?? null) == (tz[o] ?? null)) continue;
+		tz[o] == null ? c.delete('system', sys, o) : c.set('system', sys, o, tz[o]);
+		tch = true;
+	}
+	if (tch) {
+		c.commit('system');
+		system('/etc/init.d/system reload >/dev/null 2>&1');
+	}
+}
 let at = reply.antitether ? '1' : '0';
 if (c.get('alphawrt', 'antitether', 'enabled') != at) {
 	c.get('alphawrt', 'antitether') || c.set('alphawrt', 'antitether', 'antitether');
