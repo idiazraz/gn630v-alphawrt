@@ -200,7 +200,7 @@ export function wifi_main(c, main, ft) {
 		if (!lan_ap(s) || s['.name'] == 'alphawrt_bh') return;
 		let v = { ieee80211k: s.ieee80211k ?? '1', bss_transition: s.bss_transition ?? '1' };
 		if (ft != null) v.ieee80211r = ft ? '1' : null;
-		if (main && radio && s.device == radio)
+		if (main && radio && s.device == radio && !match(s['.name'], /^extra[1-4]_/))
 			v = { ...v, multi_ap: '2', wps_pushbutton: '1',
 				multi_ap_backhaul_ssid: c.get('alphawrt', 'mesh', 'bh_ssid'), multi_ap_backhaul_key: c.get('alphawrt', 'mesh', 'bh_key') };
 		ch = ensure(c, 'wireless', s['.name'], 'wifi-iface', v) || ch;

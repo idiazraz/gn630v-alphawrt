@@ -52,7 +52,9 @@ export default {
 		const together = toggle('Same name and password on both bands', st.same_name, 'Phones and laptops pick the faster band by themselves.');
 		const pw = (label, value, sec) => field(label, { value: value || '', password: true, autocomplete: 'new-password',
 			hint: sec == 'wpa3' ? '8 to 63 characters. WPA3 only: older devices may not connect.' : sec == 'wpa2-wpa3' ? '8 to 63 characters. If a printer or older device won’t connect, choose WPA2 only.' : '8 to 63 characters.' });
-		const shared = { ssid: field('Network name', { value: bands[0].ssid || '', maxlength: 32 }), key: pw('Password', bands[0].key),
+		/* the out-of-box names ("AlphaWRT <model> 2.4G" / "… 5G"): one name without "2.4G" */
+		const m = /^(AlphaWRT .+) 2\.4G$/.exec(bands[0].ssid || ''), oneName = m && bands[1]?.ssid == `${m[1]} 5G` ? m[1] : bands[0].ssid;
+		const shared = { ssid: field('Network name', { value: oneName || '', maxlength: 32 }), key: pw('Password', bands[0].key),
 			sec: choice('Security', SECURITY, secOf(bands[0].security)) };
 
 		const per = bands.map(b => {
@@ -197,6 +199,8 @@ export default {
 				ops.push([ 'set', 'wireless', name, { device: b.radio, mode: 'ap', network: lanNet, ssid, key, encryption: ENCRYPTION[sec],
 					disabled: on ? '0' : '1', ieee80211k: '1', bss_transition: '1' }, 'wifi-iface' ]);
 				ops.push([ 'unset', 'wireless', name, 'ieee80211w' ]);
+				/* fast roaming as the main name has it (the mesh turns that on) */
+				ops.push(uci.get('wireless', b.iface, 'ieee80211r') == '1' ? [ 'set', 'wireless', name, { ieee80211r: '1' } ] : [ 'unset', 'wireless', name, 'ieee80211r' ]);
 			}
 		});
 		for (const x of st.extras || []) for (const b of x.bands || []) {

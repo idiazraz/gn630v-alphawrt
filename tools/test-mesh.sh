@@ -150,6 +150,14 @@ $D mesh-main ucode -e "$RPC m.set.call({ args: { ft: false } });"; $D mesh-main 
 r0="$($D mesh-main uci -q get wireless.default_radio0.ieee80211r)$($D mesh-ap uci -q get wireless.default_radio1.ieee80211r)"
 $D mesh-main ucode -e "$RPC m.set.call({ args: { ft: true } });"; $D mesh-main /usr/libexec/alphawrt/mesh-ap >/dev/null; run_ap >/dev/null
 [ "$r1" = 1111 ] && [ -z "$r0" ] && ok "802.11r on with an approved AP and copied to it; toggle turns it off on both" || bad "11r: on=$r1 off=$r0"
+# extra Wi-Fi names: copied to the AP by name, not offered for WPS, removed when the main box drops them
+$D mesh-main sh -c 'uci set wireless.extra1_5g=wifi-iface; uci set wireless.extra1_5g.device=radio1; uci set wireless.extra1_5g.mode=ap; uci set wireless.extra1_5g.network=lan; uci set wireless.extra1_5g.ssid=Tamu; uci set wireless.extra1_5g.key=tamu12345; uci set wireless.extra1_5g.encryption=psk2; uci commit wireless'
+$D mesh-main /usr/libexec/alphawrt/mesh-ap >/dev/null; run_ap >/dev/null
+x1="$($D mesh-ap uci -q get wireless.extra1_5g.ssid)/$($D mesh-ap uci -q get wireless.extra1_5g.device)/$($D mesh-ap uci -q get wireless.default_radio1.ssid)/$($D mesh-main uci -q get wireless.extra1_5g.wps_pushbutton)"
+run_ap >/dev/null; x2=$($D mesh-ap cat /tmp/alphawrt-mesh-ap.json | grep -o '"synced": [a-z]*')
+$D mesh-main sh -c 'uci delete wireless.extra1_5g; uci commit wireless'; run_ap >/dev/null
+x3=$($D mesh-ap uci -q get wireless.extra1_5g)
+[ "$x1" = "Tamu/radio1/Rumah Sewa 5G/" ] && [ "$x2" = '"synced": false' ] && [ -z "$x3" ] && ok "extra Wi-Fi names copied to the AP (not WPS), steady, removed with the main box's" || bad "extras: $x1 | $x2 | $x3"
 $D mesh-ap grep -q '^root:\$1\$abcdefgh' /etc/shadow && ok "AP without a password took main's" || bad "root hash: $($D mesh-ap grep ^root: /etc/shadow | cut -c1-12)"
 $D mesh-main sh -c 'echo "{\"id\":\"02:00:00:00:00:99\",\"seen\":$(date +%s),\"nr\":[[\"02:00:00:00:00:99\",\"Rumah Sewa\",\"0000ab\"],[\"02:00:00:00:00:98\",\"Other\",\"0000ef\"]]}" > /tmp/alphawrt-mesh/020000000099.json'
 run_ap >/dev/null

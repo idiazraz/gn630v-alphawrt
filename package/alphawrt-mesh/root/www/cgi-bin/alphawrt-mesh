@@ -109,11 +109,18 @@ writefile(`${DIR}/${key}.json`, sprintf('%J', { ...info,
 	nr: filter(type(r.nr) == 'array' ? slice(r.nr, 0, 8) : [], mesh.nr_ok),
 	down: filter(type(r.down) == 'array' ? slice(r.down, 0, 64) : [], m => match(m || '', MAC)) }));
 
-/* this box's Wi-Fi on the LAN, one per band */
-let wifi = {};
+/* this box's Wi-Fi on the LAN, one per band, and the extra names on the
+ * LAN (the Wi-Fi page's extra<N>_<band>), copied by name */
+const EXTRA = /^extra[1-4]_(2g|5g)$/;
+let wifi = {}, extras = {};
 c.foreach('wireless', 'wifi-iface', s => {
 	let band = c.get('wireless', s.device, 'band');
-	if (s['.name'] == 'alphawrt_bh' || s.mode != 'ap' || !band || wifi[band] || !(s.network == 'lan' || type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
+	if (s['.name'] == 'alphawrt_bh' || s.mode != 'ap' || !band || !(s.network == 'lan' || type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
+	if (match(s['.name'], EXTRA)) {
+		extras[s['.name']] = { ssid: s.ssid, key: s.key, encryption: s.encryption, disabled: s.disabled == '1' ? '1' : null, ieee80211r: s.ieee80211r == '1' ? '1' : null };
+		return;
+	}
+	if (wifi[band]) return;
 	wifi[band] = { ssid: s.ssid, key: s.key, encryption: s.encryption, disabled: s.disabled == '1' || c.get('wireless', s.device, 'disabled') == '1' ? '1' : null,
 		ieee80211r: s.ieee80211r == '1' ? '1' : null };
 });
@@ -127,7 +134,7 @@ for (let f in lsdir(DIR) || []) {
 mesh.nr_set(ubus, nr);
 
 let root = match(readfile('/etc/shadow') || '', /^root:([^:]+):/)?.[1];
-reply({ state: 'ok', name: trim(readfile('/proc/sys/kernel/hostname') || ''), wifi,
+reply({ state: 'ok', name: trim(readfile('/proc/sys/kernel/hostname') || ''), wifi, extras,
 	antitether: c.get('alphawrt', 'antitether', 'enabled') == '1',
 	backhaul: c.get('alphawrt', 'mesh', 'bh_key') ? { ssid: c.get('alphawrt', 'mesh', 'bh_ssid'), key: c.get('alphawrt', 'mesh', 'bh_key') } : null,
 	nr, root: r.nopass === true && c.get('alphawrt', sec, 'auto') != '1' && root && root != '*' && root != 'x' ? root : null });

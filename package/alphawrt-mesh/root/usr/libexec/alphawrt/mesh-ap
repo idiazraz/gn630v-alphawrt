@@ -293,7 +293,7 @@ if (match(reply.root || '', /^\$[0-9a-z]+\$[A-Za-z0-9.\/$=+-]{8,200}$/) && match
 /* the main box's Wi-Fi, matched by band */
 let changed = false, wifi = reply.wifi || {};
 c.foreach('wireless', 'wifi-iface', s => {
-	if (s['.name'] == 'alphawrt_bh' || s.mode != 'ap' || s.network != 'lan' && !(type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
+	if (s['.name'] == 'alphawrt_bh' || match(s['.name'], /^extra[1-4]_(2g|5g)$/) || s.mode != 'ap' || s.network != 'lan' && !(type(s.network) == 'array' && index(s.network, 'lan') >= 0)) return;
 	let w = wifi[c.get('wireless', s.device, 'band')];
 	if (!w) return;
 	for (let o in [ 'ssid', 'key', 'encryption', 'disabled', 'ieee80211r' ]) {
@@ -303,6 +303,20 @@ c.foreach('wireless', 'wifi-iface', s => {
 		changed = true;
 	}
 });
+/* the main box's extra Wi-Fi names, same section names; none it doesn't have */
+if (type(reply.extras) == 'object') {
+	let radio = {}, sv = v => type(v) == 'string' && length(v) <= 64 ? v : null;
+	c.foreach('wireless', 'wifi-device', d => { radio[d.band] ??= d['.name']; });
+	for (let n, w in reply.extras) {
+		let band = match(n, /^extra[1-4]_(2g|5g)$/)?.[1];
+		if (!band || !radio[band] || type(w) != 'object' || !sv(w.ssid) || length(w.ssid) > 32) continue;
+		changed = mesh.ensure(c, 'wireless', n, 'wifi-iface', { device: radio[band], mode: 'ap', network: 'lan', ssid: w.ssid,
+			key: sv(w.key), encryption: sv(w.encryption), disabled: w.disabled == '1' ? '1' : null, ieee80211r: w.ieee80211r == '1' ? '1' : null }) || changed;
+	}
+	let gone = [];
+	c.foreach('wireless', 'wifi-iface', s => { if (match(s['.name'], /^extra[1-4]_(2g|5g)$/) && !reply.extras[s['.name']]) push(gone, s['.name']); });
+	for (let n in gone) { c.delete('wireless', n); changed = true; }
+}
 wifi_changed ||= changed;
 let at = reply.antitether ? '1' : '0';
 if (c.get('alphawrt', 'antitether', 'enabled') != at) {
