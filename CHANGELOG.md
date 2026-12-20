@@ -9,6 +9,11 @@ How this file is kept:
 - The groups are **Added**, **Changed**, **Fixed** and **Known issues**. Lines say what the user sees, not how the code does it. A line ends with the GitHub issue it closes, if any.
 - At a release, **Unreleased** becomes `## <version> (<date>)`, and the release notes' "What's new" section is copied from it.
 
+## Unreleased
+
+### Fixed
+- System page: the list of access points whose firmware update failed shows as a proper bulleted list.
+
 ## 0.7.0 (2026-12-20)
 
 ### Added
