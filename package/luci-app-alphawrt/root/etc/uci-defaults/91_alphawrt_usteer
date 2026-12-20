@@ -1,10 +1,16 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 Razman Zaidi
-# usteer (band steering) on a single box: no AP-to-AP traffic on the LAN.
-# Its own defaults do the steering (5 GHz every 30 s, signal above -60 dBm).
+# usteer (band steering). Its own defaults do the steering (5 GHz every
+# 30 s, signal above -60 dBm). It talks to the usteer of other AlphaWRT
+# boxes on the LAN (a mesh) so it can fill each Wi-Fi's 802.11k neighbour
+# list with theirs: in local mode it rewrote that list empty every second,
+# wiping the one the mesh sets. Over IPv6 link-local multicast, because its
+# IPv4 broadcast leaves an AP from the 192.168.254.1 backup address, which
+# the AP drops on its uplink.
 
 uci -q get usteer.@usteer[0] >/dev/null || exit 0
-uci set usteer.@usteer[0].local_mode=1
+uci set usteer.@usteer[0].local_mode=0
+uci set usteer.@usteer[0].ipv6=1
 uci commit usteer
 exit 0

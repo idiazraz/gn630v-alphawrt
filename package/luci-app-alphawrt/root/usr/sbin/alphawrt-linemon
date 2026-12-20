@@ -214,6 +214,7 @@ while :; do
 		eval "$(echo "$s" | jsonfilter -e 'st=@.status.state' -e 'rx=@.status.bosa_rx_power_nw' \
 			-e 'tx=@.status.bosa_tx_power_nw' -e 'bias=@.status.bosa_bias_ua' -e 'temp=@.status.bosa_temperature_mc' 2>/dev/null)"
 	fi
+	rxread=$rx
 	st=${st:-0} rx=${rx:-0} tx=${tx:-0} bias=${bias:-0} temp=${temp:-0}
 
 	while read -r t u k a; do
@@ -251,9 +252,14 @@ while :; do
 	trim
 	state=$st
 
-	# below the OLT's (or the box's own -28 dBm) lower light threshold
-	w=$(awk -v p=$rx -v lo=$lo 'BEGIN { print (p > 0 && 100 * log(p / 1e6) / log(10) < lo) ? 1 : 0 }')
-	[ "$w" != "$weak" ] && { [ -n "$weak" ] && [ "$w" = 1 ] && ev "light is weak: $(dbm $rx)"; weak=$w; }
+	# below the OLT's (or the box's own -28 dBm) lower light threshold.
+	# Note: the BOSA reads about -40 dBm (100 nW) with no fibre at all, and a
+	# failed read gives nothing: neither is weak light, and counting them
+	# made the flag flap and log "light is weak" every few seconds.
+	if [ -n "$rxread" ]; then
+		w=$(awk -v p=$rx -v lo=$lo 'BEGIN { print (p >= 316 && 100 * log(p / 1e6) / log(10) < lo) ? 1 : 0 }')
+		[ "$w" != "$weak" ] && { [ -n "$weak" ] && [ "$w" = 1 ] && ev "light is weak: $(dbm $rx)"; weak=$w; }
+	fi
 
 	# Counters jump while the receiver locks on after boot or a LOS: that
 	# burst isn't line damage, so the first 30 s of O5 only move the base.
