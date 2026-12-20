@@ -9,7 +9,7 @@ How this file is kept:
 - The groups are **Added**, **Changed**, **Fixed** and **Known issues**. Lines say what the user sees, not how the code does it. A line ends with the GitHub issue it closes, if any.
 - At a release, **Unreleased** becomes `## <version> (<date>)`, and the release notes' "What's new" section is copied from it.
 
-## Unreleased
+## 0.7.0 (2026-12-20)
 
 ### Added
 - **Mesh link speed test.** "Test speed" on each access point on the Mesh page measures the real speed between the boxes, both ways, over cable or the wireless link (about 30 seconds).
