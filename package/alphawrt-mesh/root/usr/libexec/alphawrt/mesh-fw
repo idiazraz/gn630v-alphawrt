@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# A mesh access point fetching the firmware its main box offers (mesh-ap
+# starts it): download, check the checksum the main box sent and that the
+# image is for this box (sysupgrade --test). The result is in STATE for
+# mesh-ap to report; mesh-ap installs it when the main box says go.
+#   mesh-fw <url> <sha256> <offer id>
+STATE=/tmp/alphawrt-mesh-fw.json FILE=/tmp/alphawrt-mesh-fw.bin
+url=$1 sum=$2 id=$3
+st() { printf '{ "id": "%s", "state": "%s", "error": "%s" }\n' "$id" "$1" "$2" > "$STATE"; }
+fail() { rm -f "$FILE"; st failed "$1"; logger -t alphawrt-mesh "firmware from the main box: $1"; exit 1; }
+
+st downloading
+rm -f "$FILE"
+uclient-fetch -q -T 60 --no-check-certificate -O "$FILE" "$url" 2>/dev/null || fail "download failed"
+[ "$(sha256sum "$FILE" | cut -d' ' -f1)" = "$sum" ] || fail "checksum mismatch"
+/sbin/sysupgrade --test "$FILE" >/dev/null 2>&1 || fail "not an image for this box"
+st ready
+logger -t alphawrt-mesh "firmware from the main box downloaded and checked"

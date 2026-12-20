@@ -12,6 +12,7 @@ How this file is kept:
 ## 0.7.0 (2026-12-20)
 
 ### Added
+- **Access points update with the main box.** When you install new firmware on the main box (System page), its mesh access points of the same model get the same file from it, check it and install it first, keeping their settings. The Mesh page shows which AlphaWRT version each access point runs. Access points still on a test build before 0.7.0 are updated on their own System page once.
 - **Mesh link speed test.** "Test speed" on each access point on the Mesh page measures the real speed between the boxes, both ways, over cable or the wireless link (about 30 seconds).
 - **Guest Wi-Fi on mesh access points.** Your guest network now reaches every access point, over cable or the wireless link. Guests still get their address and internet from the main box and can't reach your home network.
 - **Mesh access points carry your extra Wi-Fi names too** (Wi-Fi page, "More Wi-Fi names"), not just the main one, so devices on them keep Wi-Fi all over the house.

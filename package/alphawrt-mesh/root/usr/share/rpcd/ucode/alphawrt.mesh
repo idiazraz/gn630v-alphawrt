@@ -14,15 +14,20 @@
  *   pair     open the 120 s pairing window (same as holding WPS 5 s)
  *   speedtest { id }   test the link to an online AP (iperf3, ~30 s); the
  *            result shows in status as aps[].speedtest
+ *   fw_offer { go, cancel }  the System page's "access points too": offer
+ *            /tmp/firmware.bin to the online APs of this model (they fetch
+ *            it from alphawrt-mesh and check it), then { go } lets them
+ *            install it, before this box installs it itself
+ *   fw_status  each offered AP's download state (fw.json, aps[].fwget)
  * Rates are bit/s, [ down, up ].
  */
 
-import { readfile, writefile, unlink, lsdir } from 'fs';
+import { readfile, writefile, unlink, lsdir, popen, stat } from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 import * as mesh from '/usr/share/alphawrt/mesh.uc';
 
-const DIR = '/tmp/alphawrt-mesh', ONLINE = 35;
+const DIR = '/tmp/alphawrt-mesh', ONLINE = 35, FW = '/tmp/firmware.bin', OFFER = DIR + '/fw.json';
 const read = f => json(readfile(f) || 'null');
 const key = id => replace(id, /:/g, '');
 
@@ -60,6 +65,16 @@ function status(ubus) {
 		clients: mesh.clients(ubus), aps, pending };
 	mesh.save_rates();
 	return st;
+}
+
+/* the approved APs online now that run this box's model: the ones an offer reaches */
+function fw_targets() {
+	let c = cursor(), model = connect().call('system', 'board')?.model, out = [], now = time();
+	c.foreach('alphawrt', 'meshpeer', s => {
+		let r = read(`${DIR}/${key(s.id)}.json`);
+		if (r?.seen > now - ONLINE && r.model == model) push(out, r);
+	});
+	return out;
 }
 
 function peer(c, id) {
@@ -128,6 +143,40 @@ return {
 				system(`start-stop-daemon -S -b -x /usr/bin/timeout -- 60 iperf3 -s -p ${mesh.SPEED_PORT}`);
 				return { ok: true };
 			}
+		},
+		fw_offer: {
+			args: { go: false, cancel: false },
+			call: function(req) {
+				if (req.args.cancel) { unlink(OFFER); return { ok: true }; }
+				let o = read(OFFER);
+				if (req.args.go) {
+					if (!o) return { ok: false, error: 'no offer' };
+					writefile(OFFER, sprintf('%J', { ...o, go: true, at: time() }));
+					return { ok: true };
+				}
+				let p = popen(`sha256sum ${FW} 2>/dev/null`), sum = match(p.read('all') || '', /^[0-9a-f]{64}/)?.[0];
+				p.close();
+				let size = stat(FW)?.size;
+				if (!sum || !size) return { ok: false, error: 'no firmware file' };
+				let aps = fw_targets();
+				writefile(OFFER, sprintf('%J', { id: mesh.rand_hex(8), sha256: sum, size, at: time(), go: false, aps: map(aps, a => a.id) }));
+				return { ok: true, aps: map(aps, a => ({ id: a.id, name: a.name })) };
+			}
+		},
+		fw_status: {
+			call: function() {
+				let o = read(OFFER), out = [];
+				for (let id in o?.aps || []) {
+					let r = read(`${DIR}/${key(id)}.json`) || {};
+					let g = r.fwget?.id == o.id ? r.fwget : null;
+					push(out, { id, name: r.name, online: r.seen > time() - ONLINE, state: g?.state || 'waiting', error: g?.error });
+				}
+				return { offer: o ? { id: o.id, go: o.go } : null, aps: out };
+			}
+		},
+		/* how many APs an offer would reach, for the System page */
+		fw_targets: {
+			call: () => ({ aps: map(fw_targets(), a => ({ id: a.id, name: a.name, fw: a.fw })) })
 		},
 		pair: {
 			call: function() {

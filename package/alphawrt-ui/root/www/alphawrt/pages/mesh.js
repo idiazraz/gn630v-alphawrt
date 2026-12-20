@@ -86,7 +86,7 @@ export default {
 		const apNode = a => h('li', { class: 'mt-3' },
 			this.node(a.online ? 'mesh' : 'off', a.name || 'Access point',
 				a.online ? badge('ok', 'Online') : badge('warn', a.seen ? `Offline, seen ${ago(Date.now() / 1000 - a.seen)}` : 'Not seen yet'),
-				[ a.model, a.link == 'wireless' ? `Wireless${a.signal != null ? `, ${a.signal} dBm` : ''}` : a.via && !/^bh/.test(a.via) && `on this box’s ${portName(a.via)}`,
+				[ a.model, a.fw && `AlphaWRT ${a.fw}`, a.link == 'wireless' ? `Wireless${a.signal != null ? `, ${a.signal} dBm` : ''}` : a.via && !/^bh/.test(a.via) && `on this box’s ${portName(a.via)}`,
 					a.link != 'wireless' && a.speed && `${a.speed >= 1000 ? a.speed / 1000 + ' Gbps' : a.speed + ' Mbps'} cable` ].filter(Boolean).join(' · '),
 				a.online && traffic(a.rate),
 				h('div', { class: 'space-y-2' }, this.speedLine(a.speedtest), this.clients(a.clients || [], name)),

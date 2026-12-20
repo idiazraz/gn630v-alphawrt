@@ -58,7 +58,9 @@
 					"status"
 				],
 				"alphawrt.mesh": [
-					"status"
+					"status",
+					"fw_targets",
+					"fw_status"
 				],
 				"alphawrt.fibre": [
 					"status",
@@ -186,7 +188,9 @@
 					"approve",
 					"forget",
 					"set",
-					"pair"
+					"pair",
+					"speedtest",
+					"fw_offer"
 				],
 				"alphawrt-pihole": [
 					"set",

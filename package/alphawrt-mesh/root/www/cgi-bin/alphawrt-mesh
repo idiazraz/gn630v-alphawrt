@@ -19,11 +19,15 @@
  * Limit (accepted, user 2026-12-19): "on a cable" is what the AP reports; a
  * LAN device faking an AP report gets the Wi-Fi password. Wi-Fi clients of
  * this box are refused (their MAC is on a Wi-Fi port here).
+ * Firmware: while the System page offers this box's new image to the APs
+ * (alphawrt.mesh fw_offer), an approved AP of this model gets { fw } in the
+ * answer and fetches the image with GET ?fw=<offer id>; it reports how that
+ * went as fwget. The image is the same public file the owner uploaded.
  * An approved AP is known by the token it sent when it was approved
  * (uci alphawrt.ap_<id>). Only a box that routes (not AP or bridge mode) answers.
  */
 
-import { stdin, readfile, writefile, mkdir, lsdir, stat, unlink } from 'fs';
+import { stdin, stdout, readfile, writefile, mkdir, lsdir, stat, unlink, open } from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 import * as mesh from '/usr/share/alphawrt/mesh.uc';
@@ -32,6 +36,20 @@ const DIR = mesh.DIR, MAC = mesh.MAC;
 
 function reply(o) {
 	print('Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n', sprintf('%J', o), '\n');
+	exit(0);
+}
+
+const FW = '/tmp/firmware.bin', OFFER = DIR + '/fw.json', OFFER_AGE = 900;
+const offer = () => { let o = json(readfile(OFFER) || 'null'); return o?.at > time() - OFFER_AGE ? o : null; };
+
+/* an AP fetching the offered image */
+if (getenv('REQUEST_METHOD') == 'GET') {
+	let o = offer(), want = match(getenv('QUERY_STRING') || '', /^fw=([0-9a-f]{16})$/)?.[1], f = o && want == o.id && open(FW);
+	if (!f) { print('Status: 404 Not Found\r\nContent-Type: text/plain\r\n\r\nno such firmware\n'); exit(0); }
+	print(`Status: 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: ${o.size}\r\nCache-Control: no-store\r\n\r\n`);
+	stdout.flush();
+	for (let b; length(b = f.read(65536) || ''); ) stdout.write(b);
+	f.close();
 	exit(0);
 }
 
@@ -122,7 +140,8 @@ writefile(`${DIR}/${key}.json`, sprintf('%J', { ...info,
 	ip: str(r.ip, 40), port: str(r.port, 16), speed: n(r.speed), rate: pair(r.rate), uptime: n(r.uptime), clients,
 	link: r.link in [ 'cable', 'wireless' ] ? r.link : null, signal: n(r.signal),
 	nr: filter(type(r.nr) == 'array' ? slice(r.nr, 0, 8) : [], mesh.nr_ok),
-	down: filter(type(r.down) == 'array' ? slice(r.down, 0, 64) : [], m => match(m || '', MAC)) }));
+	down: filter(type(r.down) == 'array' ? slice(r.down, 0, 64) : [], m => match(m || '', MAC)),
+	fwget: type(r.fwget) == 'object' && match(r.fwget.id || '', /^[0-9a-f]{16}$/) ? { id: r.fwget.id, state: str(r.fwget.state, 16), error: str(r.fwget.error, 120) } : null }));
 
 /* this box's Wi-Fi on the LAN, one per band, and the extra names on the
  * LAN (the Wi-Fi page's extra<N>_<band>), copied by name */
@@ -159,11 +178,15 @@ for (let f in lsdir(DIR) || []) {
 }
 mesh.nr_set(ubus, nr);
 
+/* the firmware on offer, to the APs it was offered to */
+let o = offer(), fw = o && index(o.aps || [], r.id) >= 0
+	? { id: o.id, sha256: o.sha256, size: o.size, path: `/cgi-bin/alphawrt-mesh?fw=${o.id}`, go: o.go === true } : null;
+
 let root = match(readfile('/etc/shadow') || '', /^root:([^:]+):/)?.[1];
 /* the time zone, so the APs' clocks and logs read like this box's */
 let tz = null;
 c.foreach('system', 'system', s => { tz ??= s.zonename || s.timezone ? { zonename: s.zonename, timezone: s.timezone } : null; });
-reply({ state: 'ok', name: trim(readfile('/proc/sys/kernel/hostname') || ''), wifi, extras, guest, speedtest, tz,
+reply({ state: 'ok', name: trim(readfile('/proc/sys/kernel/hostname') || ''), wifi, extras, guest, speedtest, tz, fw,
 	antitether: c.get('alphawrt', 'antitether', 'enabled') == '1',
 	backhaul: c.get('alphawrt', 'mesh', 'bh_key') ? { ssid: c.get('alphawrt', 'mesh', 'bh_ssid'), key: c.get('alphawrt', 'mesh', 'bh_key') } : null,
 	nr, root: r.nopass === true && c.get('alphawrt', sec, 'auto') != '1' && root && root != '*' && root != 'x' ? root : null });
