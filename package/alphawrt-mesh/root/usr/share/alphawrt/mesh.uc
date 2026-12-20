@@ -172,7 +172,8 @@ export function ensure(c, conf, sec, stype, vals) {
 	let ch = false;
 	if (c.get(conf, sec) != stype) { c.set(conf, sec, stype); ch = true; }
 	for (let k, v in vals) {
-		if (v == null ? c.get(conf, sec, k) == null : c.get(conf, sec, k) == v) continue;
+		let cur = c.get(conf, sec, k);
+		if (v == null ? cur == null : type(v) == 'array' ? type(cur) == 'array' && join(' ', cur) == join(' ', v) : cur == v) continue;
 		v == null ? c.delete(conf, sec, k) : c.set(conf, sec, k, v);
 		ch = true;
 	}
@@ -194,6 +195,36 @@ export function radio5(c) {
  * so every box with the same Wi-Fi gets the same ones. Main box:
  * the hidden 5 GHz backhaul (multi-AP, 4addr) and its 5 GHz LAN Wi-Fi handing
  * the backhaul out by WPS while a pairing window is open. True if changed. */
+/* one agent round now, after a change it acts on (an AP approved or
+ * forgotten, a setting, the guest network made): on the main box the agent
+ * runs once, at start */
+export function kick() {
+	system('(sleep 1; /usr/libexec/alphawrt/mesh-ap) </dev/null >/dev/null 2>&1 &');
+}
+
+/* Guest Wi-Fi on the access points: guest frames cross br-lan between the
+ * boxes tagged with this VLAN, over cable or the wireless link alike. Each
+ * box puts br-lan.<vid> in its guest bridge; only the main box has an
+ * address, DHCP and the guest firewall there, so an AP's guests are the main
+ * box's guests. */
+export const GUEST_VID = '3999';
+export function guest_vlan(c, on) {
+	let dev = `br-lan.${GUEST_VID}`, ch = on
+		? ensure(c, 'network', 'alphawrt_gvlan', 'device', { type: '8021q', ifname: 'br-lan', vid: GUEST_VID, name: dev })
+		: !!c.get('network', 'alphawrt_gvlan') && (c.delete('network', 'alphawrt_gvlan'), true);
+	/* the guest bridge: br-lan.<vid> a port of it or not */
+	let br = c.get('network', 'guest', 'device');
+	c.foreach('network', 'device', s => {
+		if (s.type != 'bridge' || s.name != br) return;
+		let ports = filter(type(s.ports) == 'array' ? s.ports : s.ports ? split(s.ports, ' ') : [], p => p != dev);
+		if (on) push(ports, dev);
+		if (join(' ', ports) == join(' ', type(s.ports) == 'array' ? s.ports : s.ports ? split(s.ports, ' ') : [])) return;
+		length(ports) ? c.set('network', s['.name'], 'ports', ports) : c.delete('network', s['.name'], 'ports');
+		ch = true;
+	});
+	return ch;
+}
+
 export function wifi_main(c, main, ft) {
 	let ch = false, radio = radio5(c);
 	c.foreach('wireless', 'wifi-iface', s => {

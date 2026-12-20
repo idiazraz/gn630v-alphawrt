@@ -62,6 +62,13 @@ if (mode != 'ap') {
 	c.foreach('alphawrt', 'meshpeer', s => { if (s.token) ft = true; });
 	ft = ft && main && c.get('alphawrt', 'mesh', 'ft') != '0';
 	wifi_changed = mesh.wifi_main(c, main, ft) | mesh.bh_bss(c, cr, main);
+	/* the guest network reaches the access points (same test as ft, without the setting) */
+	let peers = false;
+	c.foreach('alphawrt', 'meshpeer', s => { if (s.token) peers = true; });
+	if (mesh.guest_vlan(c, main && peers && !!c.get('network', 'guest'))) {
+		c.commit('network');
+		system('ubus call network reload');
+	}
 	if (!main && c.get('wireless', 'alphawrt_bh')) wifi_changed = mesh.ensure(c, 'wireless', 'alphawrt_bh', 'wifi-iface', { disabled: '1' }) || wifi_changed;
 	if (c.get('wireless', 'alphawrt_bhsta')) { c.delete('wireless', 'alphawrt_bhsta'); wifi_changed = true; }
 	done({ state: 'off' });
@@ -316,6 +323,35 @@ if (type(reply.extras) == 'object') {
 	let gone = [];
 	c.foreach('wireless', 'wifi-iface', s => { if (match(s['.name'], /^extra[1-4]_(2g|5g)$/) && !reply.extras[s['.name']]) push(gone, s['.name']); });
 	for (let n in gone) { c.delete('wireless', n); changed = true; }
+}
+/* the main box's guest Wi-Fi: same names, on a guest bridge whose only
+ * other port is the guest VLAN to the main box (no address, no DHCP here).
+ * guest null: the main box has none, so none here; absent: an older main box */
+if ('guest' in reply) {
+	let g = type(reply.guest) == 'object' && type(reply.guest.wifi) == 'object' ? reply.guest.wifi : null;
+	let radio = {}, sv = v => type(v) == 'string' && length(v) <= 64 ? v : null, nch = false;
+	c.foreach('wireless', 'wifi-device', d => { radio[d.band] ??= d['.name']; });
+	if (g) {
+		nch = mesh.ensure(c, 'network', 'guest_dev', 'device', { type: 'bridge', name: 'br-guest' }) | 
+			mesh.ensure(c, 'network', 'guest', 'interface', { proto: 'none', device: 'br-guest', ipaddr: null, netmask: null });
+		nch = mesh.guest_vlan(c, true) || nch;
+	}
+	else {
+		nch = mesh.guest_vlan(c, false);
+		for (let s in [ 'guest', 'guest_dev' ]) if (c.get('network', s)) { c.delete('network', s); nch = true; }
+	}
+	for (let band in [ '2g', '5g' ]) {
+		let n = `guest_${band}`, w = g?.[band];
+		if (type(w) == 'object' && radio[band] && sv(w.ssid) && length(w.ssid) <= 32)
+			changed = mesh.ensure(c, 'wireless', n, 'wifi-iface', { device: radio[band], mode: 'ap', network: 'guest', ssid: w.ssid,
+				key: sv(w.key), encryption: sv(w.encryption), isolate: '1', ieee80211k: '1', bss_transition: '1',
+				disabled: w.disabled == '1' ? '1' : null }) || changed;
+		else if (c.get('wireless', n)) { c.delete('wireless', n); changed = true; }
+	}
+	if (nch) {
+		c.commit('network');
+		system('ubus call network reload');
+	}
 }
 wifi_changed ||= changed;
 let at = reply.antitether ? '1' : '0';

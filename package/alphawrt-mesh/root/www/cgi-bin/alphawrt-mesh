@@ -68,6 +68,7 @@ if (!known) {
 		(info.name || old.name) && c.set('alphawrt', sec, 'name', info.name || old.name);
 		old.auto && c.set('alphawrt', sec, 'auto', old.auto);
 		c.commit('alphawrt');
+		mesh.kick();
 		if (match(old.id || '', MAC)) unlink(`${DIR}/${replace(old.id, /:/g, '')}.json`);
 		known = r.token;
 	}
@@ -85,6 +86,7 @@ if (!known) {
 		 * root password hash (any LAN device can claim to be a cabled AP) */
 		!window && c.set('alphawrt', sec, 'auto', '1');
 		c.commit('alphawrt');
+		mesh.kick();
 		system(`rm -f ${DIR}/pending/${key}.json`);
 		if (window) system(`${mesh.LED} joined </dev/null >/dev/null 2>&1 &`);
 		known = r.token;
@@ -125,6 +127,17 @@ c.foreach('wireless', 'wifi-iface', s => {
 		ieee80211r: s.ieee80211r == '1' ? '1' : null };
 });
 
+/* the guest Wi-Fi (guest_<band>), for APs to offer on the guest VLAN; null: none */
+let guest = null;
+if (c.get('network', 'guest')) {
+	guest = { wifi: {} };
+	c.foreach('wireless', 'wifi-iface', s => {
+		let band = c.get('wireless', s.device, 'band');
+		if (s.network != 'guest' || s['.name'] != `guest_${band}`) return;
+		guest.wifi[band] = { ssid: s.ssid, key: s.key, encryption: s.encryption, disabled: s.disabled == '1' || c.get('wireless', s.device, 'disabled') == '1' ? '1' : null };
+	});
+}
+
 /* 802.11k: every box's Wi-Fi, this one's included; this box learns the APs' too */
 let ubus = connect(), nr = mesh.nr_own(ubus), now = time();
 for (let f in lsdir(DIR) || []) {
@@ -134,7 +147,7 @@ for (let f in lsdir(DIR) || []) {
 mesh.nr_set(ubus, nr);
 
 let root = match(readfile('/etc/shadow') || '', /^root:([^:]+):/)?.[1];
-reply({ state: 'ok', name: trim(readfile('/proc/sys/kernel/hostname') || ''), wifi, extras,
+reply({ state: 'ok', name: trim(readfile('/proc/sys/kernel/hostname') || ''), wifi, extras, guest,
 	antitether: c.get('alphawrt', 'antitether', 'enabled') == '1',
 	backhaul: c.get('alphawrt', 'mesh', 'bh_key') ? { ssid: c.get('alphawrt', 'mesh', 'bh_ssid'), key: c.get('alphawrt', 'mesh', 'bh_key') } : null,
 	nr, root: r.nopass === true && c.get('alphawrt', sec, 'auto') != '1' && root && root != '*' && root != 'x' ? root : null });

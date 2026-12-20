@@ -12,6 +12,7 @@ How this file is kept:
 ## Unreleased
 
 ### Added
+- **Guest Wi-Fi on mesh access points.** Your guest network now reaches every access point, over cable or the wireless link. Guests still get their address and internet from the main box and can't reach your home network.
 - **Mesh access points carry your extra Wi-Fi names too** (Wi-Fi page, "More Wi-Fi names"), not just the main one, so devices on them keep Wi-Fi all over the house.
 - **Fast roaming (802.11r) in a mesh.** Once an access point has joined, phones move between the boxes without a full reconnect (calls and video don't drop). It's on by default; turn it off on the Mesh page if an old device can't join the Wi-Fi. A single box without access points doesn't use it.
 - **Internet traffic on Home.** A graph of your internet speed, down and up, for the last 24 hours or live. It counts traffic the hardware forwards too. The history is kept in memory, so it starts again after a restart.
@@ -38,6 +39,7 @@ How this file is kept:
 - **Flood protection for port forwards.** A flood of fake connection attempts (a SYN flood) on a port you forward could fill up the device behind it, and the box's own flood guard only covered the box itself. Now, when a flood hits a forwarded port, the box answers the connection attempts itself and only lets real clients through to your device. It turns on by itself within a second and turns off 10 minutes after the flood stops; normal traffic keeps the usual fast path. Its state and counts are on the Network page, under Port forwards, where you can also set it to always on or off. It covers IPv4 TCP forwards; forwards the firewall limits (by source, schedule, or a block rule) stay with the firewall as before. See [docs/FLOOD-PROTECTION.md](docs/FLOOD-PROTECTION.md).
 
 ### Changed
+- A new guest network is named "AlphaWRT <model>-Guest", without "2.4G".
 - On the Wi-Fi page, turning on "Same name and password on both bands" offers "AlphaWRT <model>" instead of the 2.4 GHz name.
 - The menu on the left shows its icons again.
 - **One Wi-Fi name by default:** with "Same name and password on both bands" on, Quick Setup now offers "AlphaWRT <model>" instead of the 2.4 GHz name with "2.4G" on the end.

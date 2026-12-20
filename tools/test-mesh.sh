@@ -158,6 +158,22 @@ run_ap >/dev/null; x2=$($D mesh-ap cat /tmp/alphawrt-mesh-ap.json | grep -o '"sy
 $D mesh-main sh -c 'uci delete wireless.extra1_5g; uci commit wireless'; run_ap >/dev/null
 x3=$($D mesh-ap uci -q get wireless.extra1_5g)
 [ "$x1" = "Tamu/radio1/Rumah Sewa 5G/" ] && [ "$x2" = '"synced": false' ] && [ -z "$x3" ] && ok "extra Wi-Fi names copied to the AP (not WPS), steady, removed with the main box's" || bad "extras: $x1 | $x2 | $x3"
+# guest Wi-Fi over the mesh: the main box's guest bridge gets br-lan.3999, the AP
+# a guest bridge with only that VLAN (no address) and the same guest Wi-Fi
+$D mesh-main sh -c 'uci set network.guest_dev=device; uci set network.guest_dev.type=bridge; uci set network.guest_dev.name=br-guest
+	uci set network.guest=interface; uci set network.guest.proto=static; uci set network.guest.device=br-guest; uci set network.guest.ipaddr=192.168.3.1/24
+	uci set wireless.guest_5g=wifi-iface; uci set wireless.guest_5g.device=radio1; uci set wireless.guest_5g.mode=ap; uci set wireless.guest_5g.network=guest
+	uci set wireless.guest_5g.ssid=Rumah-Guest; uci set wireless.guest_5g.key=guest1234; uci set wireless.guest_5g.encryption=sae-mixed; uci set wireless.guest_5g.isolate=1
+	uci commit network; uci commit wireless'
+$D mesh-ap sh -c 'uci set network.guest=interface; uci set network.guest.proto=static; uci set network.guest.ipaddr=192.168.3.1/24; uci commit network'
+$D mesh-main /usr/libexec/alphawrt/mesh-ap >/dev/null; run_ap >/dev/null
+g1="$($D mesh-main uci -q get network.guest_dev.ports)|$($D mesh-main uci -q get network.alphawrt_gvlan.vid)|$($D mesh-ap uci -q get network.guest.proto)$($D mesh-ap uci -q get network.guest.ipaddr)|$($D mesh-ap uci -q get network.guest_dev.ports)|$($D mesh-ap uci -q get wireless.guest_5g.ssid)/$($D mesh-ap uci -q get wireless.guest_5g.network)/$($D mesh-ap uci -q get wireless.guest_5g.isolate)|$($D mesh-ap uci -q get wireless.guest_2g)"
+run_ap >/dev/null; g2=$($D mesh-ap cat /tmp/alphawrt-mesh-ap.json | grep -o '"synced": [a-z]*')
+$D mesh-main sh -c 'uci delete network.guest; uci delete network.guest_dev; uci delete wireless.guest_5g; uci commit network; uci commit wireless'
+$D mesh-main /usr/libexec/alphawrt/mesh-ap >/dev/null; run_ap >/dev/null
+g3="$($D mesh-main uci -q get network.alphawrt_gvlan)$($D mesh-ap uci -q get network.alphawrt_gvlan)$($D mesh-ap uci -q get network.guest)$($D mesh-ap uci -q get wireless.guest_5g)"
+[ "$g1" = "br-lan.3999|3999|none|br-lan.3999|Rumah-Guest/guest/1|" ] && [ "$g2" = '"synced": false' ] && [ -z "$g3" ] \
+	&& ok "guest Wi-Fi reaches the AP over VLAN 3999 (no address there), steady, gone when the main box drops it" || bad "guest: $g1 | $g2 | $g3"
 $D mesh-ap grep -q '^root:\$1\$abcdefgh' /etc/shadow && ok "AP without a password took main's" || bad "root hash: $($D mesh-ap grep ^root: /etc/shadow | cut -c1-12)"
 $D mesh-main sh -c 'echo "{\"id\":\"02:00:00:00:00:99\",\"seen\":$(date +%s),\"nr\":[[\"02:00:00:00:00:99\",\"Rumah Sewa\",\"0000ab\"],[\"02:00:00:00:00:98\",\"Other\",\"0000ef\"]]}" > /tmp/alphawrt-mesh/020000000099.json'
 run_ap >/dev/null

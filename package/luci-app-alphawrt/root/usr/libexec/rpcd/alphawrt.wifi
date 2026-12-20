@@ -348,7 +348,8 @@ guest_setup() {
 		uci set firewall.guest_dns.dest_port=53
 		uci set firewall.guest_dns.target=ACCEPT
 	}
-	ssid="$(uci -q get wireless.default_radio0.ssid | cut -c1-26)-Guest"
+	# "AlphaWRT GN630V 2.4G" (out of the box) gives "AlphaWRT GN630V-Guest"
+	ssid="$(uci -q get wireless.default_radio0.ssid | sed 's/ 2\.4G$//' | cut -c1-26)-Guest"
 	for band in 2g 5g; do
 		radio=$(radio_of $band)
 		[ -n "$radio" ] || continue
@@ -370,6 +371,8 @@ guest_setup() {
 	uci commit dhcp
 	uci commit firewall
 	uci commit wireless
+	# mesh: the main box carries the new guest network to its access points
+	[ -x /usr/libexec/alphawrt/mesh-ap ] && { (sleep 1; /usr/libexec/alphawrt/mesh-ap) </dev/null >/dev/null 2>&1 & }
 	json_add_boolean ok 1
 	json_dump
 }

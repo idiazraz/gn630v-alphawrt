@@ -85,6 +85,7 @@ return {
 				c.set('alphawrt', s, 'token', p.token);
 				p.name && c.set('alphawrt', s, 'name', p.name);
 				c.commit('alphawrt');
+				mesh.kick();
 				unlink(`${DIR}/pending/${key(id)}.json`);
 				return { ok: true };
 			}
@@ -94,7 +95,7 @@ return {
 			call: function(req) {
 				let id = lc(req.args.id || ''), c = cursor(), s;
 				if (!match(id, mesh.MAC)) return { ok: false };
-				if ((s = peer(c, id))) { c.delete('alphawrt', s); c.commit('alphawrt'); }
+				if ((s = peer(c, id))) { c.delete('alphawrt', s); c.commit('alphawrt'); mesh.kick(); }
 				unlink(`${DIR}/${key(id)}.json`);
 				unlink(`${DIR}/pending/${key(id)}.json`);
 				return { ok: true };
@@ -108,6 +109,7 @@ return {
 				for (let k in [ 'enabled', 'autoapprove', 'ft' ])
 					if (req.args[k] != null) c.set('alphawrt', 'mesh', k, req.args[k] ? '1' : '0');
 				c.commit('alphawrt');
+				mesh.kick();
 				return { ok: true };
 			}
 		},
