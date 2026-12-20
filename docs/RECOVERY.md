@@ -15,6 +15,7 @@ How to get a GN630V back from any state where U-Boot still runs. Everything belo
 - `picocom -b 115200 --noreset /dev/ttyUSB0`. Quit with Ctrl-A Ctrl-X; `--noreset` leaves the board at the prompt.
 - Power-cycle and press Enter during `Hit any key to stop autoboot`. At `UserName:` / `Password:`, enter the values of the env `username` and `password`. Your stock kernel command line shows the same values. The prompt is `ECNT>`.
 - `tools/uboot_dump.py` catches the countdown for you and stops at the login so you can log in yourself.
+- `tools/uboot_cmd.py "cmd" ...` sends commands to a logged-in U-Boot (`ECNT>`) and prints their output.
 
 ## Which bank boots
 | Situation | What happens |

@@ -131,6 +131,8 @@ CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT="/opt/homebrew/opt/go/libexec"
 ```
 The output lands in `openwrt/bin/targets/airoha/en7523/`.
 
+The OpenNPU toolchain clones from a slow server; `tools/seed-src-mirror.sh` makes local mirrors once and `build.sh` uses them (`SRC_MIRROR`, default `~/.cache/alphawrt-src`).
+
 | Path | |
 |---|---|
 | `patches/` | patches on the pinned OpenWrt tree: the GN630V board (dual bank, image, Wi-Fi/DNS defaults, xPON wiring) |
@@ -140,7 +142,7 @@ The output lands in `openwrt/bin/targets/airoha/en7523/`.
 | `config/gn630v.config` | build config seed |
 | `config/feeds.conf` | the feed commits the build uses |
 | `.github/workflows/build.yml` | PR lint/UI checks and Linux CI build with `build.sh`; run by hand with "repro" to build twice and compare |
-| `tools/` | UART/U-Boot helpers: chunked TFTP RAM boot, TFTP server, flash dump, image checker; `budget.py` (flash budget report, run by `build.sh`); `compare-test.sh` (stock vs AlphaWRT capture) |
+| `tools/` | UART/U-Boot helpers: chunked TFTP RAM boot, TFTP server, flash dump, image checker; `sign-release.sh` (signs a release's SHA256SUMS); `budget.py` (flash budget report, run by `build.sh`); `compare-test.sh` (stock vs AlphaWRT capture) |
 | `docs/` | [hardware and boot chain](docs/HARDWARE.md), [install](docs/INSTALL.md), [recovery](docs/RECOVERY.md), [ONT/ISP tester guide](docs/ONT-ISP-TESTER-GUIDE.md), [stock vs AlphaWRT testing](docs/STOCK-VS-ALPHAWRT.md), [hardware acceptance](docs/ACCEPTANCE.md), [roadmap](docs/ROADMAP.md) |
 
 ## Check that a download is official
