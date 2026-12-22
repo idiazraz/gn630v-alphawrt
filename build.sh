@@ -35,6 +35,8 @@ GIT_AM="git -c user.name=AlphaWRT -c user.email=build@alphawrt.invalid am -q --c
 [ -d "$DIR/.git" ] || git clone "$TREE" "$DIR"
 cd "$DIR"
 git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch -q "$TREE" "$BASE"
+# a run that stopped in the middle of git am leaves its state behind
+git am --abort 2>/dev/null || :
 # -f: a previous run leaves the voice nodes appended to the board dts
 git checkout -q -f -B alphawrt "$BASE"
 # Same patches give the same commits, so the same SOURCE_DATE_EPOCH (the
@@ -51,6 +53,7 @@ git config core.abbrev 10
 # LINUX_VERSION; the same patches give the same commit, so the same ref.
 [ -d airoha-kernel/.git ] || git clone -q --no-checkout "$KTREE" airoha-kernel
 git -C airoha-kernel cat-file -e "$KBASE^{commit}" 2>/dev/null || git -C airoha-kernel fetch -q "$KTREE" "$KBASE"
+git -C airoha-kernel am --abort 2>/dev/null || :
 git -C airoha-kernel checkout -q -f -B alphawrt "$KBASE"
 (cd airoha-kernel && $GIT_AM "$HERE"/kernel-patches/*.patch)
 KREF=$(git -C airoha-kernel rev-parse HEAD)
@@ -78,7 +81,13 @@ for p in package/alphawrt/*/; do git log -1 --format=%ct > "$p/version.date"; do
 # the stock NPU blobs no longer go into the image.
 rm -rf files
 cp "$HERE/config/feeds.conf" feeds.conf
+# feeds update skips a feed that is already there, also when its clone was cut
+# short or feeds.conf has a new commit: drop those, and check the result
+pins() { sed -n 's/^src-git \([^ ]*\) .*\^\([0-9a-f]*\)$/\1 \2/p' feeds.conf; }
+at_pin() { [ "$(git -C "feeds/$1" rev-parse HEAD 2>/dev/null)" = "$2" ]; }
+pins | while read -r n c; do at_pin "$n" "$c" || rm -rf "feeds/$n"; done
 ./scripts/feeds update -a
+pins | while read -r n c; do at_pin "$n" "$c" || { echo "feed $n is not at $c" >&2; exit 1; }; done
 mkdir -p feeds/packages/libs/giflib/patches
 cp "$HERE/feed-patches/giflib-990-target-is-linux.patch" feeds/packages/libs/giflib/patches/
 mkdir -p feeds/telephony/net/baresip/patches
