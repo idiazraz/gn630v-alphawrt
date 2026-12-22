@@ -17,8 +17,11 @@ How this file is kept:
 
 ### Changed
 - You stay logged in to the Basic pages for an hour without activity instead of 5 minutes.
+- Quick Setup no longer offers "Router only" on a box with one port and no Wi-Fi: it would have left no way in.
 
 ### Fixed
+- **Quick Setup no longer changes settings you didn't touch**: Wi-Fi security, a band you switched off, IPv6 off, the LAN ports, and which VLANs go to your router stay as they are.
+- Bridge mode: saving Quick Setup again now applies the "only tagged VLANs" filter to a box that was already in bridge mode, and clearing your router's address removes it.
 - When the box undoes a change because it lost touch with your browser, every page now says so.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
 
