@@ -40,9 +40,9 @@ up() {
 
 box() { [ -n "$BOX" ] && ssh -o ConnectTimeout=5 "$BOX" "$1" 2>/dev/null; }
 # version, PON state, RX dBm, temp C, hec_unc bip lof crc
-BOXSNAP='C=/sys/bus/platform/devices/1fb60000.xmac/gpon_counters
-c() { sed -n "s/^$1=//p" $C; }
-eval "$(ubus call omci.agent status "{\"device\":0}" | jsonfilter -e "st=@.status.state" -e "rx=@.status.bosa_rx_power_nw" -e "t=@.status.bosa_temperature_mc")"
+BOXSNAP='C=$(/usr/libexec/alphawrt-counters)
+c() { echo "$C" | sed -n "s/^$1=//p"; }
+eval "$(ubus call alphawrt.fibre status "{\"device\":0}" | jsonfilter -e "st=@.status.state" -e "rx=@.status.bosa_rx_power_nw" -e "t=@.status.bosa_temperature_mc")"
 . /etc/openwrt_release
 echo "$DISTRIB_RELEASE ${st:--} $(awk -v n="${rx:-0}" "BEGIN { if (n > 0) printf \"%.1f\", 10 * log(n / 1e6) / log(10); else print \"-\" }") $(( ${t:-0} / 1000 )) $(c hec_uncorrectable) $(c bip_errors) $(c lof) $(c rx_crc_errors)"'
 # CPU idle % over 10 s

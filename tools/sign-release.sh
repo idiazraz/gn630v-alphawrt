@@ -12,7 +12,8 @@
 #
 # The private key lives in the macOS login keychain (service
 # alphawrt-release-signing), never in a file. Elsewhere, set
-# ALPHAWRT_SIGNING_KEY to a base64 DER Ed25519 private key file.
+# ALPHAWRT_SIGNING_KEY to a base64 DER Ed25519 private key file; init makes
+# it when it doesn't exist.
 # Forks: make your own key; the AlphaWRT key signs official images only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -34,18 +35,25 @@ rawpub() { key | "$OPENSSL" base64 -d -A | "$OPENSSL" pkey -inform DER -pubout -
 if [ "${1:-}" = init ]; then
 	if key >/dev/null 2>&1; then echo "a signing key already exists; refusing to replace it" >&2; exit 1; fi
 	k=$("$OPENSSL" genpkey -algorithm ed25519 -outform DER | b64)
-	security add-generic-password -a alphawrt -s "$SVC" -l "AlphaWRT release signing key" -w "$k"
+	if [ -n "${ALPHAWRT_SIGNING_KEY:-}" ]; then (umask 077; echo "$k" > "$ALPHAWRT_SIGNING_KEY")
+	else security add-generic-password -a alphawrt -s "$SVC" -l "AlphaWRT release signing key" -w "$k"; fi
 	p=$(rawpub)
 	{ echo "untrusted comment: AlphaWRT release key"; { printf Ed; keynum "$p"; printf %s "$p" | "$OPENSSL" base64 -d -A; } | b64; echo; } > "$PUB"
-	echo "wrote $PUB; back up the private key (security find-generic-password -s $SVC -w) somewhere offline"
+	echo "wrote $PUB; back up the private key (${ALPHAWRT_SIGNING_KEY:-security find-generic-password -s $SVC -w}) somewhere offline"
 	exit 0
 fi
 
-[ $# -gt 0 ] || { sed -n '4,16p' "$0" >&2; exit 1; }
+[ $# -gt 0 ] || { sed -n '4,17p' "$0" >&2; exit 1; }
 [ "$(rawpub)" = "$(sed -n 2p "$PUB" | "$OPENSSL" base64 -d -A | tail -c 32 | b64)" ] || { echo "keychain key does not match $PUB" >&2; exit 1; }
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 for d in "$@"; do
 	s=$d/SHA256SUMS
-	(cd "$d" && shasum -a 256 -c SHA256SUMS >/dev/null) || { echo "$s does not match the files in $d" >&2; exit 1; }
+	# a file that isn't listed would be published without anyone noticing
+	for f in "$d"/*.bin "$d"/*.manifest; do
+		[ -e "$f" ] || continue
+		awk -v f="${f##*/}" '{ sub(/^\*/, "", $2) } $2 == f { ok = 1 } END { exit !ok }' "$s" || { echo "$f is not in $s" >&2; exit 1; }
+	done
+	(cd "$d" && sha256 -c SHA256SUMS >/dev/null) || { echo "$s does not match the files in $d" >&2; exit 1; }
 	sig=$("$OPENSSL" pkeyutl -sign -rawin -keyform DER -inkey <(key | "$OPENSSL" base64 -d -A) -in "$s" | b64)
 	{ echo "untrusted comment: signed by AlphaWRT release key"; { printf Ed; keynum "$(rawpub)"; printf %s "$sig" | "$OPENSSL" base64 -d -A; } | b64; echo; } > "$s.sig"
 	# check it the way a user would: the public key file only

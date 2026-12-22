@@ -45,7 +45,7 @@ def diff(base, now):
     """Changed packages as (name, before, after), largest change first."""
     rows = [(n, base.get(n, 0), now.get(n, 0)) for n in set(base) | set(now)
             if base.get(n) != now.get(n)]
-    return sorted(rows, key=lambda r: -abs(r[2] - r[1]))
+    return sorted(rows, key=lambda r: (-abs(r[2] - r[1]), r[0]))
 
 
 def main(argv):
