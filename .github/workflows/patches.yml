@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Pull requests skip the firmware build, so check that the patches still apply
+# to the commits build.sh pins, and that the board's scripts parse.
+# Limit: feed-patches/ patch the packages' own sources, which only the
+# firmware build downloads.
+name: patches
+
+on:
+  pull_request:
+    paths:
+      - 'patches/**'
+      - 'kernel-patches/**'
+      - 'build.sh'
+      - '.github/workflows/patches.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Apply patches/ and kernel-patches/
+        run: |
+          val() { sed -n "s/^$1=//p" build.sh; }
+          apply() {
+            git init -q "$1" && cd "$1"
+            git fetch -q --depth=1 "$2" "$3" && git checkout -q FETCH_HEAD
+            git -c user.name=AlphaWRT -c user.email=build@alphawrt.invalid am -q "$GITHUB_WORKSPACE/$4"/*.patch
+          }
+          (apply "$RUNNER_TEMP/openwrt" "$(val TREE)" "$(val BASE)" patches)
+          (apply "$RUNNER_TEMP/kernel" "$(val KTREE)" "$(val KBASE)" kernel-patches)
+
+      - name: The board's scripts parse
+        run: |
+          cd "$RUNNER_TEMP/openwrt/target/linux/airoha/en7523/base-files"
+          find lib/preinit lib/upgrade etc/uci-defaults etc/hotplug.d etc/init.d usr/sbin -type f 2>/dev/null > files
+          while IFS= read -r f; do sh -n "$f" || { echo "FAIL $f"; exit 1; }; done < files
+          wc -l < files

@@ -18,7 +18,12 @@ Open an [issue](https://github.com/idiazraz/gn630v-alphawrt/issues/new/choose) u
 
 ```bash
 python3 tests/test_syntax.py
+node package/alphawrt-ui/ui/check-line.mjs
+package/alphawrt-ui/ui/build.sh --check       # after changing Simple UI markup or styles; Linux or macOS
+docker run --rm -v "$PWD:/repo:ro" openwrt/rootfs:x86-64 /bin/sh /repo/tools/check-ucode.sh
 ```
+
+`.github/workflows/tests.yml` lists the tests for each package (TR-069, mesh, hotspot block, home lab metrics) with the commands to run them.
 
 ## License
 

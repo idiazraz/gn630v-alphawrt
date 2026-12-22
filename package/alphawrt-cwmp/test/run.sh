@@ -19,7 +19,7 @@ echo "== config sources"
 
 echo "== session against mock ACS"
 cat > "$CWMP_FIXTURE" <<J
-{"uci":{"cwmp":{"main":{".type":"cwmp","enabled":"1","vlan":"209"}}},
+{"uci":{"cwmp":{"main":{".type":"cwmp","enabled":"1","vlan":"209","username":"cpe","password":"x"}}},
  "ubus":{"network.interface.tr069 status":{"up":true,"ipv4-address":[{"address":"127.0.0.1"}]}},
  "xpon":{"ploam":{"state":5},"telemetry":{"rx_power_nw":20000,"tx_power_nw":2000000,"temp_mc":45000,"voltage_uv":3300000,"bias_ua":12000}}}
 J
