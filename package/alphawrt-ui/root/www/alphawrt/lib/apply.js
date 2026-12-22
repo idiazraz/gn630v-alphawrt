@@ -11,7 +11,7 @@
  * the Wi-Fi it just changed can never confirm, and the user has the new
  * name and password on screen.
  */
-import { call, AuthError } from './rpc.js';
+import { call, within, AuthError } from './rpc.js';
 import { busy } from './ui.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -35,16 +35,23 @@ export async function save(ops, { rollback = true, timeout = 30, what = 'Saving 
 			else if (op == 'add') await call('uci', 'add', { config, type: section, values: arg, ...(name ? { name } : {}) });
 			else if (op == 'remove') await call('uci', 'delete', { config, section });
 		}
+		const t0 = Date.now(), since = () => (Date.now() - t0) / 1000;
 		/* "No data": every value was already what it is set to, nothing to apply */
 		try { await call('uci', 'apply', rollback ? { rollback: true, timeout } : { rollback: false }); }
 		catch (e) { if (/No data/.test(e.message)) return true; throw e; }
 		if (!rollback)
 			return true;
-		/* services restart first; then confirm, or the box rolls back */
-		for (let i = 0; i < timeout / 2 - 2; i++) {
+		/* services restart first; then confirm, or the box rolls back. By the
+		 * clock: a try can hang while the network is away. "No data" means
+		 * nothing waits for a confirm: before the box's own timer ends, that is
+		 * an earlier try that got there while its answer was lost. */
+		while (since() < timeout + 5) {
 			await sleep(2000);
-			try { await call('uci', 'confirm'); return true; }
-			catch (e) { if (e instanceof AuthError) throw e; }
+			try { await call('uci', 'confirm', {}, undefined, within(5000)); return true; }
+			catch (e) {
+				if (e instanceof AuthError) throw e;
+				if (/No data/.test(e.message)) return since() < timeout;
+			}
 		}
 		return false;
 	}

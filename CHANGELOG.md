@@ -11,7 +11,15 @@ How this file is kept:
 
 ## Unreleased
 
+### Added
+- When your login runs out, the page asks for the password on the spot and keeps what you typed on it. Before, Save did nothing or said "Access denied".
+- When the browser can't reach the box, the page says so and carries on by itself once the box is back. Before, it blamed the fibre.
+
+### Changed
+- You stay logged in to the Basic pages for an hour without activity instead of 5 minutes.
+
 ### Fixed
+- When the box undoes a change because it lost touch with your browser, every page now says so.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
 
 ## 0.7.0 (2026-12-20)

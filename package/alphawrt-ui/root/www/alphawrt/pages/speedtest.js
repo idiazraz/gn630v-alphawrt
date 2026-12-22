@@ -6,7 +6,7 @@
  * the box leaves Wi-Fi and the user's device out of the result.
  */
 import { h, icon, badge, card, choice, toast } from '../lib/ui.js';
-import { call, maybe, uci } from '../lib/rpc.js';
+import { call, maybe, uci, OfflineError } from '../lib/rpc.js';
 
 const PHASE = { select: 'Finding the closest server…', ping: 'Measuring ping…', download: 'Measuring download…', upload: 'Measuring upload…' };
 const fmt = (v, d = 0) => v == null || v < 0 ? '–' : v >= 100 ? Math.round(v) : v.toFixed(d);
@@ -33,7 +33,8 @@ export default {
 		let st = await maybe('alphawrt-speedtest', 'status', {}, { state: 'idle' });
 		const draw = () => body.replaceChildren(this.view(st, server, start, stop));
 		const poll = async () => {
-			st = await maybe('alphawrt-speedtest', 'status', {}, st);
+			/* no answer for a moment: the test runs on in the box, so ask again */
+			st = await maybe('alphawrt-speedtest', 'status', {}, st).catch(e => { if (e instanceof OfflineError) return st; throw e; });
 			if (!main.isConnected) return;
 			draw();
 			if (st.running) setTimeout(poll, 500);

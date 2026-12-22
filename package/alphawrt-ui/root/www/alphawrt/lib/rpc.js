@@ -19,33 +19,69 @@ let sid = null, seq = 0;
 
 try { sid = localStorage.getItem(KEY); } catch (e) {}
 
-export class AuthError extends Error {}
+/* the session is gone: app.js asks for the password again (SESSION_LOST) */
+export class AuthError extends Error {
+	constructor() { super('You were logged out. Log in, then try again.'); }
+}
+/* no answer from the box at all: Wi-Fi off, laptop just woke up, box restarting */
+export class OfflineError extends Error {
+	constructor() { super('Can’t reach the box. Check that this device is connected to it, then try again.'); }
+}
+export const SESSION_LOST = 'alphawrt-session-lost';
 
 /* ubus status codes (libubus) */
 const UBUS = [ 'OK', 'Invalid command', 'Invalid argument', 'Method not found', 'Not found',
 	'No data', 'Permission denied', 'Timeout', 'Not supported', 'Unknown error', 'Connection failed' ];
 
-export async function call(object, method, args = {}, session = sid) {
-	const res = await fetch('/ubus', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ jsonrpc: '2.0', id: ++seq, method: 'call', params: [ session || NULL_SID, object, method, args ] })
-	});
-	const j = await res.json();
-	/* -32002 "Access denied": no session, or it expired */
+async function request(object, method, args, session, signal) {
+	try {
+		const res = await fetch('/ubus', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ jsonrpc: '2.0', id: ++seq, method: 'call', params: [ session || NULL_SID, object, method, args ] }),
+			signal
+		});
+		return await res.json();
+	}
+	catch (e) { throw new OfflineError(); }
+}
+
+/* A refused call: is the session gone, or may this login just not make it?
+ * Any live session may call session.access. One check for a burst of calls. */
+let check = null;
+const sessionLost = () => check ||= request('session', 'access', {}, sid).then(j => j.error?.code == -32002, () => false)
+	.finally(() => { check = null; });
+
+/* an AbortSignal that fires after ms */
+export function within(ms) {
+	const c = new AbortController();
+	setTimeout(() => c.abort(), ms);
+	return c.signal;
+}
+
+export async function call(object, method, args = {}, session = sid, signal) {
+	const j = await request(object, method, args, session, signal);
+	const [ code, data ] = j.result || [];
+	/* -32002 "Access denied", or 6 from the call itself */
+	if (j.error?.code == -32002 || code == 6) {
+		if (session == sid && await sessionLost()) {
+			dispatchEvent(new Event(SESSION_LOST));
+			throw new AuthError();
+		}
+		throw new Error(`${object}.${method}: permission denied`);
+	}
 	if (j.error)
-		throw j.error.code == -32002 ? new AuthError(j.error.message) : new Error(`${object}.${method}: ${j.error.message}`);
-	const [ code, data ] = j.result;
-	if (code == 6 && session == sid)
-		throw new AuthError(`${object}.${method}: permission denied`);
+		throw new Error(`${object}.${method}: ${j.error.message}`);
 	if (code != 0)
 		throw new Error(`${object}.${method}: ${UBUS[code] || code}`);
 	return data ?? {};
 }
 
-/* call(), but a missing object or failed call gives `fallback` (for optional services) */
+/* call(), but a missing object or failed call gives `fallback` (for optional
+ * services). Not when the box didn't answer or wants a login: a page must not
+ * read that as "no light" or "no settings". */
 export const maybe = (object, method, args, fallback = {}) =>
-	call(object, method, args).catch(e => { if (e instanceof AuthError) throw e; return fallback; });
+	call(object, method, args, sid, within(20000)).catch(e => { if (e instanceof AuthError || e instanceof OfflineError) throw e; return fallback; });
 
 export const loggedIn = () => !!sid;
 
@@ -55,7 +91,10 @@ function setCookie(value, maxAge) {
 }
 
 export async function login(password) {
-	const r = await call('session', 'login', { username: 'root', password }, NULL_SID).catch(() => null);
+	/* an hour without a call, as LuCI: ubus's own 5 minutes end while someone
+	 * fills in Quick Setup, which makes no calls */
+	const r = await call('session', 'login', { username: 'root', password, timeout: 3600 }, NULL_SID)
+		.catch(e => { if (e instanceof OfflineError) throw e; return null; });
 	if (!r?.ubus_rpc_session)
 		return false;
 	sid = r.ubus_rpc_session;
