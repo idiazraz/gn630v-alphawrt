@@ -12,6 +12,8 @@ How this file is kept:
 ## Unreleased
 
 ### Fixed
+- **Phone: "Not registered" on a line that was registered** ([#7](https://github.com/idiazraz/gn630v-alphawrt/issues/7)).
+- Phone: a stuck phone service no longer freezes the web interface.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
 
 ## 0.7.0 (2026-12-20)
