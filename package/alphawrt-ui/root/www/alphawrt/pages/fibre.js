@@ -156,7 +156,9 @@ export default {
 			for (const k in v) v[k] ? set[k] = v[k] : o(k) && ops.push([ 'unset', 'cwmp', 'main', k ]);
 			btn.disabled = true;
 			try {
-				if (await save([ [ 'set', 'cwmp', 'main', set ], ...ops ], { what: 'Saving ISP management' })) {
+				if (!await save([ [ 'set', 'cwmp', 'main', set ], ...ops ], { what: 'Saving ISP management' }))
+					toast('warn', 'The box didn’t confirm the change, so it was undone.');
+				else {
 					await uci.load('cwmp');
 					toast('ok', 'ISP management saved.');
 					el.refresh();

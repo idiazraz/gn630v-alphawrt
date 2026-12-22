@@ -22,7 +22,14 @@ How this file is kept:
 ### Fixed
 - **Quick Setup no longer changes settings you didn't touch**: Wi-Fi security, a band you switched off, IPv6 off, the LAN ports, and which VLANs go to your router stay as they are.
 - Bridge mode: saving Quick Setup again now applies the "only tagged VLANs" filter to a box that was already in bridge mode, and clearing your router's address removes it.
+- Mesh page: an open "Wi-Fi devices" list stays open.
+- On a mesh access point, the pages no longer offer what only the main box can do: blocking a device's internet, giving it a fixed address, moving the network's address, and the Wi-Fi name and password.
 - When the box undoes a change because it lost touch with your browser, every page now says so.
+- Network page: impossible DNS servers such as 8.8.8.300 and an address on the guest network are refused, and local names follow when the home network moves.
+- Mobile internet on "Always": nothing leaves by the main connection any more. IPv6, which the phone doesn't give, is off meanwhile and comes back when you switch to another setting.
+- VPN page: "Copy public key" works, and the page warns when your line can't be reached from outside.
+- Devices page: renaming a device keeps its other addresses in a fixed-address entry.
+- A new guest network's name has no "2.4G" in it, also when it's made with Quick Setup.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
 
 ## 0.7.0 (2026-12-20)

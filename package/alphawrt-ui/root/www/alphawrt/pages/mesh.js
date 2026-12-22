@@ -89,7 +89,7 @@ export default {
 				[ a.model, a.fw && `AlphaWRT ${a.fw}`, a.link == 'wireless' ? `Wireless${a.signal != null ? `, ${a.signal} dBm` : ''}` : a.via && !/^bh/.test(a.via) && `on this box’s ${portName(a.via)}`,
 					a.link != 'wireless' && a.speed && `${a.speed >= 1000 ? a.speed / 1000 + ' Gbps' : a.speed + ' Mbps'} cable` ].filter(Boolean).join(' · '),
 				a.online && traffic(a.rate),
-				h('div', { class: 'space-y-2' }, this.speedLine(a.speedtest), this.clients(a.clients || [], name)),
+				h('div', { class: 'space-y-2' }, this.speedLine(a.speedtest), this.clients(a.clients || [], name, a.id)),
 				h('div', { class: 'flex gap-2' },
 					a.ip && h('a', { href: `http://${a.ip}/`, target: '_blank', rel: 'noopener', class: 'btn btn-xs btn-ghost' }, icon('external', 'size-4'), 'Open'),
 					a.online && h('button', { class: 'btn btn-xs btn-ghost', disabled: this.testing(a.speedtest), onclick: async ev => {
@@ -106,7 +106,7 @@ export default {
 			h('li', {}, this.node('globe', 'Internet', st.wan ? badge('ok', 'Connected') : badge('warn', 'Not connected'), null, st.wan && traffic(st.wan.rate))),
 			this.branch([ h('li', { class: 'mt-3' },
 				this.node('home', st.name || 'This box', badge('ok', 'Main box'), 'Runs the network',
-					traffic(sum(mine)), this.clients(mine, name)),
+					traffic(sum(mine)), this.clients(mine, name, 'main')),
 				this.branch(kids(null).map(apNode))) ]))));
 
 		const add = h('button', { class: 'btn btn-sm btn-primary mt-2', onclick: async ev => {
@@ -165,9 +165,11 @@ export default {
 		return items.length ? h('ul', { class: 'ml-2 pl-2 sm:ml-4 sm:pl-4 border-l-2 border-base-300' }, items) : '';
 	},
 
-	clients(list, name) {
+	/* the device lists the user opened, by box: the page is redrawn every 5 s */
+	open: new Set(),
+	clients(list, name, id) {
 		if (!list.length) return h('p', { class: 'text-sm opacity-60' }, 'No Wi-Fi devices');
-		return h('details', { class: 'text-sm' },
+		return h('details', { class: 'text-sm', open: this.open.has(id), ontoggle: ev => this.open[ev.currentTarget.open ? 'add' : 'delete'](id) },
 			h('summary', { class: 'cursor-pointer opacity-80' }, `${list.length} Wi-Fi device${list.length == 1 ? '' : 's'}`),
 			h('ul', { class: 'mt-2 divide-y divide-base-300' }, [ ...list ].sort((a, b) => (b.rate?.[0] || 0) - (a.rate?.[0] || 0)).map(c =>
 				h('li', { class: 'flex flex-wrap items-center gap-x-3 py-1.5' },

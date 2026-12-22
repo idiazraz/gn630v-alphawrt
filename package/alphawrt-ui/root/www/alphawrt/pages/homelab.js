@@ -106,7 +106,8 @@ export default {
 
 	async apply(ops, done) {
 		const ok = await save(ops).catch(e => { toast('bad', e.message); return null; });
-		if (ok != null) toast(ok ? 'ok' : 'warn', ok ? done : 'The box didn’t confirm the change, so it was undone.');
+		if (ok == null) return;
+		toast(ok ? 'ok' : 'warn', ok ? done : 'The box didn’t confirm the change, so it was undone.');
 		redraw();
 	}
 };
