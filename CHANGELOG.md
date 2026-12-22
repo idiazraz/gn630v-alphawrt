@@ -11,8 +11,12 @@ How this file is kept:
 
 ## Unreleased
 
+### Changed
+- Installing from a RAM boot now writes the bank that already has AlphaWRT, or an empty one, instead of always bank A, which could hold the only stock firmware.
+
 ### Fixed
 - **A firmware file that is cut short, damaged or made for the GN630E is refused.** 0.7.0 would have installed it.
+- **A power cut during an upgrade no longer leaves a box that starts over and over.** The box boots its other firmware (stock) instead, and never the new one without your settings. Checked with a simulated flash so far, not yet by cutting the power on a real box. An upgrade is also refused up front when the flash has a bad block where it would write the kernel.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
 
 ## 0.7.0 (2026-12-20)

@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AlphaWRT <build@alphawrt.invalid>
+Date: Tue, 22 Dec 2026 18:00:00 +0000
+Subject: [PATCH] airoha: en7523: gn630v: always leave a bank that boots
+
+The upgrade wrote the kernel partition first. U-Boot takes the other bank
+only when this one's header doesn't parse, so a power cut while the rootfs
+was written left a bank that starts, panics on half a rootfs and starts
+again. Erase the header first and write it last, after the settings too:
+a cut never boots the new firmware without them.
+
+The image fills the kernel partition, so a bad block there stopped the
+write halfway. Refuse the upgrade before anything is erased.
+
+A sysupgrade from a RAM boot always went to bank A, also when AlphaWRT was
+in bank B and A had the only copy of the stock firmware. Take the bank
+that has AlphaWRT, then one with nothing to boot, then A.
+---
+ .../en7523/base-files/lib/upgrade/alphawrt.sh | 23 +++++++
+ .../en7523/base-files/lib/upgrade/platform.sh | 66 ++++++++++++++-----
+ 2 files changed, 74 insertions(+), 15 deletions(-)
+
+diff --git a/target/linux/airoha/en7523/base-files/lib/upgrade/alphawrt.sh b/target/linux/airoha/en7523/base-files/lib/upgrade/alphawrt.sh
+index fcfa7e9..a089664 100644
+--- a/target/linux/airoha/en7523/base-files/lib/upgrade/alphawrt.sh
++++ b/target/linux/airoha/en7523/base-files/lib/upgrade/alphawrt.sh
+@@ -33,6 +33,29 @@ alphawrt_part() {
+ 	esac
+ }
+ 
++# alphawrt_hdr <a|b> <offset> <length>: text from the bank's HDR2 header
++alphawrt_hdr() {
++	local mtdnum
++
++	mtdnum=$(find_mtd_index "$(alphawrt_part "$1" kernel)")
++	[ -n "$mtdnum" ] || return 1
++	busybox dd if="/dev/mtd$mtdnum" bs=1 skip="$2" count="$3" 2>/dev/null | busybox tr -d '\000\377'
++}
++
++# the bank a RAM boot installs to: the one with AlphaWRT, else one with
++# nothing to boot, else A. The other bank may hold the only stock copy.
++alphawrt_install_bank() {
++	local bank
++
++	for bank in a b; do
++		case "$(alphawrt_hdr $bank 48 32)" in AlphaWRT*) echo $bank; return 0 ;; esac
++	done
++	for bank in a b; do
++		[ "$(alphawrt_hdr $bank 0 4)" = HDR2 ] || { echo $bank; return 0; }
++	done
++	echo a
++}
++
+ # alphawrt_set_bootflag <a|b>: the bank U-Boot boots next. The flag is one
+ # ASCII byte ('0' = A, '1' = B) alone in its 128 KiB block.
+ alphawrt_set_bootflag() {
+diff --git a/target/linux/airoha/en7523/base-files/lib/upgrade/platform.sh b/target/linux/airoha/en7523/base-files/lib/upgrade/platform.sh
+index 9ece301..0c039a2 100644
+--- a/target/linux/airoha/en7523/base-files/lib/upgrade/platform.sh
++++ b/target/linux/airoha/en7523/base-files/lib/upgrade/platform.sh
+@@ -77,7 +77,7 @@ gn630v_u32() {
+ }
+ 
+ gn630v_check_image() {
+-	local total crc
++	local total crc bank
+ 
+ 	[ "$(dd if="$1" bs=4 count=1 2>/dev/null)" = "HDR2" ] || {
+ 		echo "Not an HDR2 (tclinux) image"; return 1; }
+@@ -95,31 +95,67 @@ gn630v_check_image() {
+ 		hexdump -v -n 4 -e '1/4 "%u"')
+ 	[ $((crc ^ 0xffffffff)) = "$(gn630v_u32 "$1" 3)" ] || {
+ 		echo "The image is damaged (wrong checksum)"; return 74; }
++
++	bank=$(alphawrt_bank) || bank=$(alphawrt_install_bank)
++	gn630v_bad_blocks $bank && return 74
++	return 0
++}
++
++# the image fills the kernel partition, so there is no room to step over a
++# bad block: say so before anything is erased
++gn630v_bad_blocks() {
++	local mtdnum bad
++
++	mtdnum=$(find_mtd_index "$(alphawrt_part "$1" kernel)")
++	{ read -r bad < "/sys/class/mtd/mtd$mtdnum/bad_blocks"; } 2>/dev/null
++	[ "${bad:-0}" -gt 0 ] || return 1
++	echo "Bank $1 has a bad flash block where the kernel goes: it can't be upgraded"
++}
++
++# a new overlay in the bank, with the settings to keep
++gn630v_settings() {
++	local rc=0
++
++	alphawrt_ubi_attach "$(alphawrt_part "$1" data)" format || return 1
++	alphawrt_rootfs_data || return 1
++	[ -f "$UPGRADE_BACKUP" ] || return 0
++	busybox mkdir -p /tmp/new_root
++	mount -t ubifs ubi0:rootfs_data /tmp/new_root || return 1
++	busybox cp "$UPGRADE_BACKUP" "/tmp/new_root/$BACKUP_FILE" || rc=1
++	umount /tmp/new_root || rc=1
++	return $rc
+ }
+ 
+ gn630v_do_upgrade() {
+-	local bank
++	local bank kernel rc=0
+ 
+ 	# upgrade in place: the bank we run from. A RAM boot (no root=) installs
+-	# to bank A, as in INSTALL.md.
+-	bank=$(alphawrt_bank) || bank=a
++	# to the bank that already has AlphaWRT, as in INSTALL.md.
++	bank=$(alphawrt_bank) || bank=$(alphawrt_install_bank)
++	kernel=$(alphawrt_part $bank kernel)
+ 	echo "AlphaWRT: upgrading bank $bank"
+ 
+-	# read the file directly: dd on a pipe can return short blocks
+-	dd if="$1" bs=64k count=96 2>/dev/null |
+-		mtd write - "$(alphawrt_part $bank kernel)" || return 1
++	# U-Boot takes the other bank only when this one's header doesn't parse,
++	# so erase the header first and write it last, after the settings:
++	# whenever the power goes, one bank boots, and the new firmware never
++	# without the settings. Until then the first block is 0xff.
++	# Read the file directly: dd on a pipe can return short blocks.
++	gn630v_bad_blocks $bank && return 1
++	mtd erase "$kernel" || return 1
+ 	dd if="$1" bs=64k skip=96 2>/dev/null |
+ 		mtd write - "$(alphawrt_part $bank rootfs)" || return 1
++	{ busybox dd if=/dev/zero bs=131072 count=1 | busybox tr '\000' '\377'
++		dd if="$1" bs=64k skip=2 count=94; } 2>/dev/null |
++		mtd write - "$kernel" || return 1
+ 
+-	alphawrt_ubi_attach "$(alphawrt_part $bank data)" format || return 1
+-	alphawrt_rootfs_data || return 1
+-	alphawrt_set_bootflag $bank || return 1
++	# without them the new firmware still starts, on defaults
++	gn630v_settings $bank || { echo "AlphaWRT: the settings were not saved"; rc=1; }
++	sync
+ 
+-	[ -f "$UPGRADE_BACKUP" ] || return 0
+-	busybox mkdir -p /tmp/new_root
+-	mount -t ubifs ubi0:rootfs_data /tmp/new_root || return 1
+-	busybox cp "$UPGRADE_BACKUP" "/tmp/new_root/$BACKUP_FILE"
+-	umount /tmp/new_root
++	dd if="$1" bs=64k count=2 2>/dev/null |
++		mtd write - "$kernel" || return 1
++	alphawrt_set_bootflag $bank || return 1
++	return $rc
+ }
+ 
+ platform_do_upgrade() {
+-- 
+2.49.0.windows.1
+

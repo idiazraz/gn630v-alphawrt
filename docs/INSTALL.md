@@ -31,16 +31,17 @@ Use this if you want a complete flash backup first (recommended), or the stock w
    ```
    Keep it somewhere safe and private: it holds your unit's calibration, identity and credentials.
 4. Optionally run `tools/uboot_rehearsal.py` against the dump (non-destructive).
-5. **Install** from the RAM boot, into bank A:
+5. **Check which bank gets written.** Run `alphawrt-bootbank` on the box: it shows what each bank holds. A RAM boot has no bank of its own, so sysupgrade takes the bank that already has AlphaWRT, else one with nothing to boot, else bank A. If both banks have stock firmware, bank A's copy is overwritten. RAM-boot images up to 0.7.0 always write bank A, also when that is the only stock copy: don't install from those if stock is in bank A.
+6. **Install** from the RAM boot:
    ```sh
    scp -O openwrt-airoha-en7523-skyworth_gn630v-squashfs-sysupgrade.bin root@192.168.1.1:/tmp/fw.bin
    ssh root@192.168.1.1 'sysupgrade -n /tmp/fw.bin'
    ```
-   A RAM boot has no bank of its own, so sysupgrade installs to bank A and points the bootflag at it.
-6. Watch the console: `bootflag==0 --> booting from Main Image`, `kernel@1 ... sha1+ OK`, then AlphaWRT. On the first boot `mount_root: switching to ubifs overlay`.
+   sysupgrade prints the bank it writes and points the bootflag at it.
+7. Watch the console: `bootflag==0 --> booting from Main Image` (bank A; bank B says `bootflag==1` and `Slave Image`), `kernel@1 ... sha1+ OK`, then AlphaWRT. On the first boot `mount_root: switching to ubifs overlay`.
 
 ## Updating
-From AlphaWRT: LuCI → System → Backup / Flash Firmware with `*-squashfs-sysupgrade.bin`, or `sysupgrade`. The running bank is upgraded in place; the other bank is never touched.
+From AlphaWRT: LuCI → System → Backup / Flash Firmware with `*-squashfs-sysupgrade.bin`, or `sysupgrade`. The running bank is upgraded in place; the other bank is never touched. A file that is cut short, damaged or made for another model is refused. If the power goes while it writes, U-Boot boots the other bank (stock): install again from there and restore your settings from a backup, so make one first.
 
 ## Checking an image before flashing
 ```sh

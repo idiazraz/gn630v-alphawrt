@@ -21,6 +21,7 @@ How to get a GN630V back from any state where U-Boot still runs. Everything belo
 | Situation | What happens |
 |---|---|
 | bank image fails to parse | U-Boot switches the bootflag itself and boots the other bank |
+| power cut during a sysupgrade | the bank has no header until everything else and the settings are written, so the row above applies (from the version after 0.7.0; up to 0.7.0 a cut while the rootfs was written could leave a bank that starts and crashes over and over: use `bootflag swap`) |
 | AlphaWRT runs | `alphawrt-bootbank stock` then `reboot` to boot the other (stock) bank |
 | at `ECNT>` | `bootflag read`, `bootflag swap` |
 

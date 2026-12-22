@@ -95,9 +95,9 @@ acceptance/<version>-<YYYYMMDD>/
 - **Evidence:** `A8/`: `logread` around the press, `after.txt` as A7.
 
 ### A9. Power loss during sysupgrade
-The real test of the dual bank. U-Boot checks the bank image and switches to the other bank when it can't parse it ([RECOVERY.md](RECOVERY.md)).
+The real test of the dual bank. sysupgrade erases the bank's header first and writes it last, after the settings, and U-Boot switches to the other bank when it can't parse this one ([RECOVERY.md](RECOVERY.md)).
 - **Before:** UART logging. Backup taken (see above).
-- **Do:** start a sysupgrade of this release and cut the power at three points: just after the upload (before flashing starts), mid-write (UART shows the bank being written), and right after the write before the reboot. One cut per run, three runs. After each, power on and watch.
+- **Do:** start a sysupgrade of this release and cut the power at three points: just after the upload (before flashing starts), mid-write (UART shows the rootfs being written), and right after the write before the reboot. One cut per run, three runs. After each, power on and watch.
 - **Watch:** UART: which bank U-Boot boots and whether it switched the bootflag; then `alphawrt-bootbank`.
 - **Pass:** every run ends in a bootable system: AlphaWRT again, or stock from the other bank, from which this release reinstalls (factory image, [INSTALL.md](INSTALL.md)). Never a box that needs a flash backup restored. The bootloader, environment and calibration partitions match the backup afterwards.
 - **Evidence:** `A9/cutN-uart.log`, `A9/cutN-result.txt`, `A9/mtd-compare.txt` (SHA-256 of the protected partitions against the backup).
