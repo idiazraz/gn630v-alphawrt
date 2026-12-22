@@ -373,6 +373,8 @@ guest_setup() {
 	uci commit dhcp
 	uci commit firewall
 	uci commit wireless
+	# the hotspot block covers the guest network's bridge too
+	[ -x /usr/libexec/alphawrt/antitether ] && /usr/libexec/alphawrt/antitether apply >/dev/null 2>&1
 	# mesh: the main box carries the new guest network to its access points
 	[ -x /usr/libexec/alphawrt/mesh-ap ] && { (sleep 1; /usr/libexec/alphawrt/mesh-ap) </dev/null >/dev/null 2>&1 & }
 	json_add_boolean ok 1

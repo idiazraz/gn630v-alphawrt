@@ -16,6 +16,7 @@ How this file is kept:
 
 ### Fixed
 - **Half-bridge: the box stays reachable while the internet is down**, and leaving half-bridge brings the internet back without a reboot. The USB phone backup works for the box's own network and Wi-Fi there; your router has no internet until the main connection is back.
+- Hotspot sharing block: turning it on also stops connections that are already open, it covers a guest network made later, and "Clear list" works on a mesh access point.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
 
 ## 0.7.0 (2026-12-20)
