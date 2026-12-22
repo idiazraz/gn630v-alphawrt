@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AlphaWRT <build@alphawrt.invalid>
+Date: Tue, 22 Dec 2026 18:00:00 +0000
+Subject: [PATCH] airoha: en7523: gn630v: keep the overlay when its first block
+ fails
+
+Preinit formats the data partition when it doesn't start with a UBI
+header. One bad first block, or a power cut while UBI was rewriting it,
+then wiped all settings, with a bad block on every boot. Look at the
+second block as well before formatting.
+---
+ .../airoha/en7523/base-files/lib/upgrade/alphawrt.sh | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/target/linux/airoha/en7523/base-files/lib/upgrade/alphawrt.sh b/target/linux/airoha/en7523/base-files/lib/upgrade/alphawrt.sh
+index a089664..3367d7a 100644
+--- a/target/linux/airoha/en7523/base-files/lib/upgrade/alphawrt.sh
++++ b/target/linux/airoha/en7523/base-files/lib/upgrade/alphawrt.sh
+@@ -106,13 +106,19 @@ alphawrt_ubi_attach() {
+ 	alphawrt_ubi_node ubi0
+ }
+ 
+-# does the partition start with a UBI erase-counter header?
++# does the partition start with a UBI erase-counter header? Two blocks are
++# looked at: one can be bad, or have lost its header in a power cut. The tail
++# of a stock image covers both.
+ alphawrt_is_ubi() {
+-	local mtdnum
++	local mtdnum block
+ 
+ 	mtdnum=$(find_mtd_index "$1")
+ 	[ -n "$mtdnum" ] || return 1
+-	[ "$(busybox dd if="/dev/mtd$mtdnum" bs=4 count=1 2>/dev/null)" = "UBI#" ]
++	for block in 0 1; do
++		[ "$(busybox dd if="/dev/mtd$mtdnum" bs=4 skip=$((block * 32768)) count=1 2>/dev/null |
++			busybox tr -d '\000')" = "UBI#" ] && return 0
++	done
++	return 1
+ }
+ 
+ # print the ubi0 volume (e.g. ubi0_0) named rootfs_data, if any
+-- 
+2.49.0.windows.1
+
