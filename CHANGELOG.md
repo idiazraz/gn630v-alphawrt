@@ -12,6 +12,7 @@ How this file is kept:
 ## Unreleased
 
 ### Fixed
+- Fibre provisioning map: a few values at the end of an entry showed the wrong number.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
 
 ## 0.7.0 (2026-12-20)

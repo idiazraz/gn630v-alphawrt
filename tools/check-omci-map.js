@@ -3,10 +3,10 @@
 // Copyright (C) 2026 Razman Zaidi
 /*
  * Checks the provisioning map's decoder (luci-app-alphawrt, alphawrt/omcime.js):
- * the graph it builds from a small MIB, and, given the kernel's me.c, that its
+ * the graph it builds from a small MIB, and, given the kernel's classes.c, that its
  * attribute offsets, sizes and access match the kernel's table.
  *
- *   node tools/check-omci-map.js [net/xpon/omci/me.c]
+ *   node tools/check-omci-map.js [net/xpon/omci/classes.c]
  */
 const assert = require('assert'), fs = require('fs'), path = require('path');
 
@@ -19,25 +19,25 @@ const file = path.join(__dirname, '../package/luci-app-alphawrt/htdocs/luci-stat
 const me = new Function('baseclass', fs.readFileSync(file, 'utf8'))({ extend: o => o });
 
 /* kernel table name -> class */
-const TABLES = { software_image: 7, cardholder: 5, circuit_pack: 6, pptp_ethernet_uni: 11, bridge_port: 47, vlan_filter: 84,
-	vlan_tagging_op: 78, '8021p_mapper': 130, extended_vlan: 171, tcont: 262, uni_g: 264, gem_iwtp: 266, gem_port_ctp: 268, veip: 329 };
-const ACCESS = { OMCI_R: 'R', OMCI_RW: 'RW', OMCI_RW_SC: 'RWS' };
+const TABLES = { cardholder: 5, circuit_pack: 6, sw_image: 7, pptp_eth_uni: 11, mac_bridge_port: 47, vlan_tag_op: 78,
+	vlan_filter: 84, '8021p_mapper': 130, ext_vlan: 171, tcont: 262, uni_g: 264, gem_iwtp: 266, gem_ctp: 268, pq: 277,
+	sched: 278, veip: 329 };
 
 function checkKernel(src) {
+	assert.deepEqual(Object.values(TABLES).sort((a, b) => a - b), Object.keys(me.CLASSES).map(Number), 'classes without a kernel table here');
 	for (const [ table, cls ] of Object.entries(TABLES)) {
-		const body = src.match(new RegExp(`omci_${table}_attrs\\[\\] = \\{([^}]+)\\}`));
-		assert(body, `no table ${table} in me.c`);
-		const attrs = [ ...body[1].matchAll(/OMCI_ATTR\((\d+), (\d+), (\w+), (\w+)\)/g) ];
+		const body = src.match(new RegExp(`attrs_${table}\\[\\] = \\{([\\s\\S]*?)\\n\\};`));
+		assert(body, `no table ${table} in classes.c`);
+		/* { number, bytes, read, write, set by create } */
+		const attrs = [ ...body[1].matchAll(/\{ (\d+), (\d+), (true|false), (true|false), (true|false) \}/g) ];
 		const ours = me.CLASSES[cls][1];
 		assert.equal(attrs.length, ours.length, `class ${cls}: attribute count`);
-		let off = 0;
+		/* the kernel packs them in this order, so equal sizes are equal offsets */
 		attrs.forEach((a, i) => {
-			const len = a[3] == 'OMCI_SOFTWARE_VERSION_LEN' ? 14 : +a[3];
-			assert.equal(+a[1], 15 - i, `class ${cls} attribute ${i + 1}: not in mask order`);
-			assert.equal(+a[2], off, `class ${cls} attribute ${i + 1}: offset`);
-			assert.equal(len, ours[i][1], `class ${cls} attribute ${i + 1}: size`);
-			assert.equal(ACCESS[a[4]], ours[i][3], `class ${cls} attribute ${i + 1}: access`);
-			off += len;
+			assert.equal(+a[1], i + 1, `class ${cls} attribute ${i + 1}: not in order`);
+			assert.equal(+a[2], ours[i][1], `class ${cls} attribute ${i + 1}: size`);
+			assert.equal((a[3] == 'true' ? 'R' : '') + (a[4] == 'true' ? 'W' : '') + (a[5] == 'true' ? 'S' : ''), ours[i][3],
+				`class ${cls} attribute ${i + 1}: access`);
 		});
 	}
 }
