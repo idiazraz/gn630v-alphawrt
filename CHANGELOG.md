@@ -12,6 +12,7 @@ How this file is kept:
 ## Unreleased
 
 ### Fixed
+- **A firmware file that is cut short, damaged or made for the GN630E is refused.** 0.7.0 would have installed it.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
 
 ## 0.7.0 (2026-12-20)

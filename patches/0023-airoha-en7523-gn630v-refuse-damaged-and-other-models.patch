@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AlphaWRT <build@alphawrt.invalid>
+Date: Tue, 22 Dec 2026 18:00:00 +0000
+Subject: [PATCH] airoha: en7523: gn630v: refuse damaged and other models'
+ images
+
+The tclinux-factory image goes through sysupgrade without the metadata
+trailer, so gn630v_check_image is the only check it gets. It compared 12
+bytes of the model, which the GN630E's "EN7523,GN630E" passes too, and
+didn't notice a file that was cut short or damaged on the way.
+
+Compare the whole model field, and check the header's length and checksum
+like the stock web upgrade does. A damaged file returns 74, so it can't be
+forced either.
+---
+ .../en7523/base-files/lib/upgrade/platform.sh | 20 ++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/target/linux/airoha/en7523/base-files/lib/upgrade/platform.sh b/target/linux/airoha/en7523/base-files/lib/upgrade/platform.sh
+index a668ee3..9ece301 100644
+--- a/target/linux/airoha/en7523/base-files/lib/upgrade/platform.sh
++++ b/target/linux/airoha/en7523/base-files/lib/upgrade/platform.sh
+@@ -72,11 +72,29 @@ platform_do_upgrade_mikrotik_nand() {
+ 
+ # Skyworth GN630V: each flash bank holds HDR2 + FIT padded to 6 MiB, then
+ # squashfs, then the UBI overlay. Helpers in /lib/upgrade/alphawrt.sh.
++gn630v_u32() {
++	dd if="$1" bs=4 skip="$2" count=1 2>/dev/null | hexdump -v -e '1/4 "%u"'
++}
++
+ gn630v_check_image() {
++	local total crc
++
+ 	[ "$(dd if="$1" bs=4 count=1 2>/dev/null)" = "HDR2" ] || {
+ 		echo "Not an HDR2 (tclinux) image"; return 1; }
+-	[ "$(dd if="$1" bs=1 skip=92 count=12 2>/dev/null)" = "EN7523,GN630" ] || {
++	# the whole 32-byte field: the GN630E's model starts the same way
++	[ "$(dd if="$1" bs=1 skip=92 count=32 2>/dev/null | tr -d '\0\n')" = "EN7523,GN630" ] || {
+ 		echo "HDR2 model is not EN7523,GN630"; return 1; }
++
++	# 74: the file is damaged, so forcing it is refused too
++	total=$(gn630v_u32 "$1" 2)
++	[ "${total:-0}" -gt 6291456 ] && [ "$(wc -c < "$1")" -ge "$total" ] || {
++		echo "The image is cut short"; return 74; }
++	# header checksum: CRC-32 without the final inversion (JAMCRC) of
++	# everything after the header; gzip's trailer has the plain CRC-32
++	crc=$(tail -c +257 "$1" | head -c $((total - 256)) | gzip -c | tail -c 8 |
++		hexdump -v -n 4 -e '1/4 "%u"')
++	[ $((crc ^ 0xffffffff)) = "$(gn630v_u32 "$1" 3)" ] || {
++		echo "The image is damaged (wrong checksum)"; return 74; }
+ }
+ 
+ gn630v_do_upgrade() {
+-- 
+2.49.0.windows.1
+
