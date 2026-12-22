@@ -194,13 +194,17 @@ return baseclass.extend({
 		    thr = line.thr, RX_MIN = thr.rxMin, RX_LOW = thr.rxMin + 3, RX_MAX = thr.rxMax,
 		    /* BIP is judged by its rate against the OLT's alarms when the
 		     * frame count is known, else any BIP error counts */
-		    hard = e.hecu + e.lof + e.crc + (ber == null ? e.bip : 0),
+		    /* BIP covers every bit on the fibre: CRC errors with BIP clean
+		     * are not the fibre's fault (damaged upstream, or frames the
+		     * box could not decrypt, as the OMCC before kernel 0024) */
+		    crcOnly = ber != null && e.bip == 0 && e.hecu + e.lof == 0 && e.crc > 0,
+		    hard = e.hecu + e.lof + (crcOnly ? 0 : e.crc) + (ber == null ? e.bip : 0),
 		    light = this.fmtDbm(st.bosa_rx_power_nw), said = this.ispMessage(line),
 		    drops = this.recent(line, /Deactivate_ONU-ID/, 900).length;
 
-		if (mode == 'router')
+		if (mode == 'router' || mode == 'ap')
 			return { level: 'ok', title: _('Fibre not used'),
-				text: _('In router mode the Internet comes in on a LAN port, so this box\'s fibre is idle.') };
+				text: _('In router and mesh access point mode this box\'s fibre isn\'t used.') };
 
 		if (st.state == 7)
 			return { level: 'bad', title: _('Stopped by the ISP'),
@@ -234,6 +238,10 @@ return baseclass.extend({
 					text: _('The bit error rate (%s) in the last 15 minutes is past the ISP\'s signal-fail alarm (1e-%d) and the light is low (%s): the fibre or connector on your side is the likely cause (bend, dirt or damage).').format(this.fmtBer(ber), thr.sf, light) }
 				: { level: 'bad', title: _('Signal failing with good light'),
 					text: _('The bit error rate (%s) in the last 15 minutes is past the ISP\'s signal-fail alarm (1e-%d) although the light is normal (%s). That points to the ISP\'s side. Download the report and send it to the ISP.').format(this.fmtBer(ber), thr.sf, light) };
+
+		if (crcOnly)
+			return { level: 'warn', title: _('Clean fibre, frames failing their checksum'),
+				text: _('%d frames failed their checksum (CRC) in the last 15 minutes, but the fibre itself had no bit errors (BIP 0 over %d frames, light %s), so your fibre and connector are fine. The frames were damaged before the fibre or the box could not decode them. If it keeps happening after an update, download the report and send it to the ISP.').format(e.crc, e.frames, light) };
 
 		if (hard > 0)
 			return d < RX_LOW

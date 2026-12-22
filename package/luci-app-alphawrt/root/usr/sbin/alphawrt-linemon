@@ -37,8 +37,23 @@ fi
 
 mkdir -p $D ${KEEP%/*}
 touch $KEEP
-# after a reboot, start from the events before it
-[ -s $EVENTS ] || cp $KEEP $EVENTS
+# A fresh boot reports the boot's own driver lines too, a restarted monitor only
+# those newer than kernel time $kt. After a reboot, start from the events before it.
+if [ -s $EVENTS ]; then
+	kt=$(cut -d' ' -f1 /proc/uptime)
+else
+	kt=0
+	cp $KEEP $EVENTS
+fi
+
+# two rare lines the kernel logs at debug level (kernel-patches/0016 keeps the
+# console quiet while the box registers): on for the system log only
+for f in /proc/dynamic_debug/control /sys/kernel/debug/dynamic_debug/control; do
+	[ -w $f ] || continue
+	echo 'format "OMCI MIB reset" +p' > $f
+	echo 'format "GPON O4 EqD" +p' > $f
+	break
+done 2>/dev/null
 
 ev() {
 	echo "$(date '+%F %T') $*" | tee -a $KEEP >> $EVENTS
@@ -186,9 +201,6 @@ restart_pon() {
 	ubus call $AG config_set "{\"device\":0,\"key\":\"olt-profile-force\",\"value\":\"$f\"}" >/dev/null 2>&1
 }
 
-# a fresh boot reports the boot's own driver lines too; a restarted
-# monitor only new ones
-[ -s $EVENTS ] && kt=$(cut -d' ' -f1 /proc/uptime) || kt=0
 state=x wan=x errs= weak= sdf=0 o5at=0 n=0 kick= kicks=0
 set -- $(anig)
 sf=$1 sd=$2 lo=$3 hi=$4

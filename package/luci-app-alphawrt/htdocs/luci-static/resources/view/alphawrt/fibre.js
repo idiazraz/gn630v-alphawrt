@@ -213,7 +213,7 @@ return view.extend({
 			section(_('Events'), ln.events.length
 				? E('pre', { 'style': 'white-space:pre-wrap' }, ln.events.slice(-50).reverse().join('\n'))
 				: E('p', {}, _('Nothing logged yet.')),
-				_('Kept in memory since the last boot.'))
+				_('The latest events, kept across restarts.'))
 		);
 	},
 

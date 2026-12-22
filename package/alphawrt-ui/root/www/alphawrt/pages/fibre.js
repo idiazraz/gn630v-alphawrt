@@ -273,7 +273,7 @@ export default {
 	events(ln) {
 		return card('system', 'Events', null, h('div', {}, ln.events.length
 			? h('pre', { class: 'text-xs whitespace-pre-wrap max-h-80 overflow-y-auto bg-base-200 rounded-box p-3' }, ln.events.slice(-50).reverse().join('\n'))
-			: h('p', { class: 'text-sm opacity-70' }, 'Nothing logged yet.'), note('Kept in memory since the last start.')));
+			: h('p', { class: 'text-sm opacity-70' }, 'Nothing logged yet.'), note('The latest events, kept across restarts.')));
 	},
 
 	report(l, b) {

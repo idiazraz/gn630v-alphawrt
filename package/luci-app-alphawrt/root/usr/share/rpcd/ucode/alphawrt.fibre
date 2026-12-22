@@ -65,7 +65,7 @@ function pon_status() {
 	let p = xpon.ploam(0) ?? {}, h = xpon.hw_status(0) ?? {}, o = xpon.omci_status(0) ?? {},
 	    t = xpon.telemetry(0) ?? {};
 	return {
-		state: p.state, onu_id: p.onu_id ?? h.onu_id, los: xpon.state(0)?.los,
+		state: p.state, onu_id: p.onu_id ?? h.onu_id, eqd: p.eqd, los: xpon.state(0)?.los,
 		fec_downstream: h.fec_ds ? 2 : 0, fec_upstream: h.fec_us ? 2 : 0,
 		channel_up: o.channel_up, agent_operational: o.channel_up, mib_sync: o.mib_sync, olt_vendor: o.olt_vendor,
 		bosa_rx_power_nw: t.rx_power_nw, bosa_tx_power_nw: t.tx_power_nw,
@@ -318,7 +318,9 @@ function topology(d) {
 		pon: {
 			state: s.state ?? 0, onu_id: s.onu_id, los: s.los ?? sysfs(PON + '/los') == '1',
 			/* 2 = on, as the LuCI diagnostics page reads it */
-			fec_down: s.fec_downstream == 2, fec_up: s.fec_upstream == 2, eqd: eqd(),
+			fec_down: s.fec_downstream == 2, fec_up: s.fec_upstream == 2,
+			/* from the agent; omci-agent builds have it in the kernel log only */
+			eqd: s.eqd ? { bytes: s.eqd & ~7, bits: s.eqd & 7 } : eqd(),
 			omci_up: !!s.channel_up, mib_sync: s.mib_sync
 		},
 		optics: {
