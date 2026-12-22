@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AlphaWRT <build@alphawrt.invalid>
+Date: Tue, 22 Dec 2026 18:00:00 +0000
+Subject: [PATCH] airoha: en7523: gn630v: set the DNS and offload defaults once
+
+uci-defaults run again after every upgrade. 95_alphawrt_dns then pointed a
+box on the provider's or its own DNS servers back at Google, and
+96_alphawrt_offload switched flow offloading on again for people who
+turned it off for SQM. Remember that the defaults were made, and leave a
+box that is set up alone, except for the old default servers.
+
+The hardware flowtable is no longer copied here: /etc/init.d/alphawrt-offload
+loads it while the firewall's flow offloading is on.
+---
+ .../etc/uci-defaults/95_alphawrt_dns          | 31 ++++++++++++++-----
+ .../etc/uci-defaults/96_alphawrt_offload      | 14 +++++----
+ 2 files changed, 32 insertions(+), 13 deletions(-)
+
+diff --git a/target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns b/target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns
+index 70d0e0b..7cc235e 100755
+--- a/target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns
++++ b/target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns
+@@ -24,12 +24,33 @@
+ #   uci -q delete dhcp.@dnsmasq[0].server; uci -q delete dhcp.@dnsmasq[0].noresolv
+ #   uci commit dhcp; service dnsproxy stop; service dnsmasq restart
+ 
++# This also runs after every upgrade. The DNS choice is only made once: on a
++# box that is set up, just the old default servers (AdGuard and Cloudflare,
++# up to 0.5.1) move to the new ones, also once.
++
+ uci -q get dnsproxy.global >/dev/null || exit 0
+ 
+-uci -q batch <<EOF
++made=$(uci -q get alphawrt.setup.dns_defaults)
++setup=$(uci -q get alphawrt.setup.done)
++
++if [ "$made" != 1 ] && [ "$setup" != 1 ]; then
++	uci -q batch <<EOF
+ set dnsproxy.global.enabled=1
+ set dnsproxy.global.http3=1
+ set dnsproxy.global.log_file=/dev/null
++commit dnsproxy
++delete dhcp.@dnsmasq[0].server
++add_list dhcp.@dnsmasq[0].server='127.0.0.1#5353'
++set dhcp.@dnsmasq[0].noresolv=1
++commit dhcp
++set system.@system[0].log_size=512
++commit system
++EOF
++fi
++
++old="quic://unfiltered.adguard-dns.com https://cloudflare-dns.com/dns-query"
++if [ "$made" != 1 ] && { [ "$setup" != 1 ] || [ "$(uci -q get dnsproxy.servers.upstream)" = "$old" ]; }; then
++	uci -q batch <<EOF
+ delete dnsproxy.servers.bootstrap
+ add_list dnsproxy.servers.bootstrap=1.1.1.1
+ add_list dnsproxy.servers.bootstrap=8.8.8.8
+@@ -39,13 +60,9 @@ delete dnsproxy.servers.fallback
+ add_list dnsproxy.servers.fallback=https://cloudflare-dns.com/dns-query
+ add_list dnsproxy.servers.fallback=tls://dns.quad9.net
+ commit dnsproxy
+-delete dhcp.@dnsmasq[0].server
+-add_list dhcp.@dnsmasq[0].server='127.0.0.1#5353'
+-set dhcp.@dnsmasq[0].noresolv=1
+-commit dhcp
+-set system.@system[0].log_size=512
+-commit system
+ EOF
++fi
++uci -q set alphawrt.setup.dns_defaults=1 && uci commit alphawrt
+ 
+ # IPv6 is off on the internet side: PPPoE without IPv6CP, or no enabled
+ # DHCPv6 client (wan6). Bridge mode has no wan and is left alone.
+diff --git a/target/linux/airoha/en7523/base-files/etc/uci-defaults/96_alphawrt_offload b/target/linux/airoha/en7523/base-files/etc/uci-defaults/96_alphawrt_offload
+index 9941fbe..28bd84b 100755
+--- a/target/linux/airoha/en7523/base-files/etc/uci-defaults/96_alphawrt_offload
++++ b/target/linux/airoha/en7523/base-files/etc/uci-defaults/96_alphawrt_offload
+@@ -7,20 +7,22 @@
+ # 950 down / 800 up, wired and Wi-Fi), so fw4's own flowtable stays
+ # software-only. The old copy inside table inet fw4 broke the
+ # firewall on a bare pon0 WAN (issues/0001), so it is removed here.
++# /etc/init.d/alphawrt-offload loads the hardware table while the firewall's
++# flow offloading is on. This also runs after every upgrade, so the settings
++# are only made once: someone who shapes with SQM has them off.
+ 
+-. /lib/functions.sh
+ rm -f /etc/nftables.d/20-alphawrt-hw-offload.nft
+-[ "$(board_name)" = "skyworth,gn630v" ] && {
+-	mkdir -p /usr/share/nftables.d/ruleset-post
+-	cp /usr/share/alphawrt/gn630v-hw-offload.nft /usr/share/nftables.d/ruleset-post/20-alphawrt-hw-offload.nft
+-}
+ 
+-uci -q batch <<UCI
++[ "$(uci -q get alphawrt.setup.offload_defaults)" = 1 ] && exit 0
++if [ "$(uci -q get alphawrt.setup.done)" != 1 ]; then
++	uci -q batch <<UCI
+ set firewall.@defaults[0].flow_offloading=1
+ set firewall.@defaults[0].flow_offloading_hw=0
+ commit firewall
+ set network.globals.packet_steering=1
+ commit network
+ UCI
++fi
++uci -q set alphawrt.setup.offload_defaults=1 && uci commit alphawrt
+ 
+ exit 0
+-- 
+2.49.0.windows.1
+

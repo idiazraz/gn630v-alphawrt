@@ -12,6 +12,8 @@ How this file is kept:
 ## Unreleased
 
 ### Changed
+- Upgrading with your settings kept no longer changes your DNS servers, or turns flow offloading and packet steering back on. Before, every upgrade went back to Google's DNS. Only a box where Quick Setup was never finished gets these defaults once more.
+- **Flow offloading: None** (Advanced > Network > Firewall) now also turns the hardware offload off, so SQM shapes everything.
 - Installing from a RAM boot now writes the bank that already has AlphaWRT, or an empty one, instead of always bank A, which could hold the only stock firmware.
 
 ### Fixed
