@@ -5,14 +5,17 @@
 # box) that uses the same addresses as this box's LAN, 192.168.1.x on both:
 # the WAN and the LAN overlap, so nothing gets out. When the WAN comes up
 # inside the LAN's network, the LAN moves to the first free 192.168.N.1/24
-# (N from 2, skipping 100, the fibre management network), fixed addresses
-# and port forwards follow, and alphawrt.lanmove keeps old/new/when for the
-# Home page notice (removed when the user dismisses it).
+# (N from 2, skipping 100, the fibre management network, and the guest
+# Wi-Fi's), fixed addresses and port forwards follow, and alphawrt.lanmove
+# keeps old/new/when for the Home page notice (removed when the user dismisses
+# it). A guest network the WAN overlaps moves the same way, without a notice.
 # Limit: the new LAN is always a /24, only IPv4, and a WAN network that
 # covers all of 192.168.0.0/16 leaves the LAN where it is.
 #
 #   34-alphawrt-lanclash pick <lan ip> <lan bits> <wan ip> <wan bits>
 #       prints the new LAN address, or nothing when they don't overlap (tests)
+#   34-alphawrt-lanclash guest
+#       prints a free address for the guest network (rpcd alphawrt.wifi)
 
 ip2int() {
 	local IFS=. a b c d
@@ -27,40 +30,80 @@ overlap() {
 	[ $(( $(ip2int "$1") & mask )) -eq $(( $(ip2int "$3") & mask )) ]
 }
 
-pick() {
-	local n
-	overlap "$1" "$2" "$3" "$4" || return 0
-	for n in $(seq 2 254); do
-		[ $n = 100 ] && continue
-		overlap "192.168.$n.1" 24 "$3" "$4" || { echo "192.168.$n.1"; return 0; }
+# free <first N> <ip/bits>...: the first 192.168.N.1 that shares no address
+# with any of those networks
+free() {
+	local n=$1 x hit
+	shift
+	while [ $n -le 254 ]; do
+		hit=
+		[ $n = 100 ] && hit=1
+		for x; do overlap "192.168.$n.1" 24 "${x%/*}" "${x#*/}" && hit=1; done
+		[ -n "$hit" ] || { echo "192.168.$n.1"; return 0; }
+		n=$((n + 1))
 	done
 }
 
+# net_of <interface>: "ip/bits" of a static network interface in uci, whose
+# ipaddr is "a.b.c.d" + netmask, or "a.b.c.d/bits" (also as a list)
+net_of() {
+	local a=$(uci -q get "network.$1.ipaddr" | awk '{ print $1 }') m bits=0
+	[ -n "$a" ] || return 1
+	case "$a" in */*) echo "$a"; return 0 ;; esac
+	m=$(ip2int "$(uci -q get "network.$1.netmask" || echo 255.255.255.0)")
+	while [ $(( m & 0x80000000 )) -ne 0 ]; do bits=$((bits + 1)) m=$(( (m << 1) & 0xffffffff )); done
+	echo "$a/$bits"
+}
+
+# the guest network, or the address guest_setup gives it when it is made
+guest_net() { net_of guest || echo 192.168.3.1/24; }
+
+pick() {
+	overlap "$1" "$2" "$3" "$4" || return 0
+	free 2 "$3/$4" "$(guest_net)"
+}
+
+wan_net() {
+	. /usr/share/libubox/jshn.sh
+	json_load "$(ubus call network.interface.wan status 2>/dev/null)" 2>/dev/null || return 1
+	json_select ipv4-address 2>/dev/null || return 1
+	json_select 1 2>/dev/null || return 1
+	json_get_var wip address
+	json_get_var wbits mask
+	[ -n "$wip" ] && [ -n "$wbits" ]
+}
+
 [ "$1" = pick ] && { shift; pick "$@"; exit 0; }
+if [ "$1" = guest ]; then
+	wip= wbits=
+	wan_net
+	free 3 $(net_of lan) ${wip:+$wip/$wbits}
+	exit 0
+fi
 
 [ "$INTERFACE" = wan ] || exit 0
 case "$ACTION" in ifup|ifupdate) ;; *) exit 0 ;; esac
 [ "$(uci -q get network.lan.proto)" = static ] || exit 0
 
-. /usr/share/libubox/jshn.sh
-json_load "$(ubus call network.interface.wan status 2>/dev/null)" || exit 0
-json_select ipv4-address 2>/dev/null || exit 0
-json_select 1 2>/dev/null || exit 0
-json_get_var wip address
-json_get_var wbits mask
-[ -n "$wip" ] && [ -n "$wbits" ] || exit 0
+wan_net || exit 0
 
-# lan ipaddr: "a.b.c.d" + netmask, or "a.b.c.d/bits" (also as a list)
-lan=$(uci -q get network.lan.ipaddr | awk '{ print $1 }')
-lip=${lan%/*}
-if [ "$lip" != "$lan" ]; then
-	lbits=${lan#*/}
-else
-	m=$(ip2int "$(uci -q get network.lan.netmask || echo 255.255.255.0)") lbits=0
-	while [ $(( m & 0x80000000 )) -ne 0 ]; do lbits=$((lbits + 1)) m=$(( (m << 1) & 0xffffffff )); done
-fi
-
+lan=$(net_of lan) || exit 0
+lip=${lan%/*} lbits=${lan#*/}
 new=$(pick "$lip" "$lbits" "$wip" "$wbits")
+
+guest=
+[ "$(uci -q get network.guest.proto)" = static ] && guest=$(net_of guest)
+if [ -n "$guest" ] && overlap "${guest%/*}" "${guest#*/}" "$wip" "$wbits"; then
+	g=$(free 3 "$wip/$wbits" "$lan" ${new:+$new/24})
+	[ -n "$g" ] && {
+		logger -t alphawrt "WAN $wip/$wbits is on the guest network $guest: moving that to $g"
+		uci -q delete network.guest.ipaddr
+		uci -q delete network.guest.netmask
+		uci set network.guest.ipaddr="$g/24"
+		uci commit network
+		[ -n "$new" ] || ( sleep 2; reload_config ) >/dev/null 2>&1 &
+	}
+fi
 [ -n "$new" ] || exit 0
 
 old3=${lip%.*} new3=${new%.*}

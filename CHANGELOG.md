@@ -11,6 +11,9 @@ How this file is kept:
 
 ## Unreleased
 
+### Changed
+- When your home network moves off your internet router's addresses, it no longer lands on the guest network's. The guest network moves too when the internet side uses its addresses, and a new one picks free ones.
+
 ### Fixed
 - **Half-bridge: the box stays reachable while the internet is down**, and leaving half-bridge brings the internet back without a reboot. The USB phone backup works for the box's own network and Wi-Fi there; your router has no internet until the main connection is back.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
