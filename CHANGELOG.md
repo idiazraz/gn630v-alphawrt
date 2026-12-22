@@ -14,6 +14,7 @@ How this file is kept:
 ### Fixed
 - **Phone: "Not registered" on a line that was registered** ([#7](https://github.com/idiazraz/gn630v-alphawrt/issues/7)).
 - **Phone: every incoming call was answered twice** inside the box, which left the line without a dial tone for two minutes or put the busy tone over a running call. With two callers at once, one hanging up no longer disturbs the other.
+- Phone: changed settings now work without a reboot, a password with a space or semicolon is no longer cut short, and incoming calls work without a voice VLAN. A call no longer fills the system log.
 - Phone: the phone service no longer crashes when a call ends right after a key press.
 - Phone: a stuck phone service no longer freezes the web interface.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.

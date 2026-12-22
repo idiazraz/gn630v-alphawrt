@@ -30,6 +30,8 @@ start_service() {
 		echo "module_app account.so"
 		# menu answers ctrl_tcp's reginfo, which the Phone page reads
 		echo "module_app menu.so"
+		# its call timer, 10 lines a second, would fill the system log
+		echo "statmode_default off"
 		echo "module g711.so"
 		echo "module ctrl_tcp.so"
 		echo "ctrl_tcp_listen 127.0.0.1:4444"
@@ -45,12 +47,17 @@ start_service() {
 		fi
 	} > $DIR/config
 
+	# without a voice VLAN calls come in through the WAN's connection tracking,
+	# which forgets a silent UDP flow after 60 s: register again before that
+	local regint=600 tp=
+	[ -n "$vlan" ] || regint=60
+	[ "$transport" = tcp ] && tp=";transport=tcp"
 	local acc="<sip:$user@$registrar;transport=${transport:-udp}>"
 	[ -n "$display" ] && acc="\"$display\" $acc"
-	[ -n "$auth_user" ] && acc="$acc;auth_user=$auth_user"
-	[ -n "$password" ] && acc="$acc;auth_pass=$password"
-	[ -n "$proxy" ] && acc="$acc;outbound=\"sip:$proxy;lr\""
-	acc="$acc;regint=600;answermode=manual;audio_codecs=$(echo ${codecs:-PCMA PCMU} | tr ' ' ',')"
+	[ -n "$auth_user" ] && acc="$acc;auth_user=\"$auth_user\""
+	[ -n "$password" ] && acc="$acc;auth_pass=\"$password\""
+	[ -n "$proxy" ] && acc="$acc;outbound=\"sip:$proxy$tp;lr\""
+	acc="$acc;regint=$regint;answermode=manual;audio_codecs=$(echo ${codecs:-PCMA PCMU} | tr ' ' ',')"
 	echo "$acc" > $DIR/accounts
 	: > $DIR/contacts
 
@@ -58,6 +65,8 @@ start_service() {
 	procd_set_param command /usr/bin/baresip -f $DIR
 	# some providers (Maxis) only register SIP clients with a known User-Agent
 	[ -n "$useragent" ] && procd_append_param command -a "$useragent"
+	# the command line stays the same when the login changes: compare these
+	procd_set_param file $DIR/config $DIR/accounts
 	procd_set_param respawn
 	procd_set_param stdout 1
 	procd_set_param stderr 1
@@ -68,4 +77,8 @@ service_triggers() {
 	procd_add_reload_trigger voice
 	# the voice VLAN gets its address after boot: start again once it has one
 	procd_add_interface_trigger "interface.*.up" voice /etc/init.d/alphawrt-voice restart
+	# on the internet connection: register at once when it is back, not at
+	# baresip's next retry (up to 30 minutes after a long outage)
+	[ -n "$(uci -q get voice.main.vlan)" ] ||
+		procd_add_interface_trigger "interface.*.up" wan /etc/init.d/alphawrt-voice restart
 }
