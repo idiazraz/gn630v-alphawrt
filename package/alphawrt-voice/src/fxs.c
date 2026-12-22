@@ -11,6 +11,7 @@
  *   after the last digit or on '#'. During a call they go out as RFC 2833.
  * - Incoming call: the phone rings (Malaysian double ring); lifting it answers. Hanging up ends
  *   the call. A call that ends while the handset is up gives busy tone.
+ *   One line, one call: a second caller gets "busy".
  *
  * One I/O thread polls the line: line events and dialled digits go to
  * the main thread through an mqueue; captured audio goes to the audio
@@ -346,6 +347,7 @@ static void line_changed(void)
 	fxs.ndigits = 0;
 
 	if (!fxs.offhook) {
+		tmr_cancel(&fxs.tmr_rel);   /* holds the call ua_hangup() frees */
 		tone(&TONE_OFF);
 		if (ua && ua_call(ua))
 			ua_hangup(ua, NULL, 0, NULL);
@@ -402,14 +404,20 @@ static void event_handler(enum ua_event ev, struct bevent *event, void *arg)
 
 	switch (ev) {
 	case UA_EVENT_SIPSESS_CONN: {
-		/* baresip 3.x leaves accepting a new session to an app module */
+		/*
+		 * baresip 3.x leaves accepting a new session to an app module.
+		 * Stop the event: menu, loaded for ctrl_tcp's reginfo, would
+		 * accept the same INVITE again as a second call.
+		 */
 		const struct sip_msg *msg = bevent_get_msg(event);
-		if (fxs.offhook) {
+		struct ua *ua = uag_find_msg(msg);
+		bevent_stop(event);
+		if (!ua)
+			(void)sip_treply(NULL, uag_sip(), msg, 404, "Not Found");
+		else if (fxs.offhook || ua_call(ua))
 			(void)sip_treply(NULL, uag_sip(), msg, 486, "Busy Here");
-			bevent_stop(event);
-		} else if (ua_accept(uag_find_msg(msg), msg)) {
+		else if (ua_accept(ua, msg))
 			warning("fxs: could not accept the incoming call\n");
-		}
 		break;
 	}
 	case UA_EVENT_CALL_INCOMING:
@@ -428,6 +436,7 @@ static void event_handler(enum ua_event ev, struct bevent *event, void *arg)
 		tone(&TONE_OFF);
 		break;
 	case UA_EVENT_CALL_CLOSED:
+		tmr_cancel(&fxs.tmr_rel);   /* the call is freed after this event */
 		info("fxs: call ended: %s\n", bevent_get_text(event));
 		ring(false);
 		if (fxs.offhook)
