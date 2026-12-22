@@ -12,7 +12,7 @@
 
 var callStatus = rpc.declare({ object: 'alphawrt-pihole', method: 'status' });
 var callPresets = rpc.declare({ object: 'alphawrt-pihole', method: 'presets', expect: { presets: [] } });
-var callSet = rpc.declare({ object: 'alphawrt-pihole', method: 'set', params: [ 'enabled', 'preset', 'tif', 'password' ] });
+var callSet = rpc.declare({ object: 'alphawrt-pihole', method: 'set', params: [ 'enabled', 'preset', 'tif', 'password' ], reject: true });
 var callUpdate = rpc.declare({ object: 'alphawrt-pihole', method: 'update' });
 
 var errors = {
@@ -81,11 +81,13 @@ return view.extend({
 				}) }, _('Update lists now')),
 				' ',
 				E('button', { class: 'btn cbi-button-apply', click: ui.createHandlerFn(this, function() {
-					return callSet(enabled.checked, preset.value, tif.checked, password.value || null).then(function(r) {
+					return callSet(enabled.checked, preset.value, tif.checked, password.value || undefined).then(function(r) {
 						if (r && r.error)
 							ui.addNotification(null, E('p', errors[r.error] || r.error), 'error');
 						else
 							ui.addNotification(null, E('p', _('Saved. DNS restarts for a few seconds.')), 'info');
+					}).catch(function(e) {
+						ui.addNotification(null, E('p', [ _('Saving failed: %s').format(e.message) ]), 'error');
 					});
 				}) }, _('Save'))
 			])

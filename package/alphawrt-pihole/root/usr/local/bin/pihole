@@ -84,10 +84,19 @@ reloadlists() {
 	pid=$(pidof pihole-FTL) && kill -"$($FTL sigrtmin)" $pid
 }
 
+# gravity [wait]: wait lets a running update finish first (a preset changed
+# meanwhile), else only one runs at a time
 gravity() {
 	prepare
 	exec 9>>$DIR/gravity.lock
-	flock -n 9 || { echo "gravity is already being updated"; return 1; }
+	if [ "$1" = wait ]; then
+		flock 9
+		# several changes in a row: the first to get here does it for all
+		[ -e $DIR/changed ] && enabled || return 0
+		rm -f $DIR/changed
+		# an update that ran meanwhile put its own copy of the lists back
+		sync_lists
+	else flock -n 9 || { echo "gravity is already being updated"; return 1; }; fi
 	old=$DB; [ -s $old ] || old=$SAVED
 	new=$DB.new
 	new_db $new $old || { echo "cannot create $new"; return 1; }
@@ -268,7 +277,7 @@ apply() {
 		/etc/init.d/pihole-FTL enable
 		/etc/init.d/pihole-FTL start
 		save
-		if [ $changed = 1 ]; then (gravity >/dev/null 2>&1 &); else (ensure >/dev/null 2>&1 &); fi
+		if [ $changed = 1 ]; then : > $DIR/changed; (gravity wait >/dev/null 2>&1 &); else (ensure >/dev/null 2>&1 &); fi
 	else
 		/etc/init.d/pihole-FTL disable
 		dnsmasq_port ''
