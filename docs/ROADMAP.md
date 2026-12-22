@@ -8,24 +8,28 @@ AlphaWRT's goal is a full replacement for the GN630V's stock firmware, **includi
 - [x] Persistent UBIFS overlay, in-place sysupgrade
 - [x] MT7530 switch (DSA, 4x GbE), MAC from the U-Boot env, MT7916 radios detected with factory calibration
 - [x] Power/PON/internet LEDs
-- [x] Wi-Fi 6 AP out of the box on both bands (stock SSIDs/keys/country, WPA2/WPA3, 160 MHz on 5 GHz)
+- [x] Wi-Fi 6 AP out of the box on both bands (country from the stock settings, WPA2/WPA3, 80 MHz on 5 GHz by default, 160 MHz as an option)
 - [x] Multi-SSID: up to four extra Wi-Fi names on the main LAN, each with its own password, security and bands
-- [x] Encrypted DNS by default (DoQ, DoH over HTTP/3, DoT fallback)
+- [x] Encrypted DNS by default (DoH over HTTP/3, DoT fallback), with the choice on the Network page
 - [x] AlphaWRT LuCI theme
 - [x] Moved onto the EN7523 tree with the open GPON stack; EN7571 optics (DDMI) and PON MAC up without fibre
 - [x] GPON live registration reaches O5 and OMCI responds on the tested line
 - [x] Quick Setup flow for ISP selection, GPON identity, Internet and Wi-Fi; presets only from the project's own sources (Unifi from the stock firmware, TIME from a live line); others pending tester evidence
 - [x] Basic (stock-style) and Advanced (full LuCI) web interfaces
 - [x] Stock web UI login hidden from /proc/cmdline, the kernel log and the device tree (the vendor U-Boot passes its whole env)
+- [x] Stable Internet on live GPON lines (the upstream transmit stall was fixed in 0.2.3)
+- [x] Quick Setup modes: router, bridge, half-bridge, combo and mesh access point
+- [x] Router features: WireGuard, policy routing, packet steering, ad blocking (Pi-hole)
+- [x] Wi-Fi: band steering, 802.11r/k/v
+- [x] Branding (hostname, banner), LAN/LOS/Wi-Fi/WPS LEDs, reset and WPS buttons
+
+## Dropped
+- NPU Wi-Fi RX offload: with the NPU taking the MT7916's receive rings, Wi-Fi topped out at 25-28 Mbit/s, so the processor receives instead (`patches/0022`). LAN to Wi-Fi stays offloaded.
 
 ## Next
-- [ ] Stable Internet service on a live GPON line; investigate the observed upstream transmit stall
-- [ ] Quick Setup operating modes: router, bridge, combo (one port bridged) and mesh
-- [ ] Router features: WireGuard, SQM/cake, TCP BBR, packet steering, adblock, attended sysupgrade; a LuCI page for the DNS settings
-- [ ] Wi-Fi: band steering, 802.11r/k/v, throughput vs stock
-- [ ] Branding (release name, hostname, banner)
-- [ ] LAN1-4 port labels, LOS/Wi-Fi/WPS LEDs, reset/WPS buttons, USB
-- [ ] NPU Wi-Fi RX offload (driver present; firmware comes from the user's own stock image)
+- [ ] Router features: SQM together with hardware offload (today SQM only shapes everything with flow offloading off), TCP BBR, attended sysupgrade
+- [ ] Wi-Fi: throughput vs stock
+- [ ] USB beyond phone tethering
 - [ ] Rebase the EN7523 Ethernet series onto current OpenWrt main and upstream the board
 
 ## GPON / ONT (the hard part)

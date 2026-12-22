@@ -1,6 +1,6 @@
 # Home lab features
 
-Everything here is off until you turn it on. It's on the Home lab page, or in Advanced (LuCI) where noted.
+Everything here is off until you turn it on, except the time server for your devices, which is on in the router modes. It's on the Home lab page, or in Advanced (LuCI) where noted.
 
 ## What works where
 
@@ -23,7 +23,7 @@ In bridge mode the box has no route to the Internet. Its own clock isn't synced,
 
 ## Metrics
 
-The endpoint serves the usual node metrics (CPU, memory, network, temperatures, Wi-Fi) plus:
+The endpoint serves the usual node metrics (CPU, memory, network, Wi-Fi) plus:
 
 | Metric | Meaning |
 |---|---|
@@ -73,5 +73,4 @@ The far side (a VPS or a router with a public IP) needs no endpoint for this pee
 
 - **Tailscale:** the package is about 10.6 MB, more than all the free space in the firmware. Run it on a Raspberry Pi or NAS on your LAN as a subnet router instead.
 - **ZeroTier:** about 1.1 MB with its C++ runtime, plus several MB of RAM. Use WireGuard instead.
-- **Speed-test web page:** the box's CPU would be the limit, not your fibre. Use iperf3 for LAN and Wi-Fi tests.
 - **SNMP, mDNS, VLAN-aware LAN ports, Let's Encrypt for the UI:** maybe later.
