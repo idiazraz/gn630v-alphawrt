@@ -20,6 +20,8 @@ How this file is kept:
 - **The box now restarts the fibre link by itself when the internet doesn't come up after a reboot.** It sometimes missed that the fibre had registered.
 - Hotspot sharing block: turning it on also stops connections that are already open, it covers a guest network made later, and "Clear list" works on a mesh access point.
 - Fibre pages: two kinds of events and, in Advanced, the equalisation delay (EqD) show again, saved events survive a firmware update, and Advanced no longer blames your fibre for checksum errors it didn't cause.
+- Home: CPU use is right after 124 days without a restart.
+- The address in the SSH greeting opens.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
 
 ## 0.7.0 (2026-12-20)

@@ -12,6 +12,9 @@ if [ "$(uci -q get system.@system[0].hostname)" = OpenWrt ]; then
 fi
 
 . /etc/openwrt_release
+# "192.168.1.1/24" here from OpenWrt 25.12 on
+ip=$(uci -q get network.lan.ipaddr)
+ip=${ip%%[/ ]*}
 
 cat > /etc/banner <<EOF
      ___    __      __          _      ______  ______
@@ -22,7 +25,7 @@ cat > /etc/banner <<EOF
          /_/
  -----------------------------------------------------
  $DISTRIB_DESCRIPTION
- Basic and Advanced web interface: http://$(uci -q get network.lan.ipaddr || echo 192.168.1.1)
+ Basic and Advanced web interface: http://${ip:-192.168.1.1}
  -----------------------------------------------------
 EOF
 
