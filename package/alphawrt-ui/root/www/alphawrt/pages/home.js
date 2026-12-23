@@ -7,7 +7,7 @@
  * Read-only; refreshed every 5 s.
  */
 import { h, icon, badge, alert, rows, card, fmtTime, portName, MODES } from '../lib/ui.js';
-import { maybe, uci, list, noPassword } from '../lib/rpc.js';
+import { maybe, uci, list, noPassword, hintName, cabled } from '../lib/rpc.js';
 import { update } from '../lib/update.js';
 import { save } from '../lib/apply.js';
 import line from '../lib/line.js';
@@ -93,7 +93,8 @@ export default {
 					if (i.ifname) ifname[i.section] = i.ifname;
 			const assoc = await Promise.all(wifiIfaces.map(w => ifname[w['.name']]
 				? maybe('iwinfo', 'assoclist', { device: ifname[w['.name']] }).then(r => r.results || []) : []));
-			const wifiMacs = new Set(assoc.flat().map(a => a.mac.toLowerCase()));
+			/* not the mesh backhaul: its stations are other access points' radios, not devices */
+			const wifiMacs = new Set(assoc.filter((_, i) => wifiIfaces[i]['.name'] != 'alphawrt_bh').flat().map(a => a.mac.toLowerCase()));
 
 			/* telemetry can be missing in a single poll: keep the last reading */
 			if (st.bosa_rx_power_nw != null) rx = st.bosa_rx_power_nw;
@@ -104,7 +105,7 @@ export default {
 			const usb = ifaces.find(i => i.interface == 'usbwan'), phone = !wanUp && usb?.up ? usb : null;
 			const v = line.verdict(st, ln, mode, wanUp);
 
-			await traffic.tick(mode);
+			const now = await traffic.tick(mode);
 			if (mode == 'ap') {
 				const ap = (await maybe('alphawrt.mesh', 'status', {}, {})).ap || {};
 				banner.replaceChildren(this.apBanner(ap), this.unsafe(open, []));
@@ -116,13 +117,14 @@ export default {
 				foot.replaceChildren(this.links(mode, board, sys, null, fresh));
 				return;
 			}
+			const others = mode == 'bridge' ? [] : await this.unleased(leases, wifiMacs, now);
 			/* one notice at most: a moved LAN first, then an open box, then the serial number (Fibre shows it too) */
 			const sn = line.serialWarning(pon, mode);
 			banner.replaceChildren(this.connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon, phone, hb),
 				this.lanMoved() || this.unsafe(open, wifiIfaces) || (v.level == 'ok' && sn ? alert('warn', sn.title, 'The ISP can block a box it doesn’t recognise.', setupLink()) : ''));
 			cards.replaceChildren(...[
 				wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc),
-				this.devices(mode, port, leases, wifiMacs)
+				this.devices(mode, port, [ ...leases, ...others ], wifiMacs)
 			].filter(Boolean));
 			foot.replaceChildren(this.links(mode, board, sys, pi, fresh));
 		};
@@ -160,15 +162,16 @@ export default {
 		};
 		const tick = async mode => {
 			/* no internet of its own in bridge and AP modes (the main box's Mesh page has each AP's traffic) */
-			if (mode == 'bridge' || mode == 'ap') return;
+			if (mode == 'bridge' || mode == 'ap') return {};
 			const r = await maybe('alphawrt.traffic', 'now', {}, null);
-			if (!r) return;
+			if (!r) return {};
 			el.classList.remove('hidden');
 			if (n++ % 12 == 0) hist = await maybe('alphawrt.traffic', 'history', {}, hist);
 			wan = r.wan;
 			if (wan) live = [ ...live, [ Date.now() / 1000, ...wan ] ].slice(-LIVE);
 			/* don't pull the chart from under the pointer */
 			if (!hover) draw();
+			return r;
 		};
 		return { el, tick };
 	},
@@ -295,6 +298,18 @@ export default {
 					h('div', { class: on[i] ? 'font-medium truncate' : 'font-medium truncate opacity-50' }, w.ssid || '?')),
 				on[i] ? h('span', { class: 'text-sm whitespace-nowrap' }, h('b', {}, assoc[i].length), ' on') : badge('off', 'Off')))),
 			[ 'Change Wi-Fi', '#/wifi' ]);
+	},
+
+	/* devices with their own fixed address, in the shape of a lease: the Devices
+	 * page lists them too */
+	async unleased(leases, wifiMacs, traffic) {
+		const leased = new Set(leases.map(l => String(l.macaddr).toUpperCase())), wifi = [ ...wifiMacs ].map(m => m.toUpperCase());
+		const more = m => !leased.has(m.toUpperCase());
+		if (!wifi.some(more) && !(traffic.ports || []).some(p => p.macs.some(more))) return [];
+		const hints = await maybe('luci-rpc', 'getHostHints'), hosts = uci.sections('dhcp', 'host');
+		return [ ...new Set([ ...wifi, ...cabled(traffic, hints) ]) ].filter(more).map(m => ({ macaddr: m,
+			hostname: hosts.find(s => list(s.mac).some(x => x.toUpperCase() == m))?.name || hintName(hints[m]),
+			ipaddr: (hints[m]?.ipaddrs || [])[0] || '' }));
 	},
 
 	devices(mode, port, leases, wifiMacs) {
