@@ -29,6 +29,7 @@ How this file is kept:
 - Mobile internet on "Always": nothing leaves by the main connection any more. IPv6, which the phone doesn't give, is off meanwhile and comes back when you switch to another setting.
 - VPN page: "Copy public key" works, and the page warns when your line can't be reached from outside.
 - Devices page: renaming a device keeps its other addresses in a fixed-address entry.
+- Devices page and Home: a device with a fixed address of its own is listed and counted, on a cable or on the Wi-Fi. Before, the Devices page missed those on a cable and Home missed both. An access point linked to the main box over Wi-Fi no longer shows a second time on the Devices page, as an unnamed device.
 - A new guest network's name has no "2.4G" in it, also when it's made with Quick Setup.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
 
