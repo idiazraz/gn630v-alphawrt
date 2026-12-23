@@ -72,7 +72,8 @@ def ram_crc(size):
 def file_crc(chunks):
     want = 0
     for n in chunks:
-        want = zlib.crc32(open(os.path.join(CHUNKS, n), "rb").read(), want)
+        with open(os.path.join(CHUNKS, n), "rb") as f:
+            want = zlib.crc32(f.read(), want)
     return want
 
 
