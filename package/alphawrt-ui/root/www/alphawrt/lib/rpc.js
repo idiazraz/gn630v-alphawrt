@@ -160,7 +160,7 @@ export async function upload(path, file) {
 	body.append('filemode', '0600');
 	body.append('filedata', file);
 	const r = await fetch('/cgi-bin/cgi-upload', { method: 'POST', body });
-	if (r.status == 403) throw new AuthError('upload: access denied');
+	if (r.status == 403) throw new AuthError();
 	if (!r.ok) throw new Error(`Upload failed (${r.status})`);
 	return r.json();
 }
