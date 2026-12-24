@@ -3,8 +3,8 @@
 /*
  * Fibre: verdict, light and laser with a 24 h chart, line errors explained
  * with the bit error rate against the ISP's alarms, registration, Internet
- * checks and the event log, plus a text report for ISP tickets (no serial
- * number, PLOAM password or MAC address). Port of luci-app-alphawrt's
+ * checks and the event log, plus the text report (lib/report.js) for ISP
+ * tickets and bug reports. Port of luci-app-alphawrt's
  * alphawrt/fibre.js. With alphawrt-cwmp installed, an ISP management
  * (TR-069) card: status, the refused ISP requests, and its settings.
  */
@@ -13,6 +13,7 @@ import { maybe, uci } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 import line from '../lib/line.js';
 import { topology } from '../lib/topology.js';
+import { download } from '../lib/report.js';
 
 const PON_STATES = [ 'No fibre', 'Initial (O1)', 'Standby (O2)', 'Serial number (O3)', 'Ranging (O4)', 'Registered (O5)', 'Signal lost (O6)', 'Stopped by the ISP (O7)' ];
 
@@ -93,11 +94,10 @@ export default {
 	title: 'Fibre',
 
 	async render(main) {
-		const [ board ] = await Promise.all([ maybe('system', 'board'), uci.load('alphawrt', 'network', 'omci', 'xpon', 'cwmp') ]);
+		await uci.load('alphawrt', 'network', 'omci', 'xpon', 'cwmp');
 		const body = h('div', { class: 'space-y-4' });
 		/* outside body, so a refresh doesn't wipe what's being typed */
 		const acs = uci.get('cwmp', 'main') ? this.acs() : '';
-		let last = null;
 		/* line errors, events and the ISP's management (TR-069) fold away; the
 		 * fold stays put across refreshes, its contents are redrawn */
 		const fold = more('fibre', 'Line errors, events and ISP management'), detail = h('div', { class: 'lg:col-span-2' }), log = h('div', { class: 'lg:col-span-2' });
@@ -105,7 +105,7 @@ export default {
 		fold.body.append(detail, log, acs);
 		main.append(h('div', { class: 'flex items-center justify-between gap-4' },
 			h('h1', { class: 'text-2xl font-bold' }, 'Fibre'),
-			h('button', { class: 'btn btn-sm btn-ghost', onclick: () => last && this.report(last, board) }, 'Download report')), body, fold);
+			h('button', { class: 'btn btn-sm btn-ghost', onclick: download }, 'Download report')), body, fold);
 
 		const tick = async () => {
 			const [ mode, port ] = line.mode();
@@ -119,7 +119,6 @@ export default {
 			]);
 			const wan = ifaces.find(i => i.interface == 'wan'), wanUp = !!wan?.up;
 			const v = line.verdict(st, ln, mode, wanUp);
-			last = { st, ln, pon, mode, wanUp, v };
 			const net = mode == 'bridge' ? `On ${portName(port)}, dials the Internet`
 				: `Wi-Fi ${Object.values(radios).some(r => r.up) ? 'on' : 'off'}`;
 			const sn = line.serialWarning(pon, mode);
@@ -281,32 +280,5 @@ export default {
 		return card('system', 'Events', null, h('div', {}, ln.events.length
 			? h('pre', { class: 'text-xs whitespace-pre-wrap max-h-80 overflow-y-auto bg-base-200 rounded-box p-3' }, ln.events.slice(-50).reverse().join('\n'))
 			: h('p', { class: 'text-sm opacity-70' }, 'Nothing logged yet.'), note('The latest events, kept across restarts.')));
-	},
-
-	report(l, b) {
-		const c = l.ln.counters, fmtDbm = nw => line.fmtDbm(nw);
-		const out = [
-			`AlphaWRT fibre report, ${new Date().toISOString()}`,
-			`Firmware: ${b.release?.distribution || ''} ${b.release?.version || ''}, ${b.model || ''}`,
-			`Mode: ${l.mode}, ISP preset: ${uci.get('alphawrt', 'setup', 'isp') || '-'}`,
-			`Verdict: ${l.v.title}. ${l.v.text}`,
-			'',
-			`State: ${PON_STATES[l.st.state] || '-'}, ONU ID ${l.st.onu_id}, Internet VLAN ${l.pon.vlan || '-'}`,
-			`RX ${fmtDbm(l.st.bosa_rx_power_nw)}, TX ${fmtDbm(l.st.bosa_tx_power_nw)}, bias ${l.st.bosa_bias_ua} uA, temp ${l.st.bosa_temperature_mc} mC, voltage ${l.st.bosa_voltage_uv} uV`,
-			`FEC downstream: ${l.st.fec_downstream == 2 ? 'on' : 'off'}`,
-			`OLT thresholds: SF 1e-${l.ln.thr.sf}, SD 1e-${l.ln.thr.sd}, light ${l.ln.thr.rxMin} to ${l.ln.thr.rxMax} dBm`,
-			`Bit error rate: 15 min ${line.fmtBer(line.ber(l.ln, 900))}, 24 h ${line.fmtBer(line.ber(l.ln, 86400))}`,
-			`Internet: ${l.wanUp ? 'up' : 'down'}`,
-			'',
-			'Counters since boot:',
-			...Object.keys(c).map(k => `  ${k}=${c[k]}`),
-			'', 'History (ts state rx_nw tx_nw bias_ua temp_mc hec1 hec2 hecu crc bip lof fec_cw fec_ucw ping_ms loss_pct rx_frames):',
-			...l.ln.history.map(r => '  ' + r.map(x => x == null ? '-' : x).join(' ')),
-			'', 'Events:', ...l.ln.events.map(e => '  ' + e)
-		];
-		const a = h('a', { href: URL.createObjectURL(new Blob([ out.join('\n') + '\n' ], { type: 'text/plain' })), download: 'alphawrt-fibre-report.txt' });
-		document.body.append(a);
-		a.click();
-		a.remove();
 	}
 };

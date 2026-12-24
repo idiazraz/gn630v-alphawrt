@@ -22,8 +22,9 @@ jobs:
       - run: python3 tests/test_syntax.py
       - name: The image carries the published release key
         run: cmp alphawrt-release.pub package/luci-app-alphawrt/root/usr/share/alphawrt/release.pub
-      - run: sudo apt-get install -y -qq bsdextrautils   # hexdump
+      - run: sudo apt-get install -y -qq bsdextrautils busybox   # hexdump; the boxes' awk
       - run: python3 tests/test_image_check.py
+      - run: python3 tests/test_report.py
 
   suites:
     # the project's own tests that need no firmware build; packages.yml has the

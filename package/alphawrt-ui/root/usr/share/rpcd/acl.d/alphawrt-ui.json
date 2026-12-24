@@ -141,6 +141,9 @@
 				"/usr/libexec/alphawrt-ui/flash restore": [
 					"exec"
 				],
+				"/usr/libexec/alphawrt-report": [
+					"exec"
+				],
 				"/sbin/reboot": [
 					"exec"
 				]

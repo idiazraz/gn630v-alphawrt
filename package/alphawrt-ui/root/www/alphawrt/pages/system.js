@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Razman Zaidi
 /*
  * System: the box, admin password, firmware update, the two flash banks,
- * backup and restore, restart. The firmware and backup steps are the same
+ * backup and restore, the report for bug reports, restart. The firmware and backup steps are the same
  * cgi-io upload and image check LuCI's Advanced > Flash page uses; installs
  * and restores run only through /usr/libexec/alphawrt-ui/flash, never with
  * --force (issue 0005).
@@ -12,6 +12,7 @@ import { call, maybe, uci, upload, sessionId } from '../lib/rpc.js';
 import { awaitReconnect } from '../lib/apply.js';
 import { usage } from '../lib/stats.js';
 import { update } from '../lib/update.js';
+import { download } from '../lib/report.js';
 
 const FW = '/tmp/firmware.bin', BACKUP = '/tmp/backup.tar.gz';
 const exec = (command, params) => call('file', 'exec', { command, params });
@@ -64,6 +65,9 @@ export default {
 				this.firmware(banks, board),
 				banks.a != null && this.banks(banks),
 				this.backup(),
+				card('info', 'Report', null, h('div', {},
+					h('p', { class: 'text-sm opacity-80' }, 'A text file on how the box is doing, with its logs, to send along when you ask for help. Passwords, names, serial numbers, MAC addresses and public IP addresses are taken out. Get it while the problem is there, before a restart.'),
+					h('div', { class: 'card-actions justify-end mt-3' }, h('button', { class: 'btn btn-ghost btn-sm', onclick: download }, 'Download report')))),
 				card('system', 'Restart', null, h('div', {},
 					h('p', { class: 'text-sm opacity-80' }, 'Internet and Wi-Fi go away for about a minute.'),
 					h('div', { class: 'card-actions justify-end mt-3' }, h('button', { class: 'btn btn-warning btn-sm', onclick: () => restart() }, 'Restart'))))));

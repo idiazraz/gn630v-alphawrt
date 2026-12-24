@@ -53,7 +53,15 @@
 			]
 		},
 		"write": {
+			"file": {
+				"/usr/libexec/alphawrt-report": [
+					"exec"
+				]
+			},
 			"ubus": {
+				"file": [
+					"exec"
+				],
 				"luci": [
 					"setPassword"
 				],

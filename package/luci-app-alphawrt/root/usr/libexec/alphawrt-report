@@ -1,0 +1,374 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# The box part of "Download report" (Fibre and System pages): plain text about
+# the whole box that its owner can post in public. No secret and no identifier
+# leaves the box. That works in three layers:
+#   1. ask only for what is needed: settings by an allow list of options, ubus
+#      answers by an allow list of keys, processes without their arguments, log
+#      lines only from programs known here;
+#   2. replace every secret, name and serial number this box's settings, leases
+#      and mesh hold, wherever it turns up (ids);
+#   3. replace what looks like an identifier (scrub): MAC and public IP
+#      addresses, serial numbers, keys, logins, phone numbers.
+# The same MAC, address or name gets the same placeholder all through the
+# report (mac-1, ip-2, name-3), so a log can still be followed.
+# Private IPv4 addresses stay: they say nothing about the owner.
+# Limit: a secret under 4 characters, a name under 3, and free text a provider
+# sends ("Remote message") are only caught by the patterns.
+# Any command may be missing. It ends within about 30 s and 150 KB.
+# Test: python3 tests/test_report.py
+
+LC_ALL=C; export LC_ALL
+MAX=150000 SECS=15
+
+up() { local u r; read -r u r < /proc/uptime 2>/dev/null; echo ${u%%.*}; }
+END=$(($(up) + SECS))
+# do_ <command...>: at most 4 s, and none once the time is used up
+do_() {
+	command -v "$1" >/dev/null 2>&1 || { echo "($1 isn't on this box)"; return; }
+	[ "$(up)" -lt $END ] || { echo "(left out: this took too long)"; return; }
+	if command -v timeout >/dev/null 2>&1; then timeout 4 "$@"; else "$@"; fi 2>/dev/null </dev/null
+}
+# a title. The rest is numbers and allowed settings (data) or free text (log)
+data() { printf '\001data %s\n' "$1"; }
+log() { printf '\001log %s\n' "$1"; }
+# text from outside can't switch log to data
+text() { tr -d '\001\r'; }
+# only these keys (a|b|c) of a ubus answer
+keys() { grep -E "^[[:space:]]*\"($1)\":"; }
+# cfg <config> <a|b|c>: only these options
+cfg() { do_ uci show "$1" | grep -E "^$1\.[^.=]+\.($2)='?[A-Za-z0-9_., @/+-]*'?( '[^']*')*\$"; }
+file() { [ -r "$1" ] && cat "$1" 2>/dev/null; }
+
+# "<kind> TAB <value>" for all this box knows that must not get out
+ids() {
+	do_ uci show | awk '
+		function unq(v) { gsub("\003", "\047", v); return v }
+		{
+			i = index($0, "="); if (!i) next
+			n = split(substr($0, 1, i - 1), p, "."); v = substr($0, i + 1)
+			if (n == 2) {
+				type[p[1] "." p[2]] = v
+				# a network the owner named (a VPN, say)
+				if (p[1] == "network" && v == "interface" && p[2] !~ /^(loopback|globals|lan|wan|wan6|guest|voice|tr069|iptv|halfbridge|gnmgmt|usbwan|apbackup|tailscale|wg)[0-9_]*$/) print "name\t" p[2]
+				next
+			}
+			c = p[1]; o = tolower(p[n]); t = type[c "." p[2]]; k = ""
+			if (o ~ /ssid/) k = "ssid"
+			else if (o ~ /serial|loid|reg(istration)?_?id|^sn$/) k = "serial"
+			else if (o ~ /passw|passphrase|pwd|secret|psk|token|private|preshared|(^|_)(pub|priv)?(key|pin|keys|pass)[0-9]*$|key$/) k = "secret"
+			else if (o ~ /user|login|account|identity|authname|display/) k = "user"
+			else if (o ~ /^(name|hostname|domain|description|label|comment|email|mail|host|server_name|vendorid|clientid)$|_(host|name|domain|email)$/) {
+				if (!(c == "network" && t == "device") && !(c == "firewall" && t ~ /^(zone|forwarding|rule|include)$/)) k = "name"
+			}
+			else if (o ~ /mac/) k = "mac"
+			if (k == "") next
+			gsub(/\047\\\047\047/, "\003", v)
+			if (v ~ /^\047/) { v = substr(v, 2); sub(/\047$/, "", v) }
+			m = split(v, a, "\047 \047")
+			for (j = 1; j <= m; j++) print k "\t" unq(a[j])
+			ok = 1
+		}
+		END { if (ok) print "ok\t1" }'
+	echo "name	$(file /proc/sys/kernel/hostname)"
+	file /tmp/dhcp.leases | awk '{ print "mac\t" $2; print "name\t" $4 }'
+	cat /tmp/hosts/* /etc/hosts /etc/ethers 2>/dev/null | awk '!/^#/ { for (i = 2; i <= NF; i++) print "name\t" $i }'
+	do_ ubus call alphawrt.mesh status | sed -n 's/^[[:space:]]*"\(name\|main\)": "\(.*\)",*$/name	\2/p'
+	cat /sys/class/net/*/address 2>/dev/null | sed 's/^/mac	/'
+	for a in xpon.agent omci.agent; do
+		do_ ubus call $a config_get '{"device":0,"key":"serial"}'
+		do_ ubus call $a config_get '{"device":0,"key":"password"}'
+	done | sed -n 's/^[[:space:]]*"[a-z_-]*\(value\|serial\|password\|text\|hex\)[a-z_-]*": "\(.*\)",*$/serial	\2/p'
+}
+
+# programs whose log lines go in. Not crond (whole command lines), DNS queries,
+# the phone (numbers) or anything the owner installed
+KNOWN='^(kernel|netifd|pppd|pppoe|dnsmasq|dnsmasq-dhcp|hostapd|wpa_supplicant|udhcpc|odhcp6c|odhcpd|procd|init|firewall|fw4|rpcd|uhttpd|dropbear|usteerd?|xpon[a-z-]*|omci[a-z-]*|alphawrt[a-z-]*|gn630v[a-z-]*|sqm|SQM|iwinfo|sysupgrade|kmodloader|ubusd?|logd|ntpd|sysntpd|hotplug[a-z.-]*)$'
+syslog() {
+	do_ logread | awk -v known="$KNOWN" '
+		{
+			ok = 0
+			if (match($0, /[0-9][0-9]:[0-9][0-9]:[0-9][0-9] [0-9]+ [a-z0-9]+\.[a-z]+ /)) {
+				t = substr($0, RSTART + RLENGTH); sub(/[^A-Za-z0-9._-].*/, "", t)
+				ok = t ~ known && t !~ /voice/ && $0 !~ /(query\[|: (reply|cached|forwarded|config) )/
+			}
+			# "daemon.info" reads like a domain: only the level
+			if (ok) { sub(/ [a-z0-9]+\./, " "); print } else n++
+		}
+		END { if (n) print "(" n " lines from other programs left out)" }' | tail -n 450
+}
+
+procs() {
+	do_ top -bn1 | awk '
+		!on { if ($1 == "PID") on = 1; else if (NR < 5) print; next }
+		{ n = 0
+		  for (i = 1; i < NF; i++) if ($i ~ /%$/ && ++n == 2) { c = $(i + 1); sub(/.*\//, "", c); print $(i - 1), $i, c; break }
+		  if (++rows == 15) exit }'
+}
+
+gather() {
+	data Box
+	do_ ubus call system board | keys 'kernel|system|model|board_name|version|revision|target|description'
+	echo "time $(date '+%F %T')"
+	echo "uptime $(file /proc/uptime)"
+	echo "load $(file /proc/loadavg)"
+	do_ alphawrt-bootbank | grep -E '^(running|next boot|bank [ab]):'
+	do_ alphawrt-wan-mode
+	file /proc/meminfo | grep -E '^(MemTotal|MemFree|MemAvailable|Slab|SUnreclaim|Shmem):'
+	do_ df -k | grep -E '^Filesystem|/(overlay|tmp|rom)?$'
+	echo "services: $(cd /etc/rc.d 2>/dev/null && ls -d S* | sed 's/^S[0-9]*//' | tr '\n' ' ')"
+
+	data 'Busy (VSZ, CPU, program)'
+	procs
+	file /proc/softirqs | grep -E 'CPU|NET_|TIMER'
+	file /proc/interrupts
+	file /proc/net/softnet_stat
+
+	data 'Internet and interfaces'
+	do_ ubus call network.interface dump |
+		keys 'interface|up|pending|available|uptime|proto|device|l3_device|metric|address|mask|nexthop|target|subsystem|code'
+	do_ ip -s link
+	for d in /sys/class/net/*; do
+		d=${d##*/}
+		echo "$d carrier=$(file /sys/class/net/$d/carrier) speed=$(file /sys/class/net/$d/speed) mtu=$(file /sys/class/net/$d/mtu)"
+		case $d in
+		eth*|lan*|wan*|pon0) do_ ethtool -S "$d" | grep -iE '(err|drop|crc|fcs|over|miss|discard|fail)[^:]*: *[1-9]' | head -n 20 ;;
+		esac
+	done
+	do_ ip -4 route | head -n 40
+	do_ ip -6 route | head -n 40
+
+	data 'Hardware offload'
+	for f in /sys/kernel/debug/ppe/bind /sys/kernel/debug/ppe/entries; do
+		[ -r $f ] && echo "${f##*/} $(do_ grep -c . $f)"
+	done
+	echo "connections $(file /proc/sys/net/netfilter/nf_conntrack_count) of $(file /proc/sys/net/netfilter/nf_conntrack_max)"
+	[ -r /proc/net/nf_conntrack ] && echo "offloaded $(do_ grep -c OFFLOAD /proc/net/nf_conntrack), in hardware $(do_ grep -c HW_OFFLOAD /proc/net/nf_conntrack)"
+	do_ tc qdisc
+
+	data Wi-Fi
+	do_ ubus call network.wireless status |
+		keys 'up|pending|disabled|autostart|retry_setup_failed|band|channel|htmode|country|txpower|cell_density|mode|encryption|ifname|hidden|isolate|wds'
+	do_ iwinfo | sed 's/ESSID:.*//' | grep -E '^[a-z0-9.-]+ *$|^ +(Mode|Tx-Power|Signal|Bit Rate|Encryption|Type|Supports)'
+	for d in $(do_ iwinfo | sed -n 's/^\([a-z0-9.-]*\) .*ESSID:.*/\1/p'); do
+		echo "stations on $d"
+		do_ iwinfo "$d" assoclist | head -n 60
+	done
+
+	data Mesh
+	do_ ubus call alphawrt.mesh status |
+		keys 'role|mode|enabled|autoapprove|ft|online|seen|model|fw|link|signal|speed|state|uptime|port|via|time|old|nopass'
+
+	data Fibre
+	do_ ubus call alphawrt.fibre status |
+		keys 'state|onu_id|eqd|los|fec_downstream|fec_upstream|channel_up|agent_operational|mib_sync|olt_vendor|olt_profile[a-z_]*|bosa_[a-z_]*'
+	do_ ubus call alphawrt.fibre topology | grep -E '^[[:space:]]*("(vlan|kind|netdev|up|rx_bytes|tx_bytes)": [^{[]*|"(gem|alloc|ports)": .*|[0-9]+,?|"(lan[0-9]+|router)",?)$'
+	do_ /usr/libexec/alphawrt-counters
+	file /sys/class/xpon/xpon0/omci/mib | sed -n 's/^\(class=[0-9]*([^)]*) entity=0x[0-9a-f]* mask=0x[0-9a-f]* origin=[0-9]*\)$/\1/p' | head -n 200
+
+	data Settings
+	cfg alphawrt 'mode|isp|enabled|autoapprove|ft|stp'
+	cfg network 'proto|device|type|ports|vid|vlan|mtu|metric|ipv6|peerdns|delegate|defaultroute|disabled|auto|vlan_filtering|packet_steering|stp|ip6assign|reqprefix|reqaddress|keepalive|demand'
+	cfg wireless 'band|channel|htmode|country|disabled|txpower|cell_density|legacy_rates|noscan|mode|device|network|encryption|ieee80211[krvw]|isolate|hidden|wds|multi_ap|bss_transition|ocv|sae_pwe'
+	cfg firewall 'flow_offloading|flow_offloading_hw|syn_flood|synflood_protect|masq|mtu_fix|input|output|forward'
+	cfg dhcp 'ignore|start|limit|leasetime|ra|dhcpv6|ndp|noresolv|cachesize|filter_aaaa|rebind_protection|authoritative'
+	cfg omci 'enabled|olt_profile|olt_profile_force|omcc_version|equipment_id'
+	cfg xpon 'enabled|olt_profile|olt_profile_force|omcc_version|equipment_id'
+	cfg sqm 'enabled|interface|download|upload|qdisc|script'
+	cfg dnsproxy 'enabled'
+	cfg voice 'enabled|preset|transport|codecs|vlan'
+	cfg cwmp 'enabled|vlan'
+
+	log 'Events (fibre and Internet)'
+	file /tmp/alphawrt/events.log | tail -n 200 | text
+	log 'Kernel log of a crash before this start'
+	cat /sys/fs/pstore/* 2>/dev/null | tail -n 80 | text
+	log 'Kernel log'
+	do_ dmesg | tail -n 250 | text
+	log 'System log'
+	syslog | text
+}
+
+# ids, a line with \002, then the report
+SCRUB='
+function hexof(s,   i, r) { r = ""; for (i = 1; i <= length(s); i++) r = r sprintf("%02x", ord[substr(s, i, 1)]); return r }
+# the placeholder of a value, the same one every time
+function ph(kind, v) {
+	v = tolower(v)
+	if (kind == "mac") gsub(/[^0-9a-f]/, "", v)
+	if (!((kind, v) in seen)) seen[kind, v] = kind "-" ++count[kind]
+	return seen[kind, v]
+}
+function known(kind, v, as) {
+	v = tolower(v)
+	if (length(v) < (kind == "name" || kind == "ssid" || kind == "user" ? 3 : 4) || v in STOP || v in lit) return
+	lit[v] = as; whole[v] = (kind != "secret" && kind != "serial") || length(v) < 8
+	order[++nlit] = v
+}
+function learn(kind, v,   a, m, i) {
+	if (kind == "ok") { READY = 1; return }
+	if (kind == "mac") {
+		m = v; gsub(/[^0-9A-Fa-f]/, "", m)
+		if (length(m) == 12 && m !~ /^0+$/) known("serial", m, ph("mac", m))
+		return
+	}
+	if (tolower(v) in STOP) return
+	a = kind == "secret" ? "(hidden)" : ph(kind, v)
+	known(kind, v, a)
+	if (kind == "secret" || kind == "serial" || kind == "user") {
+		known("serial", hexof(v), a); known("serial", "0x" hexof(v), a)
+	}
+	if (kind == "serial") {
+		# the vendor letters or their hex, then 8 digits
+		known(kind, substr(v, 5) , a)
+		if (v ~ /^[A-Za-z][A-Za-z][A-Za-z][A-Za-z]/) known(kind, hexof(substr(v, 1, 4)) substr(v, 5), a)
+		if (length(v) > 12) known(kind, substr(v, length(v) - 7), a)
+	}
+	if (kind == "user" && (i = index(v, "@")) > 1) known(kind, substr(v, 1, i - 1), a)
+	if (kind == "name" && (i = index(v, ".")) > 1) known(kind, substr(v, 1, i - 1), a)
+}
+function literals(s,   i, v, n, l, p, out, b, e) {
+	l = tolower(s)
+	for (i = 1; i <= nlit; i++) {
+		v = order[i]
+		if (!index(l, v)) continue
+		n = length(v); out = ""
+		while (p = index(l, v)) {
+			b = p > 1 ? substr(l, p - 1, 1) : substr(out, length(out), 1); e = substr(l, p + n, 1)
+			if (whole[v] && (b ~ /[a-z0-9]/ || e ~ /[a-z0-9]/)) { out = out substr(s, 1, p); s = substr(s, p + 1); l = substr(l, p + 1); continue }
+			out = out substr(s, 1, p - 1) lit[v]
+			s = substr(s, p + n); l = substr(l, p + n)
+		}
+		s = out s; l = tolower(s)
+	}
+	return s
+}
+# what a word that matches one of the patterns becomes
+function colons(t,   n, g, i, two, end) {
+	if (t ~ /[^:]:$/) { t = substr(t, 1, length(t) - 1); end = ":" }
+	n = split(t, g, ":"); two = 1
+	for (i = 1; i <= n; i++) if (g[i] !~ /^[0-9A-Fa-f][0-9A-Fa-f]?$/) two = 0
+	if (two && n == 6) {
+		t = ""; for (i = 1; i <= 6; i++) t = t substr("0" g[i], length(g[i]))
+		return ph("mac", t) end
+	}
+	if (two && n > 6) return ph("hex", t) end
+	if (t == "::" || t == "::1" || tolower(t) ~ /^ff0[0-9a-f]::?/) return t end
+	if (index(t, "::") || n >= 8) return ph("ip6", t) end
+	return t end
+}
+function v4(t,   o) {
+	split(t, o, /[.-]/)
+	if (o[1] > 255 || o[2] > 255 || o[3] > 255 || o[4] > 255) return t
+	if (index(t, "-")) return ph("ip", o[1] "." o[2] "." o[3] "." o[4])
+	if (o[1] == 0 || o[1] == 10 || o[1] == 127 || o[1] >= 224 || (o[1] == 192 && o[2] == 168) || (o[1] == 172 && o[2] >= 16 && o[2] < 32) ||
+		(o[1] == 169 && o[2] == 254) || (o[1] == 100 && o[2] >= 64 && o[2] < 128)) return t
+	return ph("ip", t)
+}
+function word(t,   h) {
+	h = t; sub(/^0[xX]/, "", h)
+	if (h ~ /^[0-9A-Fa-f]+$/ && length(h) >= 12 && (LOG || h ~ /[A-Fa-f]/)) return length(h) == 12 ? ph("mac", h) : ph("hex", h)
+	if (LOG && t ~ /^[0-9]+$/ && length(t) >= 9) return ph("number", t)
+	if (length(t) == 12 && t ~ /^[A-Za-z][A-Za-z][A-Za-z][A-Za-z][0-9A-Fa-f]+$/ && substr(t, 5) ~ /[0-9]/) return ph("serial", t)
+	return t
+}
+function key64(t) {
+	if (length(t) > 19 && t ~ /[a-z]/ && t ~ /[A-Z]/ && t ~ /[0-9]/ && tolower(t) !~ /^(alphawrt|openwrt)/) return "(hidden)"
+	return t
+}
+function mail(t,   i) {
+	# a node of the device tree (ethernet@1fb50000), not a login
+	i = index(t, "@")
+	if (!LOG && substr(t, i - 1, 1) == ".") return t	# network.@device[0]
+	if (substr(t, i + 1) ~ /^[0-9][0-9a-f]*$/ && substr(t, 1, i - 1) !~ /[0-9.]/) return t
+	return ph("user", t)
+}
+function url(t,   i, r, p) {
+	i = index(t, "://"); r = substr(t, i + 3); p = match(r, /[\/?#]/) ? "/..." : ""
+	if (p != "") r = substr(r, 1, RSTART - 1)
+	while (i = index(r, "@")) r = substr(r, i + 1)
+	return substr(t, 1, index(t, "://") + 2) r p
+}
+function each(s, re, f,   out, t) {
+	out = ""
+	while (match(s, re)) {
+		t = substr(s, RSTART, RLENGTH); out = out substr(s, 1, RSTART - 1); s = substr(s, RSTART + RLENGTH)
+		out = out (f == "colons" ? colons(t) : f == "v4" ? v4(t) : f == "word" ? word(t) : f == "key64" ? key64(t) : f == "mail" ? mail(t) : f == "url" ? url(t) : ph(f, t))
+	}
+	return out s
+}
+function scrub(s,   l, a, b, q) {
+	s = literals(s)
+	gsub(/[^ -~\t]/, "?", s)
+	if (LOG) {
+		l = tolower(s)
+		# the rest of the line can be part of a name or password with spaces in it
+		if (match(l, /(^|[^a-z])e?ssid/)) { s = substr(s, 1, RSTART + RLENGTH - 1) " (hidden)"; l = tolower(s) }
+		if (match(l, /(pass(word|wd|phrase|code)?|pwd|secret|token|psk|(^|[^a-z])(api|auth|private|public|pre-?shared|wep|wpa)?[_ -]?key|(^|[^a-z])pin)[]"\047]*[ ]*[=:][ ]*[^ ]/)) {
+			s = substr(s, 1, RSTART + RLENGTH - 2) "(hidden)"; l = tolower(s)
+		}
+		b = ""
+		while (match(l, /(^|[^a-z])(user(name)?|login|account|identity|name|loid|serial ?(number)?|serialnumber|sn|host(name)?|domain|registration[ _-]?id)["\047]?[ ]*[=:][ ]*|(user|for|identity|name|domain|host|hostname|client) ["\047]/)) {
+			a = RSTART + RLENGTH; if (substr(l, a - 1, 1) ~ /["\047]/) a--
+			b = b substr(s, 1, a - 1); s = substr(s, a); q = substr(s, 1, 1)
+			if (q ~ /["\047]/ && (a = index(substr(s, 2), q))) a += 2
+			else { a = match(s, /[ ,;\])]/) ? RSTART : length(s) + 1 }
+			if (a > 1) b = b (substr(s, 1, a - 1) ~ /^["\047]?(user|name|serial)-[0-9]+["\047]?$/ ? substr(s, 1, a - 1) : "(hidden)")
+			s = substr(s, a); l = tolower(s)
+		}
+		s = b s
+		if (match(s, /giving name [^ ]+/)) s = substr(s, 1, RSTART + 11) "(hidden)" substr(s, RSTART + RLENGTH)
+		if (match(s, /attack detected: .*/)) s = substr(s, 1, RSTART + 16) "(hidden)"
+	}
+	# the index() ones only save time
+	if (index(s, "://")) s = each(s, "[A-Za-z][A-Za-z0-9+.-]*://[^ \"\047<>]+", "url")
+	if (index(s, "@")) s = each(s, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+", "mail")
+	if (index(s, "-")) s = each(s, "[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]", "hex")
+	s = each(s, "[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+", "v4")
+	s = each(s, "[0-9A-Fa-f:]*:[0-9A-Fa-f:]+", "colons")
+	s = each(s, HH ":" HH ":" HH ":" HH ":" HH ":" HH, "mac")	# with a port or a word stuck to it
+	if (index(s, "-")) s = each(s, HH "-" HH "-" HH "-" HH "-" HH "-" HH, "mac")
+	s = each(s, HH HH "[.]" HH HH "[.]" HH HH, "mac")
+	if (LOG) {
+		s = each(s, HH " " HH " " HH " " HH " " HH " " HH "( " HH ")*", "hex")
+		s = each(s, "[0-9][0-9]?[0-9]?-[0-9][0-9]?[0-9]?-[0-9][0-9]?[0-9]?-[0-9][0-9]?[0-9]?", "v4")
+		s = each(s, "[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*[.](com|net|org|my|io|me|dev|app|co|info|biz|xyz|cloud|online|site)", "host")
+	}
+	s = each(s, "[A-Za-z0-9+/_=-]+", "key64")
+	s = each(s, "[0-9A-Za-z]+", "word")
+	# dnsmasq ends its DHCP lines with the name of the device
+	if (LOG && s ~ /DHCP[A-Z0-9-]+\(/ && match(s, /(mac|hex|ip6)-[0-9]+ [^ ]+$/)) {
+		a = substr(s, RSTART); b = index(a, " ")
+		if (substr(a, b + 1) !~ /^(mac|hex|ip6|name)-[0-9]+$/) s = substr(s, 1, RSTART + b - 1) ph("name", substr(a, b + 1))
+	}
+	return s
+}
+BEGIN {
+	for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i
+	n = split("lan wan wan6 guest vpn root admin localhost openwrt alphawrt router auto none default all any user pppoe dhcp static br-lan ppp ip6-localhost ip6-loopback ip6-allnodes ip6-allrouters", a, " ")
+	for (i = 1; i <= n; i++) STOP[a[i]] = 1
+	HH = "[0-9A-Fa-f][0-9A-Fa-f]"
+}
+!go && $0 == "\002" {
+	go = 1
+	if (!READY) { print "The settings could not be read, so their secrets could not be taken out: no report."; exit }
+	# the longest first, so a short one never breaks up a long one
+	for (i = 2; i <= nlit; i++) { v = order[i]; for (j = i - 1; j > 0 && length(order[j]) < length(v); j--) order[j + 1] = order[j]; order[j + 1] = v }
+	next
+}
+!go { i = index($0, "\t"); if (i > 1) learn(substr($0, 1, i - 1), substr($0, i + 1)); next }
+/^\001/ { LOG = $1 == "\001log"; sub(/^[^ ]* /, ""); print "\n== " $0 " =="; next }
+{
+	# never half a secret: a line that is too long loses its last word with the rest
+	if (length($0) > 2000) { $0 = substr($0, 1, 2000); sub(/[^ ]*$/, "") }
+	s = substr(scrub($0), 1, 500); size += length(s) + 1
+	if (size > MAX) { print "(cut here: the report is too long)"; exit }
+	print s
+	if (++rows % 25 == 0) {
+		if ((getline t < "/proc/uptime") > 0 && t + 0 > LAST) { print "(cut here: this took too long)"; exit }
+		close("/proc/uptime")
+	}
+}'
+
+{ ids; printf '\002\n'; gather; } 2>/dev/null | awk -v MAX=$MAX -v LAST=$((END + 10)) "$SCRUB"

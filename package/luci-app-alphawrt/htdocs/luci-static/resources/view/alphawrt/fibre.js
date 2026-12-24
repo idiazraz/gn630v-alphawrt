@@ -3,8 +3,10 @@
 'use strict';
 'require view';
 'require poll';
+'require fs';
 'require rpc';
 'require uci';
+'require ui';
 'require network';
 'require alphawrt.line as line';
 
@@ -20,7 +22,8 @@ var E = function(tag, attr, kids) {
  * error counters explained with the bit error rate against the ISP's
  * alarms, registration, Internet service checks (login history, delay and
  * loss to the ISP) and the event log, plus a text report for ISP tickets.
- * The report holds no serial number, PLOAM password or MAC address.
+ * /usr/libexec/alphawrt-report writes the part with free text (events, logs)
+ * and takes out what is secret or personal: never add ln.events here.
  */
 
 var callOmciStatus = rpc.declare({
@@ -225,16 +228,26 @@ return view.extend({
 	},
 
 	report: function() {
+		var self = this;
+
+		return fs.exec('/usr/libexec/alphawrt-report').then(function(box) {
+			if (!box.stdout)
+				throw new Error(_('The box could not write the report.'));
+			self.save(box.stdout);
+		}).catch(function(e) { ui.addNotification(null, E('p', {}, e.message), 'danger'); });
+	},
+
+	save: function(box) {
 		var l = this.last, b = this.board || {}, c, out;
 
 		if (!l)
 			return;
 		c = l.ln.counters;
 		out = [
-			'AlphaWRT fibre report, %s'.format(new Date().toISOString()),
+			'AlphaWRT report, %s'.format(new Date().toISOString()),
 			'Firmware: %s %s, %s'.format(b.release && b.release.distribution || '', b.release && b.release.version || '', b.model || ''),
 			'Mode: %s, ISP preset: %s'.format(l.mode[0], uci.get('alphawrt', 'setup', 'isp') || '-'),
-			'Verdict: %s. %s'.format(l.v.title, l.v.text),
+			'Verdict: %s'.format(l.v.title),
 			'',
 			'State: %s, ONU ID %s, Internet VLAN %s'.format(PON_STATES[l.st.state] || '-', l.st.onu_id, l.pon.vlan || '-'),
 			'RX %s, TX %s, bias %s uA, temp %s mC, voltage %s uV'.format(line.fmtDbm(l.st.bosa_rx_power_nw),
@@ -248,11 +261,11 @@ return view.extend({
 		].concat(Object.keys(c).map(function(k) { return '  %s=%s'.format(k, c[k]); }),
 			[ '', 'History (ts state rx_nw tx_nw bias_ua temp_mc hec1 hec2 hecu crc bip lof fec_cw fec_ucw ping_ms loss_pct rx_frames):' ],
 			l.ln.history.map(function(r) { return '  ' + r.map(function(x) { return x == null ? '-' : x; }).join(' '); }),
-			[ '', 'Events:' ], l.ln.events.map(function(e) { return '  ' + e; }));
+			[ box ]);
 
 		var a = E('a', {
 			'href': URL.createObjectURL(new Blob([ out.join('\n') + '\n' ], { type: 'text/plain' })),
-			'download': 'alphawrt-fibre-report.txt'
+			'download': 'alphawrt-report.txt'
 		});
 		document.body.appendChild(a);
 		a.click();
@@ -274,7 +287,7 @@ return view.extend({
 			E('h2', {}, _('Fibre')),
 			E('div', { 'class': 'right' }, E('button', {
 				'class': 'btn cbi-button cbi-button-action',
-				'click': function() { self.report(); }
+				'click': ui.createHandlerFn(self, 'report')
 			}, _('Download report'))),
 			node
 		]);
