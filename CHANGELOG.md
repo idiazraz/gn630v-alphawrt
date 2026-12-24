@@ -35,6 +35,7 @@ How this file is kept:
 - **Half-bridge: turning the mode on gives your router IPv6 without a restart of the box.** A router that was already plugged in also no longer keeps its old address from the home network.
 - **Half-bridge: turning the mode off no longer blocks IPv6 for your home network** for up to two hours.
 - Half-bridge: when you pick another port for your router, IPv6 works there too, and nothing is left behind on the old port.
+- Half-bridge: a phone on the USB port that was already plugged in when you turn the mode on works as backup at once.
 
 ## 0.7.1 (2026-12-24)
 

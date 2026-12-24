@@ -104,9 +104,10 @@ esac
 . /lib/functions/network.sh
 
 # the phone's netdev name isn't known in advance (hotplug.d/net/40-alphawrt-tether)
-if [ "$INTERFACE" = usbwan ]; then
+usb_nat() {
+	local usb
 	network_get_device usb usbwan
-	[ -n "$usb" ] || { nft delete table inet alphawrt_hb_usb 2>/dev/null; exit 0; }
+	[ -n "$usb" ] || { nft delete table inet alphawrt_hb_usb 2>/dev/null; return; }
 	nft -f - <<EOF
 table inet alphawrt_hb_usb
 delete table inet alphawrt_hb_usb
@@ -117,8 +118,8 @@ table inet alphawrt_hb_usb {
 	}
 }
 EOF
-	exit 0
-fi
+}
+[ "$INTERFACE" = usbwan ] && { usb_nat; exit 0; }
 
 # parts of the ISP's prefix that are on another device by now. Not of an old
 # prefix that the ISP lets run out (preferred 0): 33-alphawrt-stale6 refuses that
@@ -292,6 +293,7 @@ halfbridge_down() {
 
 case "$ACTION" in
 ifup|ifupdate)
+	usb_nat
 	# the port came up without PPPoE (start-up, a wrong login)
 	if ! network_get_ipaddr P wan; then
 		[ "$INTERFACE" = halfbridge ] && halfbridge_down

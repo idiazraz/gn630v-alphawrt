@@ -273,10 +273,12 @@ ipv6)
 	ok "the box LAN keeps a prefix" '[ -n "$(six br-lan)" ]'
 	;;
 on)
-	# a box that runs in combo mode, with IPv6 up
+	# a box that runs in combo mode, with IPv6 up and a phone plugged in
+	ip link add usb0 type dummy; uci set network.usbwan=interface; uci set network.usbwan.proto=static; uci set network.usbwan.device=usb0; uci set network.usbwan.ipaddr=172.20.10.2/28; uci commit; ubus call network reload
 	wait6 br-lan; sleep 12   # wan6 comes up twice at first
 	hb_on; reload_config; wait_for '[ -s /tmp/alphawrt-halfbridge.port ]' 10
-	started; ok "mode turned on: the port restarts, so the router gives up its address from the home network" '[ $(flaps) = 1 ]'
+	ok "mode turned on: the USB backup has its NAT" 'wait_for "nft list table inet alphawrt_hb_usb 2>/dev/null | grep -q usb0" 3'
+	started; ok "the port restarts, so the router gives up its address from the home network" '[ $(flaps) = 1 ]'
 	wait6 lan1; sleep 2; ok "the port gets public IPv6 ($(six lan1))" '[ -n "$(six lan1)" ]'
 	ok "no old prefix is refused ($(refused))" '[ -z "$(refused)" ]'
 	L=$(ask6 r0); ok "the router's own network has IPv6 ($L)" 'echo "$L" | grep -q "online$"'
