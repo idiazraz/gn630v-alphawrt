@@ -13,6 +13,10 @@ How this file is kept:
 
 ### Fixed
 - **Devices on a cable with an address of their own are listed.** A NAS, printer or computer that sets its own address was missing from the Devices page, and Home didn't count it. An access point linked over Wi-Fi no longer shows a second time as an unnamed device.
+- **What you typed stays when the login ends.** After an hour without use, or a restart of the box, the page asks for the password over what you were filling in; log in and save again. It used to start over with an empty form, also in a later run of Quick Setup.
+- The login page no longer hides behind an open window, and keeps the password you typed when the box doesn't answer.
+- A button that fails says so (creating a VPN device closed the window without a word), and a page that fails to refresh says why instead of "The box isn't answering".
+- Opening another page before the last one has loaded no longer leaves the wrong title on the browser tab.
 
 ## 0.7.1 (2026-12-24)
 

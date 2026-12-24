@@ -806,17 +806,19 @@ async function savePage(ev) {
 	const btn = ev.currentTarget;
 	btn.disabled = true;
 	err = null;
-	for (const id of sections()) {
-		err = (await STEPS[id].check?.()) || null;
-		if (err) {
-			cur = id;
-			btn.disabled = false;
-			draw();
-			return document.getElementById(`setup-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	try {
+		for (const id of sections()) {
+			err = (await STEPS[id].check?.()) || null;
+			if (err) {
+				cur = id;
+				draw();
+				return document.getElementById(`setup-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+			}
 		}
+		err = (await STEPS.finish.check?.()) || null;
 	}
-	err = (await STEPS.finish.check?.()) || null;
-	btn.disabled = false;
+	/* a check that asks the box can fail: the login has ended, or no answer */
+	finally { btn.disabled = false; }
 	if (err) return draw();
 	finish();
 }
@@ -851,8 +853,8 @@ async function go(delta, ev) {
 	const steps = visible(), i = steps.indexOf(cur), s = STEPS[cur], btn = ev?.currentTarget;
 	if (delta > 0) {
 		if (btn) btn.disabled = true;
-		err = (await s.check?.()) || null;
-		if (btn) btn.disabled = false;
+		try { err = (await s.check?.()) || null; }
+		finally { if (btn) btn.disabled = false; }
 		if (err) return draw();
 		if (cur == 'finish') return finish();
 	}
