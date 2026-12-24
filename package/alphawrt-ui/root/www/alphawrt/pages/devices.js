@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Razman Zaidi
 /*
- * Devices: everything with a DHCP lease or on the Wi-Fi, with how it's
- * connected. Tap one to rename it, give it a fixed address (one dhcp "host"
+ * Devices: everything with a DHCP lease, on the Wi-Fi or on a LAN port, with how
+ * it's connected. Tap one to rename it, give it a fixed address (one dhcp "host"
  * section for both), block its Internet (MACs in firewall.alphawrt_blocked, a
  * section type fw4 ignores, applied by /usr/libexec/alphawrt-ui/block) or wake it (WS4's
  * alphawrt-homelab wol). The box's own address and the DHCP range are on the
@@ -11,7 +11,7 @@
  */
 import { h, icon, badge, field, toggle, modal, toast, redraw, fmtTime, portName } from '../lib/ui.js';
 import { mbps } from '../lib/chart.js';
-import { call, maybe, uci, list, hintName, ip4Ok, keptFor } from '../lib/rpc.js';
+import { call, maybe, uci, list, hintName, cabled, ip4Ok, keptFor } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 
 const BAND = { '2g': '2.4 GHz', '5g': '5 GHz', '6g': '6 GHz' };
@@ -44,9 +44,10 @@ export default {
 			for (const p of traffic.ports || [])
 				for (const m of p.macs) { port[m.toUpperCase()] = p.port; if (p.macs.length == 1) rate[m.toUpperCase()] = p.rate; }
 			const busy = r => r && r[0] + r[1] >= 1e5 ? r[0] + r[1] : 0;
+			/* not the mesh backhaul: its stations are other access points' radios, not devices */
 			const radioOf = {};
 			for (const [ radio, r ] of Object.entries(wstatus))
-				for (const i of r.interfaces || []) if (i.ifname) radioOf[i.ifname] = radio;
+				for (const i of r.interfaces || []) if (i.ifname && i.section != 'alphawrt_bh') radioOf[i.ifname] = radio;
 			const wifi = {};
 			await Promise.all(Object.keys(radioOf).map(dev => maybe('iwinfo', 'assoclist', { device: dev }).then(r => {
 				for (const a of r.results || []) wifi[a.mac.toUpperCase()] = { ...a, band: BAND[uci.get('wireless', radioOf[dev], 'band')] || '' };
@@ -59,13 +60,14 @@ export default {
 					rate[m] ??= c.rate;
 				}
 
-			/* one row per MAC: leases first, then Wi-Fi devices with a fixed address */
+			/* one row per MAC: leases first, then Wi-Fi and cabled devices with a fixed
+			 * address. An access point's cable has the whole network behind it: Wi-Fi only */
 			const named = Object.fromEntries(uci.sections('dhcp', 'host').flatMap(s => list(s.mac).map(m => [ m.toUpperCase(), s ])));
 			const rows = new Map();
 			for (const l of leases) rows.set(String(l.macaddr).toUpperCase(), { name: l.hostname, ip: l.ipaddr });
 			/* blocked devices stay listed while away, so they can be unblocked */
 			const blocked = new Set((noBlock ? [] : list(uci.get('firewall', 'alphawrt_blocked', 'mac'))).map(m => m.toUpperCase()));
-			for (const mac of [ ...Object.keys(wifi), ...blocked ]) if (!rows.has(mac)) rows.set(mac, { name: hintName(hints[mac.toLowerCase()]) || hintName(hints[mac]), ip: (hints[mac]?.ipaddrs || [])[0] });
+			for (const mac of [ ...Object.keys(wifi), ...(mode == 'ap' ? [] : cabled(traffic, hints)), ...blocked ]) if (!rows.has(mac)) rows.set(mac, { name: hintName(hints[mac.toLowerCase()]) || hintName(hints[mac]), ip: (hints[mac]?.ipaddrs || [])[0] });
 			const devs = [ ...rows ].map(([ mac, d ]) => ({ mac, ...d, name: named[mac]?.name || d.name, w: wifi[mac], blocked: blocked.has(mac), rate: rate[mac], port: port[mac] }))
 				/* busiest first, then by name, unnamed last */
 				.sort((a, b) => busy(b.rate) - busy(a.rate) || !a.name - !b.name || (a.name || '').localeCompare(b.name || ''));

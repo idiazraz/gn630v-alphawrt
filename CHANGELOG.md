@@ -11,6 +11,9 @@ How this file is kept:
 
 ## Unreleased
 
+### Fixed
+- **Devices on a cable with an address of their own are listed.** A NAS, printer or computer that sets its own address was missing from the Devices page, and Home didn't count it. An access point linked over Wi-Fi no longer shows a second time as an unnamed device.
+
 ## 0.7.1 (2026-12-24)
 
 ### Added
