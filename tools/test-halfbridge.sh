@@ -313,8 +313,9 @@ off)
 	hb_off; reload_config; ACTION=ifdown INTERFACE=halfbridge sh /etc/hotplug.d/iface/32-alphawrt-halfbridge
 	sleep 5; wait6 br-lan; sleep 2
 	ok "mode turned off: no old prefix on the port ($(old6 | xargs))" '! old6 | grep -q lan1'
-	a=$(six br-lan | cut -d/ -f1); r ip -6 addr flush dev r0 scope global; sleep 5
-	ok "the home network has IPv6 ($a)" 'wait_for "r ping -6 -c 1 -W 1 -I r0 2001:db8:1200::1 >/dev/null 2>&1" 15'
+	# as a device that was just plugged in: it was the router up to now, and knows a gateway that is gone
+	a=$(six br-lan | cut -d/ -f1); r ip link set r0 down; r ip link set r0 up; sleep 5
+	ok "the home network has IPv6 ($a)" 'wait_for "r ping -6 -c 1 -W 1 -I r0 2001:db8:1200::1 >/dev/null 2>&1" 30'
 	# turned on again, and the box puts the old settings back while the port restarts. That calls no hb_apply
 	cp -r /etc/config /tmp/combo; hb_on; reload_config; wait_for '[ -s /tmp/alphawrt-halfbridge.port ]' 10
 	cp /tmp/combo/* /etc/config/; reload_config
