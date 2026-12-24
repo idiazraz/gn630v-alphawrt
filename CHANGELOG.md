@@ -32,6 +32,9 @@ How this file is kept:
 - Half-bridge: your router keeps IPv6 when its port restarts after an outage or a new public address. With some providers it was gone until the next renewal.
 - Half-bridge: a short reconnect no longer interrupts DNS for your home network.
 - Half-bridge: your router also notices an outage when the provider refuses the login at once.
+- **Half-bridge: turning the mode on gives your router IPv6 without a restart of the box.** A router that was already plugged in also no longer keeps its old address from the home network.
+- **Half-bridge: turning the mode off no longer blocks IPv6 for your home network** for up to two hours.
+- Half-bridge: when you pick another port for your router, IPv6 works there too, and nothing is left behind on the old port.
 
 ## 0.7.1 (2026-12-24)
 

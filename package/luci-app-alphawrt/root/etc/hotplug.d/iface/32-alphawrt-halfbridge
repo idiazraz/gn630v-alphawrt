@@ -27,6 +27,10 @@
 #    the port restarts once and the router's DHCP request gets no public
 #    address: it sees the outage and can fail over. A shorter redial with the
 #    same address goes unnoticed.
+#  - IPv6 is netifd's and odhcpd's work: the port gets a part of the ISP's
+#    prefix and odhcpd delegates from that to the router. This script only helps
+#    where a prefix moves to the port or away from it (the mode turned on or
+#    off, another port picked).
 #  - A phone on the USB port as backup (usbwan) gets a NAT of its own, since
 #    the wan zone's is off. It serves the box's own network, not the router.
 # Limit: G is someone else's address in P's subnet; the box and the router
@@ -41,23 +45,45 @@ state=/tmp/alphawrt-halfbridge
 # $state.down: PPPoE is down; holds a token, or "told" once the router knows
 conf=alphawrt-halfbridge.conf
 port=$(uci -q get network.halfbridge.device)
+
+# Drop old IPv6 addresses in the prefix $1, from the device $2 or from any. When
+# a prefix moves to another device, netifd leaves its address on the first one
+# for 2 h, deprecated and with its route. 33-alphawrt-stale6 (runs next) takes
+# that for a prefix the ISP took back, and refuses it on the new device too
+old6_drop() {
+	local dev a
+	ip -6 -o addr show ${2:+dev "$2"} scope global deprecated to "$1" 2>/dev/null | while read -r _ dev _ a _; do
+		ip -6 addr del "$a" dev "$dev"
+		ip -6 route del "$a" dev "$dev" proto kernel 2>/dev/null
+	done
+}
+
+# take off the port what an earlier ifup added there, and only that
+port_undo() {
+	local port G
+	read -r port G < $state.port
+	[ -n "$G" ] && ip addr del "$G/32" dev "$port" 2>/dev/null
+	ip addr del 192.168.100.1/32 dev "$port" 2>/dev/null
+	[ -s $state ] && ip route del "$(cat $state)/32" dev "$port" 2>/dev/null
+	ip route flush table 138 2>/dev/null
+	echo 0 > /proc/sys/net/ipv4/conf/$port/proxy_arp
+	old6_drop ::/0 "$port"
+	rm -f $state $state.down $state.port
+}
+
 if [ "$(uci -q get alphawrt.setup.mode)" != halfbridge ] || [ -z "$port" ]; then
 	# the mode was left (bridge, router...): undo on the old port, once, only
 	# what an earlier ifup added there; the new mode may use that port. On any
 	# interface's event: netifd may send none for an interface that is gone
 	[ -s $state.port ] || exit 0
-	read -r port G < $state.port
-	rm -f $state.port
+	# in case netifd hasn't got to it yet: it leaves the port's IPv6 address then
+	ubus call network.interface.halfbridge down 2>/dev/null
+	port_undo
 	nft delete table inet alphawrt_hb 2>/dev/null
 	nft delete table inet alphawrt_hb_usb 2>/dev/null
 	ip rule del fwmark 0x8a lookup 138 2>/dev/null
 	ip rule del from 192.168.100.1 lookup 138 2>/dev/null
-	ip route flush table 138 2>/dev/null
-	[ -n "$G" ] && ip addr del "$G/32" dev "$port" 2>/dev/null
-	ip addr del 192.168.100.1/32 dev "$port" 2>/dev/null
-	[ -s $state ] && ip route del "$(cat $state)/32" dev "$port" 2>/dev/null
-	echo 0 > /proc/sys/net/ipv4/conf/$port/proxy_arp
-	rm -f $state $state.down /tmp/dnsmasq*.d/$conf
+	rm -f /tmp/dnsmasq*.d/$conf
 	/etc/init.d/dnsmasq restart
 	# the public address was taken off the WAN device: have netifd put it back.
 	# Quick Setup writes the same wan for combo, so it doesn't restart by itself
@@ -68,7 +94,7 @@ fi
 # halfbridge comes up when the mode is saved, with PPPoE maybe already up:
 # that runs the same handover, which an ifup of wan alone would wait for
 case "$INTERFACE" in
-wan|usbwan) ;;
+wan|wan6|usbwan) ;;
 # ACTION=dhcp (rpcd hb_apply): rewrite only the DHCP side, after the router
 # was picked in Quick Setup
 halfbridge) [ "$ACTION" = ifup ] || [ "$ACTION" = dhcp ] || exit 0 ;;
@@ -93,6 +119,16 @@ table inet alphawrt_hb_usb {
 EOF
 	exit 0
 fi
+
+# parts of the ISP's prefix that are on another device by now. Not of an old
+# prefix that the ISP lets run out (preferred 0): 33-alphawrt-stale6 refuses that
+prefixes=
+eval "$(ifstatus wan6 2>/dev/null | jsonfilter -F "/ " -e 'prefixes=@["ipv6-prefix"][!(@.preferred = 0)]["address","mask"]' 2>/dev/null)"
+for p in $prefixes; do old6_drop "$p"; done
+[ "$INTERFACE" = wan6 ] && exit 0
+
+# another port was picked: undo the old one
+[ "$ACTION" != dhcp ] && [ -s $state.port ] && [ "$(cut -d' ' -f1 $state.port)" != "$port" ] && port_undo
 
 ip2n() { local IFS=.; set -- $1; echo $(( ($1 << 24) | ($2 << 16) | ($3 << 8) | $4 )); }
 n2ip() { echo $(( $1 >> 24 & 255 )).$(( $1 >> 16 & 255 )).$(( $1 >> 8 & 255 )).$(( $1 & 255 )); }
@@ -276,6 +312,14 @@ ifup|ifupdate)
 	port_addrs "$G/32"
 	port_routes
 	echo 1 > /proc/sys/net/ipv4/conf/$port/proxy_arp
+	# the mode was just turned on: netifd shares a prefix out when it arrives,
+	# and the port wasn't there then. Have wan6 get it again
+	if [ -z "$old" ]; then
+		case "$(ifstatus wan6 2>/dev/null | jsonfilter -e '@["ipv6-prefix"][*].assigned' 2>/dev/null)" in
+		''|*halfbridge*) ;;
+		*) ifup wan6 ;;
+		esac
+	fi
 	echo "$P" > $state
 	echo "$port $G" > $state.port
 
@@ -283,8 +327,10 @@ ifup|ifupdate)
 	# the range's own netmask makes dnsmasq serve it from the G/32 on the port
 	halfbridge_dhcp
 
-	# also for the first address: at a start the router has asked in vain up to
-	# now, and with the mode just turned on it may still have one from before
+	# also for the first address on this port: at a start the router has asked in
+	# vain up to now, and with the mode or the port just changed it may still have
+	# an address from before. netifd takes a port out of the LAN bridge without
+	# putting it down, and leaves IPv6 switched off on it until that happens
 	if [ "$told" = told ]; then
 		port_restart "PPPoE is back"
 	elif [ "$old" != "$P" ]; then

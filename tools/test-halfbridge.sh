@@ -9,7 +9,7 @@
 #   tools/test-halfbridge.sh outage   one part, see PARTS
 # The 30 s outage timer is cut to 6 s here.
 set -u
-PARTS="lease outage redial first boot login ipv6"
+PARTS="lease outage redial first boot login ipv6 on off port"
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 IMG=alphawrt-hb-lab
 # the native image: emulated, the parts take twice as long
@@ -31,7 +31,7 @@ n=alphawrt-hb-$1-$$
 trap 'docker rm -f $n >/dev/null 2>&1' EXIT
 docker run -d --name $n --platform $PLAT --privileged --network none $IMG /sbin/init >/dev/null || exit 1
 H=package/luci-app-alphawrt/root/etc
-docker cp -q "$HERE/$H/hotplug.d/iface/32-alphawrt-halfbridge" $n:/etc/hotplug.d/iface/ || exit 1
+for f in 32-alphawrt-halfbridge 33-alphawrt-stale6; do docker cp -q "$HERE/$H/hotplug.d/iface/$f" $n:/etc/hotplug.d/iface/ || exit 1; done
 docker cp -q "$HERE/$H/uci-defaults/96_alphawrt_halfbridge" $n:/etc/hb-migrate || exit 1
 i=0; until docker exec $n ubus list network.interface.lan >/dev/null 2>&1; do i=$((i+1)); [ $i -gt 30 ] && exit 1; sleep 1; done
 docker exec -i $n sh -s "$1" <<'IN'
@@ -49,8 +49,9 @@ flaps() { logread | grep -c 'alphawrt-halfbridge.*restarting'; }
 # the router's port has its first address, and has restarted for it
 started() { wait_for '[ $(flaps) = 1 ]' 20; sleep 4; }
 # one DHCP try, as mac $1: prints "ip mask router mtu", or nothing
-ask() { r ip link set r0 down; r ip link set r0 address $1; r ip link set r0 up; r ip addr flush dev r0; sleep 1; rm -f /tmp/lease
-	/sbin/ip netns exec r /sbin/udhcpc -i r0 -n -q -t 8 -T 1 ${2:--O mtu} -s /tmp/udhcpc.sh >/dev/null 2>&1; cat /tmp/lease 2>/dev/null; }
+R=r0
+ask() { r ip link set $R down; r ip link set $R address $1; r ip link set $R up; r ip addr flush dev $R; sleep 1; rm -f /tmp/lease
+	/sbin/ip netns exec r /sbin/udhcpc -i $R -n -q -t 8 -T 1 ${2:--O mtu} -s /tmp/udhcpc.sh >/dev/null 2>&1; cat /tmp/lease 2>/dev/null; }
 # the router's IPv6 on its port $1: asks for a /60 and prints "prefix,lifetimes mtu" of what it gets, and "online" when
 # its own network reaches the internet with it
 ask6() {
@@ -69,6 +70,9 @@ chmod +x /tmp/v6.sh
 # the public IPv6 address of a device, unless it's an old one
 six() { ip -6 -o addr show dev $1 scope global -deprecated | awk '$4 ~ /^2001:/ { print $4 }'; }
 wait6() { wait_for "[ -n \"\$(six $1)\" ]" 30; }
+# devices with an old one, and what 33-alphawrt-stale6 refuses
+old6() { ip -6 -o addr show scope global deprecated | awk '{ print $2, $4 }'; }
+refused() { nft list table inet alphawrt_stale6 2>/dev/null | grep -o 'saddr.* meta'; }
 cat > /tmp/udhcpc.sh <<'S'
 #!/bin/sh
 [ "$1" = bound ] && echo "$ip ${mask:-$subnet} ${router:-none} ${mtu:-none}" > /tmp/lease
@@ -78,6 +82,7 @@ ip netns add r; ip netns add isp
 ip link add pon0 type veth peer name i0; ip link set i0 netns isp
 ip link add lan1 type veth peer name r0; ip link set r0 netns r
 ip link add lan2 type dummy
+ip link add lan3 type veth peer name r3; ip link set r3 netns r
 for x in r isp; do ip netns exec $x ip link set lo up; done
 r ip link set r0 up
 isp ip link set i0 up; isp ip addr add 198.51.100.1/32 dev i0
@@ -103,6 +108,12 @@ U
 # STOP: the provider is silent (each of its router advertisements makes netifd set the addresses again), CONT: it goes on
 quiet() { kill -$1 $(cat /tmp/isp/pid); }
 isp6 56
+# the router's port is $1, the others are on the LAN bridge
+hb_port() {
+	uci -q delete network.@device[0].ports
+	for p in lan1 lan2 lan3; do [ $p = "$1" ] || uci add_list network.@device[0].ports=$p; done
+	uci set network.halfbridge.device=$1
+}
 # half-bridge with the settings of 0.7.0, and what an update makes of them
 hb_on() {
 	uci batch >/dev/null <<U
@@ -114,13 +125,18 @@ set dhcp.halfbridge.interface=halfbridge
 set dhcp.halfbridge.dhcpv4=disabled
 set dhcp.halfbridge.dhcpv6=server
 set dhcp.halfbridge.ra=server
-set network.halfbridge.device=lan1
+set alphawrt.setup.mode=halfbridge
 U
+	hb_port lan1
 	uci commit; sh /etc/hb-migrate
+}
+hb_off() {
+	uci delete network.halfbridge; uci delete dhcp.halfbridge
+	uci -q delete network.@device[0].ports; uci set network.@device[0].ports="lan1 lan2 lan3"
+	uci set alphawrt.setup.mode=combo; uci commit
 }
 uci batch >/dev/null <<U
 delete network.@device[0].ports
-add_list network.@device[0].ports=lan2
 set network.@device[0].bridge_empty=1
 delete network.globals.ula_prefix
 set network.wan=interface
@@ -149,14 +165,14 @@ set firewall.@forwarding[-1].dest=wan
 commit
 U
 touch /etc/config/alphawrt
-uci set alphawrt.setup=setup; uci set alphawrt.setup.mode=halfbridge
+uci set alphawrt.setup=setup; uci set alphawrt.setup.mode=combo
 [ $part = first ] || uci set alphawrt.setup.hb_router=$MAC
 case $part in
 boot|login) uci set network.wan.auto=0 ;;
 # wan6 on the line itself: its prefix is there before the port restarts, as from a provider that is quick
 redial|outage) uci set network.wan6.device=pon0 ;;
 esac
-hb_on
+[ $part = on ] && uci set network.@device[0].ports="lan1 lan2 lan3" && uci commit || hb_on
 # a login that is always refused, for the "login" part
 cat > /lib/netifd/proto/refused.sh <<'U'
 #!/bin/sh
@@ -255,6 +271,34 @@ ipv6)
 	L=$(ask6 r0); ok "router gets a prefix and the MTU ($L)" 'echo "$L" | grep -q "^2001:db8:1200:[0-9a-f:]*/6[0-3],.* 1480 "'
 	ok "its own network reaches the internet" 'echo "$L" | grep -q "online$"'
 	ok "the box LAN keeps a prefix" '[ -n "$(six br-lan)" ]'
+	;;
+on)
+	# a box that runs in combo mode, with IPv6 up
+	wait6 br-lan; sleep 12   # wan6 comes up twice at first
+	hb_on; reload_config; wait_for '[ -s /tmp/alphawrt-halfbridge.port ]' 10
+	started; ok "mode turned on: the port restarts, so the router gives up its address from the home network" '[ $(flaps) = 1 ]'
+	wait6 lan1; sleep 2; ok "the port gets public IPv6 ($(six lan1))" '[ -n "$(six lan1)" ]'
+	ok "no old prefix is refused ($(refused))" '[ -z "$(refused)" ]'
+	L=$(ask6 r0); ok "the router's own network has IPv6 ($L)" 'echo "$L" | grep -q "online$"'
+	ok "the box LAN has it too" '[ -n "$(six br-lan)" ]'
+	L=$(ask $MAC); ok "and the router its address ($L)" '[ "$(f 1)" = $P ]'
+	;;
+off)
+	wait6 lan1; sleep 2
+	hb_off; reload_config; ACTION=ifdown INTERFACE=halfbridge sh /etc/hotplug.d/iface/32-alphawrt-halfbridge
+	sleep 5; wait6 br-lan; sleep 2
+	ok "mode turned off: no old prefix on the port ($(old6 | xargs))" '! old6 | grep -q lan1'
+	a=$(six br-lan | cut -d/ -f1); r ip -6 addr flush dev r0 scope global; sleep 5
+	ok "the home network has IPv6 ($a)" 'wait_for "r ping -6 -c 1 -W 1 -I r0 2001:db8:1200::1 >/dev/null 2>&1" 15'
+	;;
+port)
+	wait6 lan1; sleep 2
+	hb_port lan3; uci commit; reload_config
+	clean() { ! ip -o addr show dev lan1 | grep -v " fe80:" | grep -q inet && [ "$(cat /proc/sys/net/ipv4/conf/lan1/proxy_arp)" = 0 ] && ! ip route show table all | grep -q "dev lan1"; }
+	ok "another port: nothing left on the old one" 'wait_for clean 15'
+	wait6 lan3; ok "the new one has IPv6 ($(six lan3))" '[ -n "$(six lan3)" ]'
+	r ip link set r0 down; L=$(ask6 r3); ok "the router's own network has IPv6 there ($L)" 'echo "$L" | grep -q "online$"'
+	R=r3; L=$(ask $MAC); ok "and the router its address ($L)" '[ "$(f 1)" = $P ]'
 	;;
 esac
 [ $bad = 0 ] || { ip -4 addr show lan1; ip rule; ip route show table all | grep -v local; nft list table inet alphawrt_hb; r ip addr show r0; r ip neigh; logread | grep -iE 'halfbridge|dnsmasq-dhcp' | tail -15; cat /tmp/dnsmasq*.d/* 2>/dev/null; }
