@@ -23,6 +23,10 @@ How this file is kept:
 - **A new access point needs this version too.** The main box doesn't let one with an older AlphaWRT join any more, and its Mesh page says so: update the access point first. Access points that already joined keep working.
 - The System page says which file to use for an update (`…tclinux-factory.bin`), and why a file is refused.
 - The background monitor of the fibre line needs about half the processor time it did.
+- Installing from a RAM boot writes the bank that already has AlphaWRT, or an empty one. It used to be always bank A, which could hold the only stock firmware.
+- **Flow offloading: None** (Advanced > Network > Firewall) now turns the hardware offload off for Internet traffic too, so SQM shapes everything.
+- Quick Setup no longer offers "Router only" on a box with one port and no Wi-Fi: it would have left no way in.
+- On a mesh access point, the pages no longer offer what only the main box can do: blocking a device's internet, giving it a fixed address, moving the network's address, and the Wi-Fi name and password.
 
 ### Fixed
 - **Security, please update if you run 0.7.0:** any device on your home network could take full control of the box through the mesh function, even if you never set up a mesh. 0.5.x doesn't have this problem.
@@ -34,13 +38,17 @@ How this file is kept:
 - **Security:** an access point only installs firmware offered by its own main box. It gets a key for this when it joins. If it says that key is missing (main box reset, or updated long after the access point), hold the WPS button on both once.
 - **Security:** a Wi-Fi device can't pass itself off as a cabled access point and join the mesh by itself any more.
 - **A damaged or incomplete firmware file is refused** before anything is written, and so is a file made for another model. 0.7.0 would have installed both.
+- **A power cut during an update no longer leaves a box that starts over and over.** The box boots its other firmware (stock) instead, and never the new one without your settings. An update is also refused beforehand when the flash has a bad block where the kernel goes.
 - **Boxes that once ran 0.2.3 and refuse every connection** (no web page, no ping, even after Rescue): 0.7.1 removes the leftover 0.2.3 firewall file at every start. Not confirmed yet on such a box.
 - **Settings no longer wiped at every start** when the first block of the settings flash is worn or a power cut hit it. A power cut during the very first start could also leave the box unable to keep any settings.
 - **Fibre that registers but gets no answer to the internet login** is restarted by the box again. This stopped working in 0.7.0 (GitHub #8).
 - **The Fibre page's events are complete again** (registered, signal lost, what the provider's equipment said) and survive a power cut. Most were missing in 0.7.0.
 - The fibre light no longer turns red while the fibre is fine.
 - When the box loses power it tells your provider so, instead of reporting an equipment fault.
-- **Phone:** hanging up at the wrong moment could crash the phone service, and a second caller could put a busy tone over your call or stop the ringing. A password with a semicolon or a space is refused with a message; it never worked.
+- **Phone: "Not registered" on a line that was registered** ([#7](https://github.com/idiazraz/gn630v-alphawrt/issues/7)).
+- **Phone:** every incoming call was answered twice inside the box, which could leave the line without a dial tone for two minutes.
+- **Phone:** changed settings work without a restart, a password with a space or a semicolon works, and incoming calls work without a voice VLAN.
+- **Phone:** hanging up at the wrong moment could crash the phone service, and a second caller could put a busy tone over your call or stop the ringing. It also no longer crashes when a call ends right after a key press, and a stuck phone service no longer freezes the web page.
 - **Saved settings are no longer undone** when the box answered slowly, and the page no longer says "undone" when they were kept. If the box stops answering altogether, it says that it can't tell.
 - **A change the box has undone stays undone.** It used to come back with the next thing you saved.
 - **Two people changing settings at the same moment:** the second one's page could say "saved" when the box had skipped the change, and the first one's change lost its safety net. Now the page says the box is busy and to try again in a minute or two.
@@ -50,7 +58,18 @@ How this file is kept:
 - **Pages open in two tabs:** after the box restarts and you log in again in one, the other goes on with that login. It used to throw the new login away.
 - **One mistyped address can't take the network down any more.** A wrong DNS server, a wrong fixed address, or one address kept for two devices stopped DNS and new connections for every device. The pages refuse them now.
 - **"The box isn't answering"** shows when the box restarts or you left its network. Before, pages blamed your provider or your password. They carry on by themselves when it's back.
-- **Quick Setup keeps your Wi-Fi security choice.** Saving it used to turn "WPA2 only" (for an older printer, say) back to WPA2/WPA3.
+- **Quick Setup no longer changes settings you didn't touch:** Wi-Fi security ("WPA2 only" for an older printer, say), a band you switched off, IPv6 off, the LAN ports, and which VLANs go to your router stay as they are.
+- Bridge mode: saving Quick Setup again applies the "only tagged VLANs" filter to a box that was already in bridge mode, and clearing your router's address removes it.
+- **Half-bridge: the box stays reachable while the internet is down,** and leaving half-bridge brings the internet back without a restart.
+- **Your home network no longer lands on the guest network's addresses** when it moves off your internet router's. The guest network moves too when the internet side uses its addresses.
+- Mobile internet on "Always": nothing leaves by the main connection any more. IPv6, which the phone doesn't give, is off meanwhile and comes back when you switch to another setting.
+- Pi-hole: a block list picked while the lists were still loading is kept, the page updates by itself after a save, and Advanced > Pi-hole saves without a new password.
+- Network page: an address on the guest network or the VPN is refused, and local names follow when the home network moves.
+- Devices page: renaming a device keeps its other addresses in a fixed-address entry.
+- VPN page: "Copy public key" works.
+- Fibre provisioning map: a few values at the end of an entry showed the wrong number.
+- Fibre in Advanced: the equalisation delay (EqD) shows again, and checksum errors your fibre didn't cause are no longer blamed on it.
+- Home: CPU use is right after 124 days without a restart.
 - **2.4 GHz Wi-Fi on Auto really stays on channels 1, 6 and 11.** The 0.7.0 notes said so, but new boxes still used all 13.
 - **Updates keep your DNS choice and the Firewall page's flow offloading setting.** Every update set both back to the default.
 - **A box that was unplugged for months gets back online.** Its clock was too far behind for encrypted DNS, so it couldn't find a time server to correct it.
@@ -62,12 +81,12 @@ How this file is kept:
 - Messages about a problem stay on screen twice as long, and a new message replaces the old one instead of covering it.
 - **Logging in over SSH shows the right address for the web pages.** It said `http://192.168.1.1/24`, and kept the old address after you changed it.
 - Mesh: an access point you removed with "Forget" stays removed.
-- Hotspot sharing block: "Clear list" works on a mesh access point too.
+- Hotspot sharing block: turning it on also stops connections that are already open, it covers a guest network made later, and "Clear list" works on a mesh access point too.
 - VPN: a new device gets the first free address, so adding devices keeps working after many were added and removed.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
 
 ### Known issues
-- The automatic fibre restart, the power-loss message and the clock fix haven't been tried on a real box yet.
+- The automatic fibre restart, the power-loss message, the clock fix and a power cut during an update haven't been tried on a real box yet.
 - **Going back to 0.7.0 isn't a good idea:** it has the security holes above. If you do, keep your settings and the phone has its own VLAN, calls to you can get lost. Clear the voice VLAN on the Phone page, save, and set it again.
 
 ## 0.7.0 (2026-12-20)
