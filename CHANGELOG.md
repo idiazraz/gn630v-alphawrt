@@ -60,7 +60,12 @@ How this file is kept:
 - **"The box isn't answering"** shows when the box restarts or you left its network. Before, pages blamed your provider or your password. They carry on by themselves when it's back.
 - **Quick Setup no longer changes settings you didn't touch:** Wi-Fi security ("WPA2 only" for an older printer, say), a band you switched off, IPv6 off, the LAN ports, and which VLANs go to your router stay as they are.
 - Bridge mode: saving Quick Setup again applies the "only tagged VLANs" filter to a box that was already in bridge mode, and clearing your router's address removes it.
-- **Half-bridge: the box stays reachable while the internet is down,** and leaving half-bridge brings the internet back without a restart.
+- **Half-bridge: your router gets IPv6 for its own network.** It only got an address for itself before, so devices behind it had no IPv6. On lines with a small prefix (/60 or /64) the router gets it and this box's own LAN and Wi-Fi use IPv4. A /64 can't be passed on to the network behind the router.
+- **Half-bridge: your router notices when the internet is down,** so its failover works. After 30 seconds without the internet login its port restarts once, and once more when the line is back.
+- **Half-bridge: the box stays reachable at 192.168.100.1 while the internet is down.** On a box with one LAN port, a wrong PPPoE password locked you out before.
+- **Half-bridge: the router is told the line's real packet size (MTU)** instead of always 1492.
+- **Half-bridge: Home shows whether your router has the public address.** It always showed the router as down.
+- Half-bridge: leaving the mode brings the internet back without a restart, and a phone on the USB port works as backup for the box's own network and Wi-Fi (not for your router).
 - **Your home network no longer lands on the guest network's addresses** when it moves off your internet router's. The guest network moves too when the internet side uses its addresses.
 - Mobile internet on "Always": nothing leaves by the main connection any more. IPv6, which the phone doesn't give, is off meanwhile and comes back when you switch to another setting.
 - Pi-hole: a block list picked while the lists were still loading is kept, the page updates by itself after a save, and Advanced > Pi-hole saves without a new password.
@@ -87,6 +92,7 @@ How this file is kept:
 
 ### Known issues
 - The automatic fibre restart, the power-loss message, the clock fix and a power cut during an update haven't been tried on a real box yet.
+- **The phone software (baresip 3.16.0) has published security holes** that are fixed only in version 4.14.0 and newer. This release doesn't have that version yet. It matters only if you use the phone.
 - **Going back to 0.7.0 isn't a good idea:** it has the security holes above. If you do, keep your settings and the phone has its own VLAN, calls to you can get lost. Clear the voice VLAN on the Phone page, save, and set it again.
 
 ## 0.7.0 (2026-12-20)

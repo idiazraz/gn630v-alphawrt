@@ -646,10 +646,11 @@ function networkOps() {
 
 	/* half-bridge: the router's port. 32-alphawrt-halfbridge gives it the PPPoE
 	 * address over DHCP and SNATs the box's own traffic, so the wan zone's
-	 * masquerade is off. IPv6: a /64 on the port, and odhcpd delegates what is
-	 * left of the provider's prefix to the router (DHCPv6-PD). */
+	 * masquerade is off. IPv6: odhcpd delegates to the router (DHCPv6-PD) from
+	 * the port's own prefix only, so the port takes half of a /56, and all of
+	 * a /60 or /64: the router comes before this box's own LAN. */
 	if (d.mode == 'halfbridge') {
-		setOrAdd('network', 'halfbridge', 'interface', { proto: 'static', device: d.port, ip6assign: '64' });
+		setOrAdd('network', 'halfbridge', 'interface', { proto: 'static', device: d.port, ip6assign: '57' });
 		setOrAdd('dhcp', 'halfbridge', 'dhcp', { interface: 'halfbridge', dhcpv4: 'disabled', dhcpv6: 'server', ra: 'server' });
 		const zv = { name: 'halfbridge', network: [ 'halfbridge' ], input: 'ACCEPT', output: 'ACCEPT', forward: 'REJECT' };
 		ops.push(hbZone ? [ 'set', 'firewall', hbZone['.name'], zv ] : [ 'add', 'firewall', 'zone', zv ]);
@@ -659,9 +660,7 @@ function networkOps() {
 			ops.push([ 'add', 'firewall', 'rule', { name: 'Allow-Halfbridge-Router', src: 'wan', dest: 'halfbridge', target: 'ACCEPT' } ]);
 		}
 		if (wanZone) ops.push([ 'set', 'firewall', wanZone['.name'], { masq: '0' } ]);
-		/* one port: nothing is on the LAN bridge, and an ISP /64 (TIME) would
-		 * go to it, not to the router. Limit: on boxes with more ports a /64
-		 * stays on the LAN; a /56 or bigger serves both. */
+		/* one port: nothing is on the LAN bridge, so it takes no prefix */
 		if (LAN_PORTS.length == 1 && has('lan')) ops.push([ 'set', 'network', 'lan', { ip6class: [ 'local' ] } ]);
 	}
 	return ops;

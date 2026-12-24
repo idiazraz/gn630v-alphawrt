@@ -75,6 +75,13 @@ jobs:
             mkdir -p /var/lock && apk update && apk add python3 curl ucode-mod-math ucode-mod-socket &&
             UCODE=/usr/bin/ucode UCODE_LIB=/usr/lib/ucode sh /c/test/run.sh'
 
+  halfbridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sh tools/test-halfbridge.sh
+
   linemon:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

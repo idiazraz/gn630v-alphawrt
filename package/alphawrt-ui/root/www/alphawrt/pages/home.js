@@ -73,7 +73,7 @@ export default {
 		const tick = async () => {
 			const [ mode, port ] = line.mode();
 			const wifiIfaces = uci.sections('wireless', 'wifi-iface');
-			const [ st, ln, ifaces, leases, wstatus, sys, pon, dev, pi ] = await Promise.all([
+			const [ st, ln, ifaces, leases, wstatus, sys, pon, dev, pi, hb ] = await Promise.all([
 				maybe('alphawrt.fibre', 'status').then(r => r.status || {}),
 				line.load(),
 				maybe('network.interface', 'dump').then(r => r.interface || []),
@@ -82,7 +82,8 @@ export default {
 				maybe('system', 'info'),
 				maybe('alphawrt', 'pon_info'),
 				port ? maybe('network.device', 'status', { name: port }) : {},
-				maybe('alphawrt-pihole', 'status', {}, null)
+				maybe('alphawrt-pihole', 'status', {}, null),
+				mode == 'halfbridge' ? maybe('alphawrt', 'hb_clients', {}, null) : null
 			]);
 
 			/* Wi-Fi clients per interface section, via the ifname netifd gave it */
@@ -117,7 +118,7 @@ export default {
 			}
 			/* one notice at most: a moved LAN first, then an open box, then the serial number (Fibre shows it too) */
 			const sn = line.serialWarning(pon, mode);
-			banner.replaceChildren(this.connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon, phone),
+			banner.replaceChildren(this.connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon, phone, hb),
 				this.lanMoved() || this.unsafe(open, wifiIfaces) || (v.level == 'ok' && sn ? alert('warn', sn.title, 'The ISP can block a box it doesn’t recognise.', setupLink()) : ''));
 			cards.replaceChildren(...[
 				wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc),
@@ -216,7 +217,7 @@ export default {
 	 * verdict, one row per service on the fibre (Internet, Voice, ACS, IPTV:
 	 * every interface on a pon0 VLAN, whatever the ISP), then the fibre reading.
 	 */
-	connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon, phone) {
+	connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon, phone, hb) {
 		const LABEL = { wan: 'Internet', voice: 'Voice', tr069: 'ACS (TR-069)', iptv: 'IPTV', halfbridge: 'Your router' };
 		const PROTO = { pppoe: 'PPPoE', dhcp: 'DHCP', static: 'Static' };
 		const vlan = d => { const m = /^pon\d+(?:\.(\d+))?$/.exec(d || ''); return m ? (m[1] ? `VLAN ${m[1]}` : 'untagged') : null; };
@@ -230,6 +231,13 @@ export default {
 		if (mode == 'bridge')
 			lines.push(row('Internet', vlan(`pon0.${pon.vlan}`) || 'VLAN', dev.carrier ? `To your router on ${portName(port)}` : `No router on ${portName(port)}`, 'Your router does the login', !!dev.carrier));
 		for (const i of ifaces) {
+			/* the router holds the public address, not this port */
+			if (i.interface == 'halfbridge') {
+				const c = wanUp && hb?.address && hb.clients?.find(x => x.lease_until > 0);
+				lines.push(row(LABEL.halfbridge, portName(i.device), !wanUp ? 'Waiting for the Internet' : c ? `Has ${hb.address}` : 'Hasn’t taken the public address',
+					c ? c.name || c.mac : wanUp && 'Set your router’s WAN to DHCP', !!c));
+				continue;
+			}
 			const d = i.device || i.l3_device, own = vlan(d), name = i.interface;
 			if (name == 'loopback' || name == 'lan' || /6$/.test(name) || (!own && name != 'wan')) continue;
 			const ip = i['ipv4-address']?.[0]?.address, proto = PROTO[i.proto] || i.proto;

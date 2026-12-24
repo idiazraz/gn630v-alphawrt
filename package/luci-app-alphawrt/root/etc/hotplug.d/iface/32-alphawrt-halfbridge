@@ -9,7 +9,7 @@
 #    of being taken by the box. The default route stays on pppoe-wan.
 #  - The port gets the gateway address G/32 and a route to P/32. DHCP offers
 #    P with the smallest netmask in which P is a host address (/30 mostly),
-#    router G, MTU 1492 and the ISP's DNS. With proxy ARP the router reaches
+#    router G, the PPPoE MTU and the ISP's DNS. With proxy ARP the router reaches
 #    the other addresses of that subnet through the box.
 #  - The box's own traffic and its LAN/Wi-Fi are SNATed to P (the wan zone's
 #    masquerade is off in this mode: with no address on pppoe-wan it would
@@ -21,39 +21,42 @@
 #    that come in on the port are answered through the router (mark 0x8a,
 #    table 138), not through br-lan, which has no port in this mode;
 #    replies to 192.168.100.0/24 (a laptop on the port) go straight out.
-#  - While the WAN is down (login refused, fibre cut, not dialled yet) only
-#    that management side is on the port: on a one-port box it is the only
-#    way to the page that shows and fixes the fault. A laptop gets a
-#    192.168.100.x address; the router picked in Quick Setup gets none, so it
-#    keeps asking and takes the public one as soon as it is there.
+#  - While PPPoE is down the port keeps 192.168.100.1, so the box can be
+#    reached to fix it (a one-port box has no other way in). After 30 s down
+#    the port restarts once and the router's DHCP request gets no public
+#    address: it sees the outage and can fail over. A shorter redial with the
+#    same address goes unnoticed.
 #  - A phone on the USB port as backup (usbwan) gets a NAT of its own, since
-#    the wan zone's is off.
+#    the wan zone's is off. It serves the box's own network, not the router.
 # Limit: G is someone else's address in P's subnet; the box and the router
 # can't reach that one host.
 
-# rpcd's hb_apply runs this too: one at a time, and read the mode after waiting
-exec 9>/tmp/alphawrt-halfbridge.lock
+# rpcd's hb_apply and the outage timer run this too: one at a time, and read
+# the mode after waiting
+lock=/var/lock/alphawrt-halfbridge
+exec 9>$lock
 flock 9
-mode=$(uci -q get alphawrt.setup.mode)
 state=/tmp/alphawrt-halfbridge
+# $state.down: PPPoE is down; holds a token, or "told" once the router knows
 conf=alphawrt-halfbridge.conf
 port=$(uci -q get network.halfbridge.device)
-if [ "$mode" != halfbridge ] || [ -z "$port" ]; then
+if [ "$(uci -q get alphawrt.setup.mode)" != halfbridge ] || [ -z "$port" ]; then
 	# the mode was left (bridge, router...): undo on the old port, once, only
 	# what an earlier ifup added there; the new mode may use that port. On any
 	# interface's event: netifd may send none for an interface that is gone
 	[ -s $state.port ] || exit 0
 	read -r port G < $state.port
-	rm -f $state.port $state.mgmt
+	rm -f $state.port
 	nft delete table inet alphawrt_hb 2>/dev/null
 	nft delete table inet alphawrt_hb_usb 2>/dev/null
 	ip rule del fwmark 0x8a lookup 138 2>/dev/null
+	ip rule del from 192.168.100.1 lookup 138 2>/dev/null
 	ip route flush table 138 2>/dev/null
 	[ -n "$G" ] && ip addr del "$G/32" dev "$port" 2>/dev/null
 	ip addr del 192.168.100.1/32 dev "$port" 2>/dev/null
 	[ -s $state ] && ip route del "$(cat $state)/32" dev "$port" 2>/dev/null
 	echo 0 > /proc/sys/net/ipv4/conf/$port/proxy_arp
-	rm -f $state /tmp/dnsmasq*.d/$conf
+	rm -f $state $state.down /tmp/dnsmasq*.d/$conf
 	/etc/init.d/dnsmasq restart
 	# the public address was taken off the WAN device: have netifd put it back.
 	# Quick Setup writes the same wan for combo, so it doesn't restart by itself
@@ -74,10 +77,9 @@ esac
 . /lib/functions/network.sh
 
 # the phone's netdev name isn't known in advance (hotplug.d/net/40-alphawrt-tether)
-usb_nat() {
-	local usb
+if [ "$INTERFACE" = usbwan ]; then
 	network_get_device usb usbwan
-	[ -n "$usb" ] || { nft delete table inet alphawrt_hb_usb 2>/dev/null; return; }
+	[ -n "$usb" ] || { nft delete table inet alphawrt_hb_usb 2>/dev/null; exit 0; }
 	nft -f - <<EOF
 table inet alphawrt_hb_usb
 delete table inet alphawrt_hb_usb
@@ -88,13 +90,8 @@ table inet alphawrt_hb_usb {
 	}
 }
 EOF
-}
-[ "$INTERFACE" = usbwan ] && { usb_nat; exit 0; }
-
-# the MAC of the router picked in Quick Setup, or nothing
-router_mac() {
-	uci -q get alphawrt.setup.hb_router | tr A-F a-f | grep -xE '([0-9a-f]{2}:){5}[0-9a-f]{2}'
-}
+	exit 0
+fi
 
 ip2n() { local IFS=.; set -- $1; echo $(( ($1 << 24) | ($2 << 16) | ($3 << 8) | $4 )); }
 n2ip() { echo $(( $1 >> 24 & 255 )).$(( $1 >> 16 & 255 )).$(( $1 >> 8 & 255 )).$(( $1 & 255 )); }
@@ -124,7 +121,8 @@ halfbridge_net() {
 # stays reachable at 192.168.100.1 without the router. Only then: with both
 # ranges and no pick, the first device could get the wrong one.
 halfbridge_dhcp() {
-	local d mac=$(router_mac)
+	local d mtu=$(cat "/sys/class/net/$dev/mtu" 2>/dev/null) mac=$(uci -q get alphawrt.setup.hb_router | tr A-F a-f)
+	echo "$mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || mac=
 	for d in /tmp/dnsmasq*.d; do
 		[ -d "$d" ] || continue
 		{
@@ -137,124 +135,159 @@ halfbridge_dhcp() {
 			else
 				echo "dhcp-range=set:halfbridge,$P,$P,$mask,2m"
 			fi
-			echo "dhcp-option=tag:halfbridge,option:mtu,1492"
+			echo "dhcp-option=tag:halfbridge,option:mtu,${mtu:-1492}"
 			[ -n "$dns" ] && echo "dhcp-option=tag:halfbridge,option:dns-server,$(echo $dns | tr ' ' ,)"
 		} > "$d/$conf"
 	done
 	/etc/init.d/dnsmasq restart
 }
 
-# the box's own side of the port: 192.168.100.1, and answers through the router
-# (table 138's default route) or straight to 192.168.100.0/24
-mgmt_routes() {
-	ip route replace 192.168.100.0/24 dev "$port" table 138
-	ip rule show | grep -q "fwmark 0x8a lookup 138" || ip rule add fwmark 0x8a lookup 138 priority 138
-}
-MGMT_CHAINS="
-	chain mgmt_in {
-		type filter hook prerouting priority mangle; policy accept;
-		iifname \"$port\" fib daddr type local ct state new ct mark set 0x8a
-	}
-	chain mgmt_out {
-		type route hook output priority mangle; policy accept;
-		ct mark 0x8a meta mark set 0x8a
-	}"
-
-# no WAN: only the management side (see the top)
-mgmt_only() {
-	local d mac=$(router_mac)
-	ip addr add 192.168.100.1/32 dev "$port" 2>/dev/null
-	mgmt_routes
-	echo "$port" > $state.port
-	nft -f - <<EOF
-table inet alphawrt_hb
-delete table inet alphawrt_hb
-table inet alphawrt_hb {$MGMT_CHAINS
-}
-EOF
+# The DHCP side while PPPoE is down: management addresses only, without a
+# gateway. The picked router gets none; without a pick it can't be told apart.
+halfbridge_dhcp_down() {
+	local d mac=$(uci -q get alphawrt.setup.hb_router | tr A-F a-f)
+	echo "$mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || mac=
 	for d in /tmp/dnsmasq*.d; do
 		[ -d "$d" ] || continue
 		{
-			echo "dhcp-range=tag:$port,set:hbmgmt,192.168.100.100,192.168.100.199,255.255.255.0,2m"
+			[ -n "$mac" ] && echo "dhcp-host=$mac,set:hbrouter"
+			echo "dhcp-range=tag:$port,${mac:+tag:!hbrouter,}set:hbmgmt,192.168.100.100,192.168.100.199,255.255.255.0,2m"
 			echo "dhcp-option=tag:hbmgmt,option:router"
 			echo "dhcp-option=tag:hbmgmt,option:dns-server"
-			[ -n "$mac" ] && echo "dhcp-host=$mac,ignore"
 		} > "$d/$conf"
 	done
 	/etc/init.d/dnsmasq restart
-	# no router picked: it may take one of these addresses now, so the port
-	# restarts once the public one is there
-	[ -n "$mac" ] || : > $state.mgmt
 }
 
-halfbridge_stop() {
-	nft delete table inet alphawrt_hb 2>/dev/null
-	rm -f /tmp/dnsmasq*.d/$conf
-	ip -4 addr flush dev "$port" 2>/dev/null
-	ip rule del fwmark 0x8a lookup 138 2>/dev/null
-	ip route flush table 138 2>/dev/null
-	# the state file stays, so a new address after a redial restarts the port
-	[ -s $state ] && ip route del "$(cat $state)/32" dev "$port" 2>/dev/null
-	mgmt_only
-}
-
-case "$ACTION" in
-ifup|ifupdate)
-	usb_nat
-	network_get_ipaddr P wan || { [ "$INTERFACE" = halfbridge ] && mgmt_only; exit 0; }
-	network_get_device dev wan || exit 0
-	network_get_dnsserver dns wan
-	set -- $(halfbridge_net "$P")
-	G=$1 mask=$2
-	old=$(cat $state 2>/dev/null)
-
-	ip -4 addr flush dev "$dev"
-	ip route replace default dev "$dev"
-	[ -n "$old" ] && [ "$old" != "$P" ] && ip route del "$old/32" dev "$port" 2>/dev/null
-	ip -4 addr flush dev "$port"
-	ip addr add "$G/32" dev "$port"
-	ip addr add 192.168.100.1/32 dev "$port"
+# routes on the port. Taking it down drops them: without the first one the box
+# proxy-ARPs for P and the router declines the address
+port_routes() {
+	ip route replace 192.168.100.0/24 dev "$port" table 138
+	[ -e $state.down ] && return
 	ip route replace "$P/32" dev "$port"
 	ip route replace default via "$P" dev "$port" onlink table 138
-	mgmt_routes
-	echo 1 > /proc/sys/net/ipv4/conf/$port/proxy_arp
-	echo "$P" > $state
-	echo "$port $G" > $state.port
+}
 
+# the router asks DHCP again
+port_restart() {
+	logger -t alphawrt-halfbridge "$1: restarting $port"
+	ip link set "$port" down; sleep 3; ip link set "$port" up
+	port_routes
+}
+
+# the box at 192.168.100.1 on the port, with or without PPPoE
+port_mgmt() {
+	ip addr add 192.168.100.1/32 dev "$port"
+	ip rule show | grep -q "fwmark 0x8a lookup 138" || ip rule add fwmark 0x8a lookup 138 priority 138
+}
+
+# $1: the srcnat rule, empty while PPPoE is down
+port_nft() {
 	nft -f - <<EOF
 table inet alphawrt_hb
 delete table inet alphawrt_hb
 table inet alphawrt_hb {
 	chain srcnat {
 		type nat hook postrouting priority srcnat; policy accept;
-		oifname "$dev" ip saddr != $P snat ip to $P
+		$1
 	}
-$MGMT_CHAINS
+	chain mgmt_in {
+		type filter hook prerouting priority mangle; policy accept;
+		iifname "$port" fib daddr type local ct state new ct mark set 0x8a
+	}
+	chain mgmt_out {
+		type route hook output priority mangle; policy accept;
+		ct mark 0x8a meta mark set 0x8a
+	}
 }
 EOF
+}
+
+halfbridge_down() {
+	local token
+	P=$(cat $state 2>/dev/null)
+	[ -n "$P" ] && ip route del "$P/32" dev "$port" 2>/dev/null
+	ip route flush table 138 2>/dev/null
+	ip -4 addr flush dev "$port"
+	echo 0 > /proc/sys/net/ipv4/conf/$port/proxy_arp
+	# netifd repeats ifdown on every failed redial: one timer per outage
+	if [ -e $state.down ]; then token=; else
+		token=$(cat /proc/uptime)
+		echo "$token" > $state.down
+	fi
+	port_mgmt
+	# replies need a route before the mark applies, and there is no default now
+	ip rule add from 192.168.100.1 lookup 138 priority 139 2>/dev/null
+	port_routes
+	port_nft
+	# the state file stays, so a new address after a redial restarts the port
+	echo "$port $(cut -d' ' -f2 $state.port 2>/dev/null)" > $state.port.new
+	mv $state.port.new $state.port
+	[ -n "$token" ] || return
+	(
+		exec 9>&-
+		sleep 30
+		exec 9>$lock
+		flock 9
+		[ "$(cat $state.down 2>/dev/null)" = "$token" ] || exit
+		echo told > $state.down
+		halfbridge_dhcp_down
+		port_restart "PPPoE is down"
+	) >/dev/null 2>&1 &
+}
+
+case "$ACTION" in
+ifup|ifupdate)
+	# the port came up without PPPoE (start-up, a wrong login)
+	if ! network_get_ipaddr P wan; then
+		[ "$INTERFACE" = halfbridge ] && halfbridge_down
+		exit 0
+	fi
+	network_get_device dev wan || exit 0
+	network_get_dnsserver dns wan
+	set -- $(halfbridge_net "$P")
+	G=$1 mask=$2
+	old=$(cat $state 2>/dev/null)
+	told=$(cat $state.down 2>/dev/null)
+	rm -f $state.down
+	ip rule del from 192.168.100.1 lookup 138 2>/dev/null
+
+	ip -4 addr flush dev "$dev"
+	ip route replace default dev "$dev"
+	[ -n "$old" ] && [ "$old" != "$P" ] && ip route del "$old/32" dev "$port" 2>/dev/null
+	ip -4 addr flush dev "$port"
+	ip addr add "$G/32" dev "$port"
+	port_mgmt
+	port_routes
+	echo 1 > /proc/sys/net/ipv4/conf/$port/proxy_arp
+	echo "$P" > $state
+	echo "$port $G" > $state.port
+
+	port_nft "oifname \"$dev\" ip saddr != $P snat ip to $P"
 	# the range's own netmask makes dnsmasq serve it from the G/32 on the port
 	halfbridge_dhcp
 
-	if [ -n "$old" ] && [ "$old" != "$P" ] || [ -e $state.mgmt ]; then
-		rm -f $state.mgmt
-		logger -t alphawrt-halfbridge "address ${old:-none} -> $P: restarting $port"
-		ip link set "$port" down; sleep 3; ip link set "$port" up
-		# taking the port down drops its routes: without this one the box
-		# proxy-ARPs for P and the router declines the address
-		ip route replace "$P/32" dev "$port"
-		ip route replace default via "$P" dev "$port" onlink table 138
-		mgmt_routes
+	if [ "$told" = told ]; then
+		port_restart "PPPoE is back"
+	elif [ -n "$old" ] && [ "$old" != "$P" ]; then
+		port_restart "address changed $old -> $P"
 	fi
 	;;
 dhcp)
-	network_get_ipaddr P wan || { mgmt_only; exit 0; }
+	[ -s $state ] || [ -e $state.down ] || exit 0
+	if [ -e $state.down ]; then
+		[ "$(cat $state.down)" = told ] && halfbridge_dhcp_down
+		exit 0
+	fi
+	P=$(cat $state)
+	network_get_device dev wan
 	network_get_dnsserver dns wan
 	set -- $(halfbridge_net "$P")
 	mask=$2
 	halfbridge_dhcp
 	;;
 ifdown)
-	halfbridge_stop
+	[ "$INTERFACE" = wan ] && halfbridge_down
 	;;
 esac
 
