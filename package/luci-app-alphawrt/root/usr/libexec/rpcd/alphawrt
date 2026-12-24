@@ -369,7 +369,8 @@ ddns_files() {
 }
 
 # what went wrong last, from ddns-scripts' log: one of the codes below, or
-# nothing. Dynu's answer is only in the log: ddns-scripts takes any for a success.
+# nothing. /usr/share/ddns/custom/dynu.com.json has ddns-scripts check Dynu's
+# answer: its own file takes any for a success.
 ddns_error() {
 	[ -f "$ddns_log" ] && awk '
 		/ started at / { e = ""; bad = 0 }
@@ -385,7 +386,7 @@ ddns_error() {
 		/pdate successful/ && !bad { e = "" }
 		/Registered IP .* detected via provider API/ { e = "" }
 		# without a first look at the name it never sends an update
-		/Get registered.public IP .* failed - retry/ { e = "lookup" }
+		/Get registered.public IP .* failed - retry/ && e == "" { e = "lookup" }
 		/Registered IP .* detected/ && e == "lookup" { e = "" }
 		/CloudFlare reported an error/ { e = "auth" }
 		/Could not detect .zone id/ { e = "zone" }
@@ -431,6 +432,11 @@ ddns_status() {
 	if [ $enabled = 1 ]; then
 		ddns_files
 		err=$(ddns_error)
+		# it looks the name up before it asks for the box's own address
+		if [ "$err" = lookup ]; then
+			. /lib/functions/network.sh
+			network_get_ipaddr ip wan || err=noaddr
+		fi
 		json_add_string error "$err"
 		ip=$(head -n 1 "$ddns_ip" 2>/dev/null)
 		case "$ip" in *[!0-9.]*) ;; *) json_add_string address "$ip" ;; esac
@@ -523,8 +529,9 @@ ddns_set() {
 	[ -z "$secret" ] && [ "$(uci -q get ddns.alphawrt.service_name)" = "$service" ] && secret=$(uci -q get ddns.alphawrt.password)
 	[ -n "$secret" ] || { ddns_reply "Enter the token or password from your provider."; return; }
 	case "$provider:$secret" in
-	dynu:*[\'\"\\\`]*) v=1 ;;
-	dynu:*) v=$(printf %s "$secret" | LC_ALL=C tr -d '!-~' | wc -c) ;;
+	# ddns-scripts writes a password with other characters to its log unmasked
+	dynu:*[!A-Za-z0-9._~-]*) ddns_reply "Only letters, digits and . _ ~ - work here. Set an IP update password like that in Dynu’s control panel."; return ;;
+	dynu:*) v=0 ;;
 	*:*[!A-Za-z0-9_-]*) v=1 ;;
 	*) v=0 ;;
 	esac

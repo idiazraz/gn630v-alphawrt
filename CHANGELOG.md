@@ -13,7 +13,7 @@ How this file is kept:
 
 ### Added
 - **Dynamic DNS on the Network page:** a name such as myhome.duckdns.org that keeps leading to your home when your public address changes. Works with DuckDNS, Dynu and Cloudflare, shows the last update and says what is wrong when one fails. Names set up in Advanced settings stay as they are.
-- **Download report covers the whole box**, not only the fibre: internet, Wi-Fi, mesh, hardware offload, memory, settings that matter and the logs. It's on the System page too. Passwords, names, serial numbers, MAC addresses and public IP addresses are taken out on the box; placeholders such as mac-1 stand for them, so you can send the file along with a bug report.
+- **Download report covers the whole box**, not only the fibre: internet, Wi-Fi, mesh, hardware offload, memory, settings that matter and the logs. It's on the System page too. Passwords, names, serial numbers, MAC addresses and public IP addresses are taken out on the box; placeholders such as mac-1 stand for them. Read it through before you post it.
 - **The box carries the AlphaWRT release key** (`/usr/share/alphawrt/release.pub`), so it can check by itself that a firmware list comes from us. A later version will use it for updates.
 
 ### Changed
@@ -27,7 +27,7 @@ How this file is kept:
 - The fibre report no longer contains what the provider's login server said word for word, which could include your internet username.
 
 ### Known issues
-- Dynamic DNS from the Network page covers IPv4 only, and needs a public address. For IPv6 or another provider, use Advanced settings, Services, Dynamic DNS.
+- Dynamic DNS from the Network page covers IPv4 only, and needs a public address. For IPv6 or another provider, use Advanced settings, Services, Dynamic DNS. A Dynu password can only have letters, digits and . _ ~ - in it: Dynu lets you set a separate one for updates.
 
 ## 0.7.1 (2026-12-24)
 

@@ -40,7 +40,7 @@ done
 for bad in "k'x" 'k x' 'k\nx' 'k$x' 'k\\x' 'k&x'; do
 	no "token $bad" "{\"enabled\":true,\"provider\":\"cloudflare\",\"name\":\"a.example.com\",\"zone\":\"example.com\",\"secret\":\"$bad\"}"
 done
-for bad in "k'x" 'k x' 'k\nx' 'k\\x' 'k`x' 'k\"x' 'ké'; do
+for bad in "k'x" 'k x' 'k\nx' 'k\\x' 'k`x' 'k\"x' 'ké' 'k$x' 'k&x' 'k%x'; do
 	no "password $bad" "{\"enabled\":true,\"provider\":\"dynu\",\"name\":\"a.dynu.net\",\"username\":\"me\",\"secret\":\"$bad\"}"
 done
 no "username" '{"enabled":true,"provider":"dynu","name":"a.dynu.net","username":"me;id","secret":"k"}'
@@ -61,8 +61,8 @@ yes cloudflare '{"enabled":true,"provider":"cloudflare","name":"vpn.home.example
 is "cloudflare" "$(u alphawrt.domain) $(u alphawrt.username) $(u alphawrt.use_api_check) $(st zone) [$(st username)]" "vpn.home@example.com Bearer 1 example.com []"
 yes "the domain itself" '{"enabled":true,"provider":"cloudflare","name":"example.com","zone":"example.com","secret":""}'
 is "the domain itself" "$(u alphawrt.domain) $(st zone)" "example.com example.com"
-yes dynu '{"enabled":true,"provider":"dynu","name":"me.dynu.net","username":"me@x.org","secret":"p$w)&#;1"}'
-is "dynu" "$(u alphawrt.password) $(u alphawrt.use_api_check) $(st username)" 'p$w)&#;1 0 me@x.org'
+yes dynu '{"enabled":true,"provider":"dynu","name":"me.dynu.net","username":"me@x.org","secret":"p.w~_-1"}'
+is "dynu" "$(u alphawrt.password) $(u alphawrt.use_api_check) $(st username)" 'p.w~_-1 0 me@x.org'
 
 # the log, in ddns-scripts 2.8.7's words
 L=/var/log/ddns/alphawrt.log
@@ -81,13 +81,14 @@ log " ERROR : cURL Error: '6'" '       : DDNS Provider answered:OK' "  info : Up
 log '  WARN : CloudFlare reported an error:'; says cloudflare auth
 log "  WARN : Could not detect 'zone id' for domain.tld: 'example.com'"; says zone zone
 log "  WARN : Could not detect 'record id' for host.domain.tld: 'a.example.com'"; says record record
-log " ERROR : BusyBox nslookup error: '1'" "  WARN : Get registered/public IP for 'home.duckdns.org' failed - retry 1/0 in 60 seconds"; says "no such name" lookup
+log "  WARN : Could not detect 'record id' for host.domain.tld: 'a.example.com'" "  WARN : Get registered/public IP for 'a.example.com' failed - retry 1/0 in 60 seconds"; says "no record, so no such name" record
+log " ERROR : BusyBox nslookup error: '1'" "  WARN : Get registered/public IP for 'home.duckdns.org' failed - retry 1/0 in 60 seconds"; says "no such name, and no address on the WAN here" noaddr
 log "  WARN : Get registered/public IP for 'home.duckdns.org' failed - retry 1/0 in 60 seconds" "       : Registered IP '203.0.113.9' detected"; says "found it" ""
 log " ERROR : No or private or invalid IP '100.64.1.2' given! Please check your configuration"; says CGNAT private
 
 : > /tmp/calls
 yes off '{"enabled":false}'
-is "off" "$(u alphawrt.enabled) $(u alphawrt.password | wc -c) $(st enabled) $(cat /tmp/calls)" "0 9 false stop alphawrt"
+is "off" "$(u alphawrt.enabled) $(u alphawrt.password | wc -c) $(st enabled) $(cat /tmp/calls)" "0 8 false stop alphawrt"
 is "the other section" "$(u mine.enabled) $(u mine.password)" "1 other"
 echo "$((n - fail))/$n checks OK"
 [ $fail = 0 ]

@@ -326,7 +326,8 @@ export default {
 			secret.input.placeholder = kept() ? 'Saved. Leave empty to keep it.' : '';
 		};
 		on.input.addEventListener('change', show);
-		prov.input.addEventListener('change', show);
+		/* a token typed for one provider must not go to the next */
+		prov.input.addEventListener('change', () => { secret.input.value = ''; show(); });
 		show();
 
 		const go = async ev => {
@@ -341,7 +342,9 @@ export default {
 				if (provider == 'cloudflare' && host != z && !host.endsWith(`.${z}`)) return toast('warn', `The name must be in the domain ${z}.`);
 				if (provider == 'dynu' && !/^[\w.@+-]+$/.test(u)) return toast('warn', 'Enter your Dynu username.');
 				if (!key && !kept()) return toast('warn', `Enter the ${what} from your provider.`);
-				if (key && !(provider == 'dynu' ? /^[!-~]+$/.test(key) && !/['"\\`]/.test(key) : /^[\w-]+$/.test(key)))
+				if (key && provider == 'dynu' && !/^[\w.~-]+$/.test(key))
+					return toast('warn', 'Only letters, digits and . _ ~ - work here. Set an IP update password like that in Dynu’s control panel.');
+				if (key && provider != 'dynu' && !/^[\w-]+$/.test(key))
 					return toast('warn', `The ${what} has characters that can’t be used here: spaces, quotes, backslashes or accents.`);
 			}
 			ev.target.disabled = true;

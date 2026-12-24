@@ -33,12 +33,13 @@ export default {
 			main.append(h('p', { class: 'text-sm opacity-70' }, 'To block a device’s Internet or give it a fixed address, open the Devices page of the main box.'));
 
 		const tick = async () => {
-			const [ leases, hints, wstatus, traffic, mesh ] = await Promise.all([
+			const [ leases, hints, wstatus, traffic, mesh, hb ] = await Promise.all([
 				maybe('luci-rpc', 'getDHCPLeases', { family: 4 }).then(r => r.dhcp_leases || []),
 				maybe('luci-rpc', 'getHostHints'),
 				maybe('luci-rpc', 'getWirelessDevices'),
 				maybe('alphawrt.traffic', 'now', {}, {}),
-				maybe('alphawrt.mesh', 'status', {}, {})
+				maybe('alphawrt.mesh', 'status', {}, {}),
+				mode == 'halfbridge' ? maybe('alphawrt', 'hb_clients', {}, null) : null
 			]);
 			/* live speed by MAC; a cabled device gets its port's speed when it is alone on it */
 			const rate = {}, port = {};
@@ -70,7 +71,7 @@ export default {
 			/* blocked devices stay listed while away, so they can be unblocked */
 			const blocked = new Set((noBlock ? [] : list(uci.get('firewall', 'alphawrt_blocked', 'mac'))).map(m => m.toUpperCase()));
 			for (const mac of [ ...Object.keys(wifi), ...(mode == 'ap' ? [] : cabled(traffic, hints)), ...blocked ]) if (!rows.has(mac)) rows.set(mac, { name: hintName(hints[mac.toLowerCase()]) || hintName(hints[mac]), ip: (hints[mac]?.ipaddrs || [])[0] });
-			const on = online(traffic, mesh, Object.keys(wifi));
+			const on = online(traffic, mesh, Object.keys(wifi), hb);
 			const devs = [ ...rows ].map(([ mac, d ]) => ({ mac, ...d, name: named[mac]?.name || d.name, w: wifi[mac], on: on(mac, d.ip), blocked: blocked.has(mac), rate: rate[mac], port: port[mac] }))
 				/* the ones that are off last; busiest first, then by name, unnamed last */
 				.sort((a, b) => b.on - a.on || busy(b.rate) - busy(a.rate) || !a.name - !b.name || (a.name || '').localeCompare(b.name || ''));

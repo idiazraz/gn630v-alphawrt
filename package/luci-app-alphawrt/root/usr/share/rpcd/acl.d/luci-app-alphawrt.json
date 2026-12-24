@@ -38,6 +38,9 @@
 				"system": [
 					"board",
 					"info"
+				],
+				"file": [
+					"exec"
 				]
 			},
 			"uci": [
@@ -50,18 +53,15 @@
 				"xpon",
 				"system",
 				"wireless"
-			]
-		},
-		"write": {
+			],
 			"file": {
 				"/usr/libexec/alphawrt-report": [
 					"exec"
 				]
-			},
+			}
+		},
+		"write": {
 			"ubus": {
-				"file": [
-					"exec"
-				],
 				"luci": [
 					"setPassword"
 				],

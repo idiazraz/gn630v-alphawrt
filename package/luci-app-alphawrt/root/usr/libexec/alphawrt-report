@@ -14,13 +14,13 @@
 # The same MAC, address or name gets the same placeholder all through the
 # report (mac-1, ip-2, name-3), so a log can still be followed.
 # Private IPv4 addresses stay: they say nothing about the owner.
-# Limit: a secret under 4 characters, a name under 3, and free text a provider
-# sends ("Remote message") are only caught by the patterns.
-# Any command may be missing. It ends within about 30 s and 150 KB.
+# Limit: a secret under 4 characters, a name under 3, and names in free text no
+# setting holds are only caught by the patterns.
+# Any command may be missing. It ends within 20 s (LuCI waits no longer) and 150 KB.
 # Test: python3 tests/test_report.py
 
 LC_ALL=C; export LC_ALL
-MAX=150000 SECS=15
+MAX=150000 SECS=10
 
 up() { local u r; read -r u r < /proc/uptime 2>/dev/null; echo ${u%%.*}; }
 END=$(($(up) + SECS))
@@ -55,6 +55,13 @@ ids() {
 				next
 			}
 			c = p[1]; o = tolower(p[n]); t = type[c "." p[2]]; k = ""
+			# the board'\''s own LEDs are named after its ports
+			if (c == "system" && t == "led") next
+			# the domains of a forward rule: /example.com/192.168.1.2
+			if (c == "dhcp" && (o == "server" || o == "address")) {
+				m = split(v, a, "/"); for (j = 2; j < m; j++) if (a[j] ~ /[A-Za-z]/) print "name\t" a[j]
+				next
+			}
 			if (o ~ /ssid/) k = "ssid"
 			else if (o ~ /serial|loid|reg(istration)?_?id|^sn$/) k = "serial"
 			else if (o ~ /passw|passphrase|pwd|secret|psk|token|private|preshared|(^|_)(pub|priv)?(key|pin|keys|pass)[0-9]*$|key$/) k = "secret"
@@ -82,16 +89,18 @@ ids() {
 	done | sed -n 's/^[[:space:]]*"[a-z_-]*\(value\|serial\|password\|text\|hex\)[a-z_-]*": "\(.*\)",*$/serial	\2/p'
 }
 
-# programs whose log lines go in. Not crond (whole command lines), DNS queries,
-# the phone (numbers) or anything the owner installed
+# programs whose log lines go in. Not crond (whole command lines), the phone
+# (numbers) or anything the owner installed. With its query log on, dnsmasq writes
+# every site a device opens: only its messages listed here
 KNOWN='^(kernel|netifd|pppd|pppoe|dnsmasq|dnsmasq-dhcp|hostapd|wpa_supplicant|udhcpc|odhcp6c|odhcpd|procd|init|firewall|fw4|rpcd|uhttpd|dropbear|usteerd?|xpon[a-z-]*|omci[a-z-]*|alphawrt[a-z-]*|gn630v[a-z-]*|sqm|SQM|iwinfo|sysupgrade|kmodloader|ubusd?|logd|ntpd|sysntpd|hotplug[a-z.-]*)$'
 syslog() {
 	do_ logread | awk -v known="$KNOWN" '
 		{
+			if (/^\(/) { print; next }	# what do_ says
 			ok = 0
 			if (match($0, /[0-9][0-9]:[0-9][0-9]:[0-9][0-9] [0-9]+ [a-z0-9]+\.[a-z]+ /)) {
 				t = substr($0, RSTART + RLENGTH); sub(/[^A-Za-z0-9._-].*/, "", t)
-				ok = t ~ known && t !~ /voice/ && $0 !~ /(query\[|: (reply|cached|forwarded|config) )/
+				ok = t ~ known && t !~ /voice/ && (t != "dnsmasq" || $0 ~ /dnsmasq\[[0-9]+\]: (started|compile time|using (nameserver|only|local|standard)|read \/|exiting|cleared|Maximum|no |possible DNS|failed|reducing|ignoring|warning|nameserver|bad |cannot|DNSSEC|DNS service)/)
 			}
 			# "daemon.info" reads like a domain: only the level
 			if (ok) { sub(/ [a-z0-9]+\./, " "); print } else n++
@@ -107,7 +116,22 @@ procs() {
 		  if (++rows == 15) exit }'
 }
 
+logs() {
+	log 'Events (fibre and Internet)'
+	file /tmp/alphawrt/events.log | tail -n 200 | text
+	log 'Kernel log of a crash before this start'
+	cat /sys/fs/pstore/* 2>/dev/null | tail -n 80 | text
+	log 'Kernel log'
+	do_ dmesg | tail -n 250 | text
+	log 'System log'
+	syslog | text
+}
+
 gather() {
+	local logs
+	# read first, printed last: a box that hangs is the one whose logs matter
+	logs=$(logs)
+
 	data Box
 	do_ ubus call system board | keys 'kernel|system|model|board_name|version|revision|target|description'
 	echo "time $(date '+%F %T')"
@@ -180,14 +204,7 @@ gather() {
 	cfg voice 'enabled|preset|transport|codecs|vlan'
 	cfg cwmp 'enabled|vlan'
 
-	log 'Events (fibre and Internet)'
-	file /tmp/alphawrt/events.log | tail -n 200 | text
-	log 'Kernel log of a crash before this start'
-	cat /sys/fs/pstore/* 2>/dev/null | tail -n 80 | text
-	log 'Kernel log'
-	do_ dmesg | tail -n 250 | text
-	log 'System log'
-	syslog | text
+	printf '%s\n' "$logs"
 }
 
 # ids, a line with \002, then the report
@@ -228,7 +245,8 @@ function learn(kind, v,   a, m, i) {
 	if (kind == "user" && (i = index(v, "@")) > 1) known(kind, substr(v, 1, i - 1), a)
 	if (kind == "name" && (i = index(v, ".")) > 1) known(kind, substr(v, 1, i - 1), a)
 }
-function literals(s,   i, v, n, l, p, out, b, e) {
+function literals(s,   i, v, n, l, p, out, b, e, W) {
+	W = LOG ? "[a-z0-9]" : "[a-z0-9_]"
 	l = tolower(s)
 	for (i = 1; i <= nlit; i++) {
 		v = order[i]
@@ -236,7 +254,8 @@ function literals(s,   i, v, n, l, p, out, b, e) {
 		n = length(v); out = ""
 		while (p = index(l, v)) {
 			b = p > 1 ? substr(l, p - 1, 1) : substr(out, length(out), 1); e = substr(l, p + n, 1)
-			if (whole[v] && (b ~ /[a-z0-9]/ || e ~ /[a-z0-9]/)) { out = out substr(s, 1, p); s = substr(s, p + 1); l = substr(l, p + 1); continue }
+			# a name inside a key of ours (rx_power_nw) is not the name
+			if (whole[v] && (b ~ W || e ~ W)) { out = out substr(s, 1, p); s = substr(s, p + 1); l = substr(l, p + 1); continue }
 			out = out substr(s, 1, p - 1) lit[v]
 			s = substr(s, p + n); l = substr(l, p + n)
 		}
@@ -318,6 +337,15 @@ function scrub(s,   l, a, b, q) {
 			s = substr(s, a); l = tolower(s)
 		}
 		s = b s
+		# a word after these, the rest of the line after those
+		b = ""; l = tolower(s)
+		while (match(l, /(for domain|ignoring domain|host ?name|device label) +[^ (]/)) {
+			b = b substr(s, 1, RSTART + RLENGTH - 2); s = substr(s, RSTART + RLENGTH - 1); q = s; sub(/ .*/, "", q)
+			b = b (q ~ /^name-[0-9]+$/ ? q : "(hidden)"); s = substr(s, length(q) + 1); l = tolower(s)
+		}
+		s = b s
+		if (match(s, /(Product|Manufacturer): |Remote message: |(CHAP|PAP) authentication (succeeded|failed): ?/)) s = substr(s, 1, RSTART + RLENGTH - 1) "(hidden)"
+		if (match(s, /(CHAP|PAP) [A-Za-z]+ id=[^ ]+ /)) s = substr(s, 1, RSTART + RLENGTH - 1) "(hidden)"
 		if (match(s, /giving name [^ ]+/)) s = substr(s, 1, RSTART + 11) "(hidden)" substr(s, RSTART + RLENGTH)
 		if (match(s, /attack detected: .*/)) s = substr(s, 1, RSTART + 16) "(hidden)"
 	}
@@ -346,7 +374,7 @@ function scrub(s,   l, a, b, q) {
 }
 BEGIN {
 	for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i
-	n = split("lan wan wan6 guest vpn root admin localhost openwrt alphawrt router auto none default all any user pppoe dhcp static br-lan ppp ip6-localhost ip6-loopback ip6-allnodes ip6-allrouters", a, " ")
+	n = split("lan wan wan6 guest vpn root admin localhost openwrt alphawrt router auto none default all any user pppoe dhcp static br-lan ppp ip6-localhost ip6-loopback ip6-allnodes ip6-allrouters lan1 lan2 lan3 lan4 lan5 eth0 eth1 pon pon0 power wlan usb", a, " ")
 	for (i = 1; i <= n; i++) STOP[a[i]] = 1
 	HH = "[0-9A-Fa-f][0-9A-Fa-f]"
 }
@@ -371,4 +399,4 @@ BEGIN {
 	}
 }'
 
-{ ids; printf '\002\n'; gather; } 2>/dev/null | awk -v MAX=$MAX -v LAST=$((END + 10)) "$SCRUB"
+{ ids; printf '\002\n'; gather; } 2>/dev/null | awk -v MAX=$MAX -v LAST=$((END + 6)) "$SCRUB"

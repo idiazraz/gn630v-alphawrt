@@ -36,6 +36,7 @@ de:ad:be:00:00:01|dead:be00|02:11:22:33:44:55|021122334455|66:77:88:99:aa:bb
 Aminah-iPhone|LG-TV-Bilik|Rosli-Laptop|Kedai-Main|Dapur-AP|Bilik-AP|old-tablet|NAS-Rosli|lama-printer
 secret-video-site.com|my-shop.com.my|SER1ALUSB99|oneTimePw|unknown-user-x|eapuser@corp|Jiran Punya|rootpwhash
 11112222333344445555666677778888|SHA256:q1W2e3R4t5Y6u7I8o9P0aSdFgHjKlZxCvBnM1234567|privatepath|crontoken1|0198765432|VPNNODE1|rosli_vpn
+secret-shop.tv|clinic-kl.gov.uk|corp-rosli.de|other-corp.jp|Tetamu-iPhone|Tetamu-iPad|ROSLI-DISK|Aminah's iPhone|Encik Rosli
 """.strip().replace("\n", "|").split("|")
 
 UCI = r"""
@@ -131,6 +132,14 @@ firewall.@redirect[0]=redirect
 firewall.@redirect[0].name='Rosli-Laptop'
 system.@system[0]=system
 system.@system[0].hostname='Kedai-Main'
+system.led_lan1=led
+system.led_lan1.name='lan1'
+system.led_power=led
+system.led_power.name='power'
+system.led_lan1.sysfs='green:lan1'
+dhcp.@dnsmasq[0]=dnsmasq
+dhcp.@dnsmasq[0].logqueries='1'
+dhcp.@dnsmasq[0].server='/corp-rosli.de/10.1.1.1'
 """.lstrip()
 
 LOG = [
@@ -153,6 +162,20 @@ LOG = [
     "daemon.info dnsmasq[1]: query[A] secret-video-site.com from 192.168.1.50",
     "daemon.warn dnsmasq[1]: possible DNS-rebind attack detected: my-shop.com.my",
     "daemon.info dnsmasq[1]: using nameserver 60.48.1.2#53 for domain my-shop.com.my",
+    "daemon.info dnsmasq[1]: 41 192.168.1.50/5231 query[A] secret-shop.tv from 192.168.1.50",
+    "daemon.info dnsmasq[1]: 41 192.168.1.50/5231 forwarded secret-shop.tv to 60.48.1.2",
+    "daemon.info dnsmasq[1]: 41 192.168.1.50/5231 cached clinic-kl.gov.uk is NXDOMAIN",
+    "daemon.info dnsmasq[1]: reply clinic-kl.gov.uk is 198.51.100.9",
+    "daemon.info dnsmasq[1]: started, version 2.93 cachesize 1000",
+    "daemon.info dnsmasq[1]: using nameserver 10.1.1.1#53 for domain corp-rosli.de",
+    "daemon.info dnsmasq[1]: using nameserver 10.1.1.2#53 for domain other-corp.jp (no DNSSEC)",
+    "daemon.info dnsmasq-dhcp[1]: 123 option: 12 hostname  Tetamu-iPhone",
+    "daemon.warn dnsmasq-dhcp[1]: Ignoring domain other-corp.jp for DHCP host name Tetamu-iPad",
+    "kern.info kernel: [   43.100000] BTRFS: device label ROSLI-DISK devid 1 transid 9 /dev/sda1",
+    "kern.info kernel: [   44.100000] usb 1-1: Product: Aminah's iPhone",
+    "kern.info kernel: [   45.100000] br-lan: port 1(lan1) entered blocking state",
+    'daemon.debug pppd[812]: rcvd [CHAP Success id=0x1 "Welcome Encik Rosli A/C 8812"]',
+    "daemon.notice pppd[812]: CHAP authentication succeeded: Welcome Encik Rosli",
     "daemon.notice hostapd: phy1-ap0: AP-STA-CONNECTED aa:bb:cc:11:22:33 auth_alg=sae",
     "daemon.info hostapd: phy1-ap0: STA aa:bb:cc:11:22:33 WPA: pairwise key handshake completed (RSN)",
     "daemon.info hostapd: phy1-ap0: STA 66:77:88:99:aa:bb IEEE 802.1X: authenticated identity 'eapuser@corp'",
@@ -189,7 +212,12 @@ internet login failed: AUTH_FAILED
 192.168.1.50
 0% pppd
 MemAvailable:     200000 kB
-4 lines from other programs left out
+8 lines from other programs left out
+lan1 carrier=1 speed=100 mtu=1500
+"bosa_rx_power_nw": 12000
+port 1(lan1) entered blocking state
+started, version 2.93
+using nameserver 10.1.1.1#53 for domain 
 """.strip().split("\n")
 
 JSON = {
@@ -253,6 +281,7 @@ def main():
         box = Path(tmp)
         for name, text in {
             **JSON, "uci": UCI, "log": "\n".join("Tue Dec 22 12:00:00 2026 " + l for l in LOG) + "\n",
+            "sys/class/net/lan1/carrier": "1", "sys/class/net/lan1/speed": "100", "sys/class/net/lan1/mtu": "1500",
             "proc/uptime": "4321.00 8000.00", "proc/loadavg": "0.10 0.20 0.30 1/99 1234",
             "proc/meminfo": "MemTotal:       500000 kB\nMemAvailable:     200000 kB", "proc/sys/kernel/hostname": "Kedai-Main",
             "sys/class/net/eth0/address": "de:ad:be:00:00:01", "etc/hosts": "127.0.0.1 localhost",

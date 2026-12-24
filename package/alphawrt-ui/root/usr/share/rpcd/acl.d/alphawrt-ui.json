@@ -90,7 +90,8 @@
 					"now"
 				],
 				"file": [
-					"read"
+					"read",
+					"exec"
 				]
 			},
 			"uci": [
@@ -113,6 +114,9 @@
 			"file": {
 				"/etc/os-release": [
 					"read"
+				],
+				"/usr/libexec/alphawrt-report": [
+					"exec"
 				]
 			}
 		},
@@ -140,9 +144,6 @@
 					"exec"
 				],
 				"/usr/libexec/alphawrt-ui/flash restore": [
-					"exec"
-				],
-				"/usr/libexec/alphawrt-report": [
 					"exec"
 				],
 				"/sbin/reboot": [

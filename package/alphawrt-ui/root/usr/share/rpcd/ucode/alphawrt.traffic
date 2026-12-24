@@ -7,7 +7,7 @@
  *   history  internet traffic, one point a minute for 24 h, kept in RAM:
  *            { step, points: [ [ time, down, up ] ] }
  *   now      live rates: { wan, wifi: [ { mac, band, rate } ],
- *            ports: [ { port, macs, rate } ] }
+ *            ports: [ { port, macs, rate } ], flows: [ mac ] }
  *   tick     take this minute's point (the alphawrt-traffic service calls it)
  * Rates are bit/s, [ down, up ].
  *
@@ -75,6 +75,26 @@ function fdb(br) {
 	return out;
 }
 
+/* MACs of LAN devices with a connection in the flowtable. While all of a
+ * device's traffic goes there the bridge doesn't see it, and forgets it after 5
+ * minutes. The kernel takes the mark off a connection 30 s after its last packet */
+const FLOWS = `
+function full(a,   n, p, i, out, k) {	# ip prints 2001:db8::1, conntrack all the zeros
+	if (a !~ /:/) return a
+	k = 9 - split(a, p, ":"); sub(/::/, ":" substr("0:0:0:0:0:0:0:0:", 1, 2 * k), a); sub(/^:/, "0:", a); sub(/:$/, ":0", a)
+	n = split(a, p, ":"); out = ""
+	for (i = 1; i <= n; i++) if (p[i] != "") out = out ":" substr("000" p[i], length(p[i]))
+	return out
+}
+FILENAME == "-" { for (i = 2; i < NF; i++) if ($i == "lladdr") mac[full($1)] = $(i + 1); next }
+/OFFLOAD/ { for (i = 1; i <= NF; i++) if ($i ~ /^src=/) { a = substr($i, 5); if (a ~ /:/) a = ":" a; if (a in mac) on[mac[a]] = 1 } }
+END { for (m in on) print m }`;
+function flows() {
+	let p = popen(`ip neigh show dev br-lan 2>/dev/null | awk '${replace(FLOWS, /'/g, '')}' - /proc/net/nf_conntrack 2>/dev/null`), out = p ? p.read('all') : '';
+	p?.close();
+	return filter(split(trim(out || ''), '\n'), m => m != '');
+}
+
 const wifi_port = p => !!match(p || '', /^(phy|wlan|ra|rai|rax|apcli)/);
 
 function tick(ubus) {
@@ -118,7 +138,7 @@ function live(ubus) {
 		if (x) push(ports, { port: p, macs: macs[p] || [], rate: read('port:' + p, x[1], x[0]) });
 	}
 	writefile(LAST, sprintf('%J', fresh));
-	return { wan, wifi, ports };
+	return { wan, wifi, ports, flows: flows() };
 }
 
 return {

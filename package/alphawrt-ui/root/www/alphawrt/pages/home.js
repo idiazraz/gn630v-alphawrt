@@ -123,8 +123,9 @@ export default {
 			if (mode != 'bridge') {
 				const mesh = await maybe('alphawrt.mesh', 'status', {}, {});
 				for (const a of mesh.aps || []) if (a.online) for (const c of a.clients || []) wifiMacs.add(c.mac.toLowerCase());
-				const on = online(now, mesh, wifiMacs);
-				devs = [ ...leases, ...await this.unleased(leases, wifiMacs, now) ].filter(l => on(String(l.macaddr), l.ipaddr));
+				const on = online(now, mesh, wifiMacs, hb);
+				/* a device can hold two leases: one row per MAC */
+				devs = [ ...new Map(leases.map(l => [ String(l.macaddr).toUpperCase(), l ])).values(), ...await this.unleased(leases, wifiMacs, now) ].filter(l => on(String(l.macaddr), l.ipaddr));
 			}
 			/* one notice at most: a moved LAN first, then an open box, then the serial number (Fibre shows it too) */
 			const sn = line.serialWarning(pon, mode);

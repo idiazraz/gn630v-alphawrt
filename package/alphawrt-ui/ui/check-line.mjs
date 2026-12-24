@@ -99,7 +99,10 @@ const T = { ports: [ { port: 'lan1', macs: [ 'aa:00:00:00:00:01' ] } ] }, M = { 
 	{ online: false, ip: '192.168.1.3', clients: [ { mac: 'aa:00:00:00:00:04' } ], down: [ 'aa:00:00:00:00:05' ] } ] };
 let on = online(T, M, [ 'aa:00:00:00:00:06' ]);
 assert.deepEqual([ 1, 2, 3, 4, 5, 6, 7 ].map(i => on(`AA:00:00:00:00:0${i}`, `192.168.1.10${i}`)), [ true, true, true, false, false, true, false ]);
-assert.deepEqual([ '192.168.1.2', '192.168.1.3', '203.0.113.5', undefined ].map(ip => on('AA:00:00:00:00:09', ip)), [ true, false, true, false ], 'an online access point, one that is off, the half-bridge router, a blocked device that is away');
+assert.deepEqual([ '192.168.1.2', '192.168.1.3', '203.0.113.5', undefined ].map(ip => on('AA:00:00:00:00:09', ip)), [ true, false, false, false ], 'an online access point, one that is off, an old lease, a blocked device that is away');
+on = online(T, {}, [], { address: '100.72.3.4' });
+assert.deepEqual([ '100.72.3.4', '192.168.100.120', '192.168.1.9' ].map(ip => on('AA:00:00:00:00:09', ip)), [ true, true, false ], 'half-bridge: the router, a laptop on its port, an old lease');
+assert.equal(online({ ports: [], flows: [ 'aa:00:00:00:00:09' ] }, {}, [])('AA:00:00:00:00:09', '192.168.1.9'), true, 'all its traffic in hardware');
 on = online({}, {}, []);
 assert.deepEqual([ '192.168.1.9', undefined ].map(ip => on('AA:00:00:00:00:09', ip)), [ true, false ], 'the ports are not known');
 assert.deepEqual(cabled(T, { 'AA:00:00:00:00:01': { ipaddrs: [ '192.168.1.50' ] } }), [ 'AA:00:00:00:00:01' ]);

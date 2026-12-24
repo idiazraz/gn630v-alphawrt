@@ -53,3 +53,5 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo:ro" openwrt/rootfs:x86-64 \
             /bin/sh /repo/tools/check-ucode.sh
+      - name: Devices whose traffic the hardware forwards
+        run: docker run --rm -v "$PWD:/w:ro" openwrt/rootfs:x86-64 sh /w/tools/test-flows.sh

@@ -66,7 +66,7 @@ export default {
 				banks.a != null && this.banks(banks),
 				this.backup(),
 				card('info', 'Report', null, h('div', {},
-					h('p', { class: 'text-sm opacity-80' }, 'A text file on how the box is doing, with its logs, to send along when you ask for help. Passwords, names, serial numbers, MAC addresses and public IP addresses are taken out. Get it while the problem is there, before a restart.'),
+					h('p', { class: 'text-sm opacity-80' }, 'A text file on how the box is doing, with its logs, to send along when you ask for help. Passwords, names, serial numbers, MAC addresses and public IP addresses are taken out; read it through before you post it. Get it while the problem is there, before a restart.'),
 					h('div', { class: 'card-actions justify-end mt-3' }, h('button', { class: 'btn btn-ghost btn-sm', onclick: download }, 'Download report')))),
 				card('system', 'Restart', null, h('div', {},
 					h('p', { class: 'text-sm opacity-80' }, 'Internet and Wi-Fi go away for about a minute.'),

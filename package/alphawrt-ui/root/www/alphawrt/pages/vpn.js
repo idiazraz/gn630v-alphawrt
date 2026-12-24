@@ -83,7 +83,7 @@ export default {
 			 * address this page was opened on. No connection for a moment (net, noaddr) doesn't make it a wrong name */
 			const wanIp = ifDump?.interface?.find(i => i.interface == 'wan')?.['ipv4-address']?.[0]?.address;
 			let epHost = location.hostname;
-			const named = ddns?.enabled && ddns.name && [ '', 'net', 'noaddr' ].includes(ddns.error || '')
+			const named = ddns?.enabled && ddns.name && ([ '', 'net', 'noaddr' ].includes(ddns.error || '') || ddns.error == 'lookup' && ddns.last != null)
 				&& !isBridge && mode != 'halfbridge' && !(wanIp && natted(wanIp));
 			if (named) epHost = ddns.name;
 			else if (wanIp && !natted(wanIp) && mode != 'halfbridge') epHost = wanIp;
