@@ -314,6 +314,11 @@ off)
 	ok "mode turned off: no old prefix on the port ($(old6 | xargs))" '! old6 | grep -q lan1'
 	a=$(six br-lan | cut -d/ -f1); r ip -6 addr flush dev r0 scope global; sleep 5
 	ok "the home network has IPv6 ($a)" 'wait_for "r ping -6 -c 1 -W 1 -I r0 2001:db8:1200::1 >/dev/null 2>&1" 15'
+	# turned on again, and the box puts the old settings back while the port restarts. That calls no hb_apply
+	cp -r /etc/config /tmp/combo; hb_on; reload_config; wait_for '[ -s /tmp/alphawrt-halfbridge.port ]' 10
+	cp /tmp/combo/* /etc/config/; reload_config
+	ok "mode undone while the port restarts: the WAN has its address" 'wait_for "ip addr show pon0 | grep -q $P" 15'
+	ok "and nothing is left ($(ip -4 -o addr show lan1 | awk '{ print $4 }' | xargs))" '! ip -4 -o addr show lan1 | grep -q . && ! ls /tmp/alphawrt-halfbridge* /tmp/dnsmasq*.d/alphawrt-halfbridge.conf >/dev/null 2>&1 && ! nft list table inet alphawrt_hb >/dev/null 2>&1'
 	;;
 port)
 	wait6 lan1; sleep 2

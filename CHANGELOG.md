@@ -35,6 +35,7 @@ How this file is kept:
 - Half-bridge: your router also notices an outage when the provider refuses the login at once.
 - **Half-bridge: turning the mode on gives your router IPv6 without a restart of the box.** A router that was already plugged in also no longer keeps its old address from the home network.
 - **Half-bridge: turning the mode off no longer blocks IPv6 for your home network** for up to two hours.
+- Half-bridge: when the box puts the old settings back while your router's port restarts, the internet works again at once.
 - Half-bridge: when you pick another port for your router, IPv6 works there too, and nothing is left behind on the old port.
 - Half-bridge: a phone on the USB port that was already plugged in when you turn the mode on works as backup at once.
 - Half-bridge: your router gets only the provider's IPv6 prefix, no longer one of the box's private ones as well, and asks for it again within minutes when a switch hides the port's restart.

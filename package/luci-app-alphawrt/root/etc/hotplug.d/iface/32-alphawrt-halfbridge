@@ -71,11 +71,10 @@ port_undo() {
 	rm -f $state $state.down $state.port
 }
 
-if [ "$(uci -q get alphawrt.setup.mode)" != halfbridge ] || [ -z "$port" ]; then
-	# the mode was left (bridge, router...): undo on the old port, once, only
-	# what an earlier ifup added there; the new mode may use that port. On any
-	# interface's event: netifd may send none for an interface that is gone
-	[ -s $state.port ] || exit 0
+# the mode was left (bridge, router...): undo on the old port, once, only what
+# an earlier ifup added there; the new mode may use that port
+mode_undo() {
+	[ -s $state.port ] || return
 	# in case netifd hasn't got to it yet: it leaves the port's IPv6 address then
 	ubus call network.interface.halfbridge down 2>/dev/null
 	port_undo
@@ -88,6 +87,11 @@ if [ "$(uci -q get alphawrt.setup.mode)" != halfbridge ] || [ -z "$port" ]; then
 	# the public address was taken off the WAN device: have netifd put it back.
 	# Quick Setup writes the same wan for combo, so it doesn't restart by itself
 	[ "$INTERFACE" != wan ] && [ "$(uci -q get network.wan.disabled)" != 1 ] && ifup wan
+}
+
+# on any interface's event: netifd may send none for an interface that is gone
+if [ "$(uci -q get alphawrt.setup.mode)" != halfbridge ] || [ -z "$port" ]; then
+	mode_undo
 	exit 0
 fi
 
@@ -233,6 +237,13 @@ port_restart() {
 	logger -t alphawrt-halfbridge "$1: restarting $port"
 	ubus call network.interface.halfbridge down
 	ip link set "$port" down; sleep 3; ip link set "$port" up
+	# the mode was left meanwhile (the box put the old settings back). netifd
+	# drops its event for that while this runs, and wan's own address went too
+	if [ "$(uci -q get alphawrt.setup.mode)" != halfbridge ]; then
+		INTERFACE=halfbridge
+		mode_undo
+		exit 0
+	fi
 	ubus call network.interface.halfbridge up
 	port_routes
 }
