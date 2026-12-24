@@ -99,8 +99,10 @@ jobs:
             gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev xxd \
             python3-setuptools rsync swig unzip zlib1g-dev file wget llvm
 
+      # a full clone: build.sh moves the tree onto a newer OpenWrt main, and a
+      # partial one asks only this mirror for files that just openwrt.git has
       - name: Clone the EN7523 tree
-        run: git clone -q --filter=blob:none "$(sed -n 's/^TREE=//p' alphawrt/build.sh)" openwrt
+        run: git clone -q "$(sed -n 's/^TREE=//p' alphawrt/build.sh)" openwrt
 
       # ccache's output is byte-identical to a plain build. Repro runs start
       # empty, so the comparison doesn't depend on an earlier run.

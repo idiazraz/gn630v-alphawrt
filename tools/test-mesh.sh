@@ -55,7 +55,9 @@ cleanup() { docker rm -f mesh-main-$PART mesh-ap-$PART >/dev/null 2>&1; docker n
 cleanup
 docker network create $NET >/dev/null
 for n in main ap; do
-	docker run -d --name mesh-$n-$PART --hostname mesh-$n --privileged --platform linux/amd64 --network $NET \
+	# --init reaps finished background jobs, as procd does on a box: a dead
+	# mesh-fw left behind still counts as running for pgrep
+	docker run -d --init --name mesh-$n-$PART --hostname mesh-$n --privileged --platform linux/amd64 --network $NET \
 		-v "$HERE/package:/src:ro" $IMG sleep 3600 >/dev/null
 	$D mesh-$n sh -c 'cp -r /src/alphawrt-mesh/root/* /src/alphawrt-antitether/root/* /; touch /etc/config/alphawrt /etc/config/wireless /etc/config/network /etc/config/dhcp; ubusd >/dev/null 2>&1 &'
 done
