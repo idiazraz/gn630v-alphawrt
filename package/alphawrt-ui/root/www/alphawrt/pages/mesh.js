@@ -185,7 +185,14 @@ export default {
 
 	async forget(a) {
 		const yes = await modal(`Forget ${a.name || 'this access point'}?`,
-			h('p', { class: 'text-sm' }, 'It keeps working with its last settings, but stops updating. It shows up here again to approve.'),
+			/* alphawrt.mesh forget only drops this box's entry: the access point isn't told, and nothing on it is erased */
+			h('div', { class: 'text-sm space-y-2' },
+				h('p', {}, 'It keeps working with its last settings, but stops updating. While it’s connected it shows up here again to approve.'),
+				h('div', { role: 'alert', class: 'alert alert-soft alert-warning' }, icon('warn'), 'It still knows your Wi-Fi passwords, and the key of the hidden wireless link between your boxes.'),
+				h('p', {}, h('b', {}, 'If you have it: '), 'reset it to factory settings before you sell it or give it away (hold its reset button for 5 seconds). That erases them.'),
+				h('p', {}, h('b', {}, 'If you don’t: '), 'change the password of every Wi-Fi network, guests too, on the Wi-Fi page, and your admin password if that box used the same one. The hidden link gets a new key over SSH:'),
+				h('pre', { class: 'text-xs whitespace-pre-wrap' }, 'uci delete alphawrt.mesh.bh_key; uci commit alphawrt; reboot'),
+				h('p', { class: 'text-xs opacity-70' }, 'Access points on a cable take the new key by themselves. Wireless ones need a cable for a minute, or adding again.')),
 			[ [ 'Cancel', 'btn-ghost', false ], [ 'Forget', 'btn-error', true ] ]);
 		if (!yes) return;
 		await call('alphawrt.mesh', 'forget', { id: a.id }).catch(() => {});
