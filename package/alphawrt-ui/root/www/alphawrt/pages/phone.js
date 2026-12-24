@@ -91,7 +91,7 @@ export default {
 		const go = async () => {
 			const val = {
 				enabled: on.input.checked ? '1' : '0', preset: preset.input.value,
-				user: user.input.value.trim(), password: pass.input.value, auth_user: auth.input.value.trim(), display: disp.input.value.trim().replace(/"/g, ''),
+				user: user.input.value.trim(), password: pass.input.value, auth_user: auth.input.value.trim(), display: disp.input.value.trim().replace(/["\\]/g, ''),
 				registrar: reg.input.value.trim(), proxy: proxy.input.value.trim(), vlan: vlan.input.value.trim(), vlan_prio: prio.input.value.trim(),
 				transport: transport.input.value, codecs: codecs.input.value, useragent: ua.input.value.trim()
 			};
@@ -99,9 +99,10 @@ export default {
 				if (!/^\+?[0-9A-Za-z._-]+$/.test(val.user)) return toast('warn', 'Enter the phone number your provider gave you.');
 				if (!HOST.test(val.registrar)) return toast('warn', 'Enter the SIP server, like sip.provider.com.');
 				if (val.proxy && !HOST.test(val.proxy)) return toast('warn', 'The outbound proxy is a name or address, like 10.255.0.1.');
-				/* baresip ends both at the first of these */
-				if (/[;\s]/.test(val.password + val.auth_user)) return toast('warn', 'The password and login name can’t have a space or a semicolon (;) in them.');
 			}
+			/* the login goes into baresip's accounts file in double quotes */
+			if (/"|\\$/.test(val.password) || /["\s]/.test(val.auth_user))
+				return toast('warn', 'The password can’t contain a double quote or end in a backslash, and the login name can’t contain spaces.');
 			if (!/^[\x20-\x7e]*$/.test(val.useragent) || /["\\]/.test(val.useragent)) return toast('warn', 'The user agent is plain text, without quotes.');
 			if (val.vlan && !(+val.vlan >= 1 && +val.vlan <= 4094)) return toast('warn', 'A VLAN is a number from 1 to 4094.');
 			if (val.vlan_prio && !/^[0-7]$/.test(val.vlan_prio)) return toast('warn', 'The voice priority is a number from 0 to 7.');
