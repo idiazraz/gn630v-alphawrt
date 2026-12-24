@@ -23,7 +23,7 @@ package/alphawrt-ui/ui/build.sh --check       # after changing Simple UI markup 
 docker run --rm -v "$PWD:/repo:ro" openwrt/rootfs:x86-64 /bin/sh /repo/tools/check-ucode.sh
 ```
 
-`.github/workflows/tests.yml` lists the tests for each package (TR-069, mesh, hotspot block, home lab metrics) with the commands to run them.
+`.github/workflows/packages.yml` lists the tests for each package (TR-069, mesh, hotspot block, half-bridge, fibre monitor, updates) with the commands to run them; the one for the home lab metrics is in `tests.yml`.
 
 ## License
 
