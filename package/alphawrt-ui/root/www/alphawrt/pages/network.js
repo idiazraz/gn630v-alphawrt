@@ -108,7 +108,7 @@ export default {
 				return toast('warn', '192.168.100.x is the fibre management network. Pick another.');
 			/* guest Wi-Fi, the VPN: two networks with the same addresses cut both off, and this save has no safety net */
 			const taken = uci.sections('network', 'interface').find(i => ![ 'lan', 'loopback' ].includes(i['.name'])
-				&& [ ...list(i.ipaddr), ...list(i.addresses) ].some(a => IP4.test(a.split('/')[0]) && net3(a) == net3(addr)));
+				&& [ ...list(i.ipaddr), ...list(i.addresses) ].some(a => ip4Ok(a.split('/')[0]) && net3(a) == net3(addr)));
 			if (taken) return toast('warn', `${net3(addr)}.x is used by ${{ guest: 'the guest Wi-Fi', wg0: 'the VPN' }[taken['.name']] || `the network “${taken['.name']}”`}. Pick another.`);
 			if (!(a >= 2 && b <= 254 && a <= b)) return toast('warn', 'The range must be from 2 to 254, first before last.');
 			if (last8 >= a && last8 <= b) return toast('warn', `The box’s own address (.${last8}) is inside the range. Move one of them.`);
