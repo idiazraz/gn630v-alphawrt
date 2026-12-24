@@ -680,8 +680,8 @@ function allOps() {
 		if (!w || fromMain()) continue;
 		if (d.mode == 'bridge' && !d.wifi_keep) { ops.push([ 'set', 'wireless', sid, { disabled: '1' } ]); continue; }
 		const ssid = d.same ? d.ssid0 : d[`ssid${r}`], key = d.same ? d.key0 : d[`key${r}`];
-		/* a security type chosen on the Wi-Fi page (WPA2 only for a printer) stays */
-		const encryption = /^(psk2|sae)/.test(w.encryption) ? w.encryption : 'sae-mixed';
+		/* a security type chosen before (WPA2 only for a printer, in Advanced also an older one) stays */
+		const encryption = /^(psk|sae|wpa)/.test(w.encryption) ? w.encryption : 'sae-mixed';
 		ops.push([ 'set', 'wireless', sid, { ...(wake ? { disabled: '0' } : {}), ...(ssid ? { ssid } : {}), ...(key ? { key, encryption } : {}) } ]);
 		/* the radio too: a fresh config can leave it off */
 		if (wake) ops.push([ 'unset', 'wireless', w.device, 'disabled' ]);

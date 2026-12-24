@@ -17,6 +17,7 @@ How this file is kept:
 - The login page no longer hides behind an open window, and keeps the password you typed when the box doesn't answer.
 - A button that fails says so (creating a VPN device closed the window without a word), and a page that fails to refresh says why instead of "The box isn't answering".
 - Opening another page before the last one has loaded no longer leaves the wrong title on the browser tab.
+- A later run of Quick Setup no longer changes a Wi-Fi security type that was set in Advanced (WPA/WPA2 mixed, for an old device).
 
 ## 0.7.1 (2026-12-24)
 
