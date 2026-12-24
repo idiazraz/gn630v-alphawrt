@@ -292,9 +292,11 @@ export default {
 	devices(mode, port, leases, wifiMacs) {
 		if (mode == 'bridge')
 			return card('devices', 'Devices', null, h('p', { class: 'text-sm opacity-70' }, `Your devices are on your own router. Only the router on ${portName(port)} talks to this box.`), null);
+		/* a mesh access point hands out no addresses, so it has no leases to count */
 		return card('devices', 'Devices', null,
 			h('div', {},
-				h('div', { class: 'flex items-baseline gap-2 mb-3' }, h('span', { class: 'text-4xl font-bold' }, leases.length), h('span', { class: 'opacity-70' }, 'connected')),
+				h('div', { class: 'flex items-baseline gap-2 mb-3' }, h('span', { class: 'text-4xl font-bold' }, mode == 'ap' ? wifiMacs.size : leases.length),
+					h('span', { class: 'opacity-70' }, mode == 'ap' ? 'on this box’s Wi-Fi' : 'connected')),
 				h('ul', {}, leases.slice(0, 3).map(l => {
 					const wifi = wifiMacs.has(String(l.macaddr).toLowerCase());
 					return h('li', { class: 'flex items-center gap-3 py-2 border-b border-base-300 last:border-b-0' },

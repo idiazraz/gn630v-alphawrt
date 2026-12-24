@@ -14,18 +14,26 @@ import { save } from '../lib/apply.js';
 const KIND = { iphone: 'iPhone', android: 'Android phone', usb: 'USB modem' };
 const MODES = [
 	[ 'backup', 'Backup', 'Only while the main Internet is down, for example when the fibre is cut. It switches back by itself.', 'Recommended' ],
-	[ 'always', 'Always', 'The phone is the Internet, even while the main connection is up.' ],
+	[ 'always', 'Always', 'The phone is the Internet, even while the main connection is up. IPv6 is off meanwhile.' ],
 	[ 'off', 'Off', 'Never use the phone.' ]
 ];
 
 const bytes = n => n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round((n || 0) / 1e3)} kB`;
 
-/* backup: usbwan below the WAN (metric 20); always: above it (the WAN moves to 30) */
-const modeOps = mode => [
-	[ 'set', 'network', 'usbwan', { disabled: mode == 'off' ? '1' : '0', metric: mode == 'always' ? '0' : '20' } ],
-	mode == 'always' ? [ 'set', 'network', 'wan', { metric: '30' } ] : [ 'unset', 'network', 'wan', 'metric' ],
-	[ 'set', 'alphawrt', 'tether', { mode }, 'tether' ]
-];
+/* backup: usbwan below the WAN (metric 20); always: above it (the WAN moves to
+ * 30). The phone gives IPv4 only, and devices prefer IPv6, which would still
+ * leave by the main line: with always, wan6 is off. alphawrt.tether.wan6
+ * remembers that it was this page, so IPv6 the user turned off stays off. */
+function modeOps(mode) {
+	const w6 = uci.get('network', 'wan6'), ours = uci.get('alphawrt', 'tether', 'wan6') == '1', off6 = mode == 'always' && w6 && w6.disabled != '1';
+	return [
+		[ 'set', 'network', 'usbwan', { disabled: mode == 'off' ? '1' : '0', metric: mode == 'always' ? '0' : '20' } ],
+		mode == 'always' ? [ 'set', 'network', 'wan', { metric: '30' } ] : [ 'unset', 'network', 'wan', 'metric' ],
+		[ 'set', 'alphawrt', 'tether', { mode, ...(off6 ? { wan6: '1' } : {}) }, 'tether' ],
+		off6 && [ 'set', 'network', 'wan6', { disabled: '1' } ],
+		...(mode != 'always' && ours ? [ w6 && [ 'unset', 'network', 'wan6', 'disabled' ], [ 'unset', 'alphawrt', 'tether', 'wan6' ] ] : [])
+	].filter(Boolean);
+}
 
 function modeCard(value, title, text, tag, cur, onpick) {
 	const r = h('input', { type: 'radio', name: 'tether-mode', class: 'radio radio-primary radio-sm mt-1', checked: cur == value });
@@ -50,15 +58,17 @@ export default {
 				h('p', { class: 'text-sm opacity-70' }, 'This image has no USB tethering set up.')));
 
 		const saved = uci.get('alphawrt', 'tether', 'mode') || (uci.get('network', 'usbwan', 'disabled') == '1' ? 'off' : 'backup');
+		/* saved as "Always" before IPv6 was switched off with it: saving it again helps */
+		const due = saved == 'always' && uci.get('network', 'wan6') && uci.get('network', 'wan6', 'disabled') != '1';
 		let pick = saved;
-		const btn = h('button', { type: 'button', class: 'btn btn-primary', disabled: true, onclick: async () => {
+		const btn = h('button', { type: 'button', class: 'btn btn-primary', disabled: !due, onclick: async () => {
 			btn.disabled = true;
 			const ok = await save(modeOps(pick), { what: 'Saving' }).catch(e => { toast('bad', e.message); return null; });
 			if (ok != null) toast(ok ? 'ok' : 'warn', ok ? 'Saved' : 'The box didn’t confirm the change, so it was undone.');
 			if (ok) redraw();
 			else btn.disabled = false;
 		} }, 'Save');
-		const picker = h('div', { class: 'space-y-3' }, MODES.map(([ v, t, x, tag ]) => modeCard(v, t, x, tag, saved, p => { pick = p; btn.disabled = p == saved; })));
+		const picker = h('div', { class: 'space-y-3' }, MODES.map(([ v, t, x, tag ]) => modeCard(v, t, x, tag, saved, p => { pick = p; btn.disabled = p == saved && !due; })));
 		const status = h('div');
 
 		main.append(status,

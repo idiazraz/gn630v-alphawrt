@@ -104,22 +104,27 @@ export default {
 			if (!ip4Ok(addr) || last8 < 1 || last8 > 254) return toast('warn', 'Enter an address like 192.168.1.1.');
 			if (!/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(addr)) return toast('warn', 'Use a private address: 192.168.x.x, 10.x.x.x or 172.16–31.x.x.');
 			const mgmt = uci.get('network', 'gnmgmt', 'ipaddr');
-			if (mgmt && net3(mgmt) == net3(addr)) return toast('warn', `${net3(mgmt)}.x is the fibre management network. Pick another.`);
+			if (mgmt && net3(mgmt) == net3(addr) || uci.get('alphawrt', 'setup', 'mode') == 'halfbridge' && net3(addr) == '192.168.100')
+				return toast('warn', '192.168.100.x is the fibre management network. Pick another.');
+			/* guest Wi-Fi, the VPN: two networks with the same addresses cut both off, and this save has no safety net */
+			const taken = uci.sections('network', 'interface').find(i => ![ 'lan', 'loopback' ].includes(i['.name'])
+				&& [ ...list(i.ipaddr), ...list(i.addresses) ].some(a => IP4.test(a.split('/')[0]) && net3(a) == net3(addr)));
+			if (taken) return toast('warn', `${net3(addr)}.x is used by ${{ guest: 'the guest Wi-Fi', wg0: 'the VPN' }[taken['.name']] || `the network “${taken['.name']}”`}. Pick another.`);
 			if (!(a >= 2 && b <= 254 && a <= b)) return toast('warn', 'The range must be from 2 to 254, first before last.');
 			if (last8 >= a && last8 <= b) return toast('warn', `The box’s own address (.${last8}) is inside the range. Move one of them.`);
 
 			const moved = addr != cur, ops = [ [ 'set', 'dhcp', 'lan', { start: String(a), limit: String(b - a + 1) } ] ];
 			if (moved) {
 				ops.push([ 'set', 'network', 'lan', { ipaddr: cidr ? `${addr}/${cidr}` : addr } ]);
-				/* fixed addresses and port forwards follow to the new network */
+				/* fixed addresses, local names and port forwards follow to the new network */
 				const was = net3(cur), now = net3(addr), swap = v => v.replace(was + '.', now + '.');
 				if (was != now) {
-					for (const s of uci.sections('dhcp', 'host')) if (String(s.ip || '').startsWith(was + '.')) ops.push([ 'set', 'dhcp', s['.name'], { ip: swap(s.ip) } ]);
+					for (const s of [ ...uci.sections('dhcp', 'host'), ...uci.sections('dhcp', 'domain') ]) if (String(s.ip || '').startsWith(was + '.')) ops.push([ 'set', 'dhcp', s['.name'], { ip: swap(s.ip) } ]);
 					for (const s of uci.sections('firewall', 'redirect')) if (String(s.dest_ip || '').startsWith(was + '.')) ops.push([ 'set', 'firewall', s['.name'], { dest_ip: swap(s.dest_ip) } ]);
 				}
 				if (!await modal('Change the box’s address?', h('div', { class: 'space-y-2 text-sm' },
 					h('p', {}, `The box moves to ${addr}. Devices on a cable or Wi-Fi get a new address within a minute; unplug and replug, or turn Wi-Fi off and on, if one doesn’t.`),
-					was != now && h('p', {}, 'Fixed addresses and port forwards move to the new network too.'),
+					was != now && h('p', {}, 'Fixed addresses, local names and port forwards move to the new network too.'),
 					h('p', {}, `This page then opens http://${addr}/ and you log in again.`)),
 					[ [ 'Cancel', 'btn-ghost', false ], [ 'Change address', 'btn-warning', true ] ])) return;
 			}
@@ -347,7 +352,8 @@ export default {
 
 	async apply(ops, done) {
 		const ok = await save(ops).catch(e => { toast('bad', e.message); return null; });
-		if (ok != null) toast(ok ? 'ok' : 'warn', ok ? done : 'The box didn’t confirm the change, so it was undone.');
+		if (ok == null) return;   // nothing was saved: keep what was typed
+		toast(ok ? 'ok' : 'warn', ok ? done : 'The box didn’t confirm the change, so it was undone.');
 		redraw();
 	}
 };

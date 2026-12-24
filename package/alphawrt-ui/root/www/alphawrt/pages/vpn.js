@@ -6,7 +6,7 @@
  * Below it, Tailscale when the build has it (luci-app-tailscale-community's
  * rpcd object "tailscale"; the GN630V's flash is too small for it).
  */
-import { h, icon, badge, alert, card, rows, field, modal, toast, redraw } from '../lib/ui.js';
+import { h, icon, badge, alert, card, rows, field, modal, toast, copyText, redraw } from '../lib/ui.js';
 import { call, maybe, uci, list, natted, routerInFront } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 import { qrSvg } from '../lib/qr.js';
@@ -76,12 +76,12 @@ export default {
 			]);
 
 			const wg = uci.get('network', 'wg0');
-			const isBridge = uci.get('alphawrt', 'setup', 'mode') == 'bridge';
+			const mode = uci.get('alphawrt', 'setup', 'mode') || 'bridge', isBridge = mode == 'bridge';
 
 			/* the endpoint: the WAN address when it's public, else the address this page was opened on */
 			const wanIp = ifDump?.interface?.find(i => i.interface == 'wan')?.['ipv4-address']?.[0]?.address;
 			let epHost = location.hostname;
-			if (wanIp && !natted(wanIp)) epHost = wanIp;
+			if (wanIp && !natted(wanIp) && mode != 'halfbridge') epHost = wanIp;
 			const listenPort = wg?.listen_port || '51820';
 			const endpoint = `${epHost}:${listenPort}`;
 
@@ -91,12 +91,15 @@ export default {
 				serverPub = keys?.keys?.pub || '';
 			}
 
+			const wide = (...a) => h('div', { class: 'lg:col-span-2' }, alert(...a));
 			content.replaceChildren(...[
+				wg && mode == 'halfbridge' && wide('warn', 'Half-bridge mode: this VPN works at home only',
+					'Your own router has the public address, so connections from outside arrive there. Run the VPN on that router.'),
 				isBridge && h('div', { class: 'lg:col-span-2' }, alert('off', 'Bridge mode: forward a port on your router',
 					`To reach this VPN from outside your home, forward ${listenPort} UDP on your main router to this box (192.168.100.1).`)),
-				!isBridge && wanIp && routerInFront(wanIp) && h('div', { class: 'lg:col-span-2' }, alert('off', 'Another router is in front of this box',
+				!isBridge && mode != 'halfbridge' && wanIp && routerInFront(wanIp) && h('div', { class: 'lg:col-span-2' }, alert('off', 'Another router is in front of this box',
 					`To reach this VPN from outside your home, forward ${listenPort} UDP on that router to ${wanIp}.`)),
-				!isBridge && wanIp && natted(wanIp) && !routerInFront(wanIp) && h('div', { class: 'lg:col-span-2' }, alert('warn', 'This VPN can’t be reached from outside your home',
+				!isBridge && mode != 'halfbridge' && wanIp && natted(wanIp) && !routerInFront(wanIp) && h('div', { class: 'lg:col-span-2' }, alert('warn', 'This VPN can’t be reached from outside your home',
 					`Your provider gave this box ${wanIp}, an address that isn’t reachable from the internet (CGNAT). Ask your provider for a public IP address${ts?.status && ts.status != 'not_installed' ? ', or use Tailscale below, which works without one' : ''}.`)),
 				...(wg ? [ this.serverCard(wg, serverPub, endpoint), this.peersCard(serverPub, endpoint, instances?.wg0?.peers || []) ] : [ this.setupCard() ]),
 				ts?.status && ts.status != 'not_installed' && this.tailscaleCard(ts)
@@ -115,7 +118,7 @@ export default {
 	},
 
 	serverCard(wg, serverPub, endpoint) {
-		const copy = () => navigator.clipboard.writeText(serverPub).then(() => toast('ok', 'Public key copied.'), () => toast('warn', 'Select the key and copy it.'));
+		const copy = async () => await copyText(serverPub) ? toast('ok', 'Public key copied.') : toast('warn', 'Select the key and copy it.');
 		return card('vpn', 'WireGuard server', badge('ok', 'On'), rows([
 			[ 'Tunnel network', list(wg.addresses)[0] || '10.8.0.1/24' ],
 			[ 'Listen port', `${wg.listen_port || '51820'} UDP` ],
@@ -309,14 +312,7 @@ export default {
 		const copyBtn = h('button', {
 			type: 'button',
 			class: 'btn btn-outline btn-sm gap-2',
-			onclick: async () => {
-				try {
-					await navigator.clipboard.writeText(conf);
-					toast('ok', 'Configuration copied to clipboard.');
-				} catch (e) {
-					toast('warn', 'Select and copy text below.');
-				}
-			}
+			onclick: async () => await copyText(conf) ? toast('ok', 'Configuration copied to clipboard.') : toast('warn', 'Select and copy text below.')
 		}, icon('copy', 'size-4'), 'Copy text');
 
 		const dlBtn = h('button', {

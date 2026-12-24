@@ -195,6 +195,23 @@ export function toast(level, text) {
 	setTimeout(() => el.remove(), level == 'ok' ? 4000 : 8000);
 }
 
+/* copy text; navigator.clipboard is missing over http://, the way the box is
+ * usually opened, so fall back to a hidden field there */
+export async function copyText(text) {
+	try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+	const t = h('textarea', { readonly: true, style: 'position:fixed;opacity:0', 'aria-hidden': 'true' });
+	t.value = text;
+	/* inside an open dialog: the page behind it can't take the focus */
+	const from = document.activeElement;
+	([ ...document.querySelectorAll('dialog[open]') ].pop() || document.body).append(t);
+	t.select();
+	let ok = false;
+	try { ok = document.execCommand('copy'); } catch (e) {}
+	t.remove();
+	from?.focus?.();
+	return ok;
+}
+
 /* draw the current page again (after a save) */
 export const redraw = () => dispatchEvent(new HashChangeEvent('hashchange'));
 

@@ -41,12 +41,14 @@ let shown = 0;
  * Mobile only with a USB port (92_alphawrt_tether sets alphawrt.board.usb) */
 /* no Fibre page where the fibre isn't used: Router mode (WAN on a port) and mesh AP */
 const noFibre = () => [ 'router', 'ap' ].includes(uci.get('alphawrt', 'setup', 'mode'));
-const nav = () => NAV.filter(n => (n[0] != 'fibre' || !noFibre()) && (n[0] != 'phone' || uci.get('alphawrt', 'board', 'voice') == '1') && (n[0] != 'tether' || uci.get('alphawrt', 'board', 'usb') == '1') && (n[0] != 'wifi' || hasWifi())
+/* no Network page on a mesh AP: address, DHCP, DNS, login and forwards are the main box's */
+const noNetwork = () => uci.get('alphawrt', 'setup', 'mode') == 'ap';
+const nav = () => NAV.filter(n => (n[0] != 'fibre' || !noFibre()) && (n[0] != 'network' || !noNetwork()) && (n[0] != 'phone' || uci.get('alphawrt', 'board', 'voice') == '1') && (n[0] != 'tether' || uci.get('alphawrt', 'board', 'usb') == '1') && (n[0] != 'wifi' || hasWifi())
 	/* the Mesh page needs Wi-Fi, and has nothing to show in bridge mode */
 	&& (n[0] != 'mesh' || hasWifi() && uci.get('alphawrt', 'setup', 'mode') != 'bridge'));
 /* the Wi-Fi page only on boards with a radio (the GN630E has none); the dock shows Fibre in its place */
 const hasWifi = () => uci.sections('wireless', 'wifi-device').length > 0;
-const dock = () => hasWifi() ? DOCK : DOCK.map(id => id == 'wifi' ? (noFibre() ? 'network' : 'fibre') : id);
+const dock = () => hasWifi() ? DOCK : DOCK.map(id => id == 'wifi' ? (noNetwork() ? 'system' : noFibre() ? 'network' : 'fibre') : id);
 
 /* light/dark: Auto (follow the system), Light, Dark; stored per browser and
  * shared with LuCI's header button (same key, same origin) */
@@ -68,7 +70,7 @@ function themeButton(cls) {
 
 function route() {
 	const page = (location.hash.match(/^#\/([\w-]+)/) || [])[1] || 'home';
-	return page == 'fibre' && noFibre() ? 'home' : page;
+	return page == 'fibre' && noFibre() || page == 'network' && noNetwork() ? 'home' : page;
 }
 
 /* the sidebar's top line: which box this is, its mode, and whether it's online */

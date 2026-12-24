@@ -21,11 +21,14 @@ export default {
 
 	async render(main) {
 		await uci.load('wireless', 'dhcp', 'alphawrt', 'firewall');
-		const bridge = uci.get('alphawrt', 'setup', 'mode') == 'bridge';
+		/* where another box routes, it does the blocking: this one's rule sees routed traffic only */
+		const mode = uci.get('alphawrt', 'setup', 'mode'), bridge = mode == 'bridge', noBlock = bridge || mode == 'ap';
 		const head = h('h1', { class: 'text-2xl font-bold' }, 'Devices'), box = h('div');
 		main.append(head, box);
 		if (bridge)
 			main.append(h('p', { class: 'text-sm opacity-70' }, 'In bridge mode your devices are on your own router; only devices on this box’s other ports and Wi-Fi show here.'));
+		if (mode == 'ap')
+			main.append(h('p', { class: 'text-sm opacity-70' }, 'To block a device’s Internet or give it a fixed address, open the Devices page of the main box.'));
 
 		const tick = async () => {
 			const [ leases, hints, wstatus, traffic, mesh ] = await Promise.all([
@@ -61,7 +64,7 @@ export default {
 			const rows = new Map();
 			for (const l of leases) rows.set(String(l.macaddr).toUpperCase(), { name: l.hostname, ip: l.ipaddr });
 			/* blocked devices stay listed while away, so they can be unblocked */
-			const blocked = new Set(list(uci.get('firewall', 'alphawrt_blocked', 'mac')).map(m => m.toUpperCase()));
+			const blocked = new Set((noBlock ? [] : list(uci.get('firewall', 'alphawrt_blocked', 'mac'))).map(m => m.toUpperCase()));
 			for (const mac of [ ...Object.keys(wifi), ...blocked ]) if (!rows.has(mac)) rows.set(mac, { name: hintName(hints[mac.toLowerCase()]) || hintName(hints[mac]), ip: (hints[mac]?.ipaddrs || [])[0] });
 			const devs = [ ...rows ].map(([ mac, d ]) => ({ mac, ...d, name: named[mac]?.name || d.name, w: wifi[mac], blocked: blocked.has(mac), rate: rate[mac], port: port[mac] }))
 				/* busiest first, then by name, unnamed last */
@@ -71,7 +74,7 @@ export default {
 			box.replaceChildren(!devs.length ? h('p', { class: 'opacity-70' }, 'No devices connected.')
 				: h('ul', { class: 'card bg-base-100 border border-base-300 divide-y divide-base-300' }, devs.map(d =>
 					h('li', {}, h('button', { type: 'button', class: 'w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-base-200 rounded-box',
-						onclick: () => this.rename(d, named[d.mac], bridge) },
+						onclick: () => this.rename(d, named[d.mac], noBlock, mode == 'ap') },
 						h('span', { class: `grid place-items-center size-9 shrink-0 rounded-full bg-base-200 ${d.blocked ? 'text-error' : 'text-primary'}` }, icon(d.blocked ? 'block' : d.w ? 'wifi' : 'cable')),
 						h('span', { class: 'flex-1 min-w-0' },
 							h('span', { class: 'flex items-center gap-2' }, h('span', { class: 'font-medium truncate' }, d.name || 'Unnamed device'),
@@ -87,36 +90,37 @@ export default {
 		return tick;
 	},
 
-	async rename(d, host, bridge) {
+	async rename(d, host, noBlock, ap) {
 		const f = field('Name', { value: d.name || '', placeholder: 'e.g. Living-room-TV', maxlength: 63,
 			hint: 'Letters, digits and dashes. This box and your other devices then know it by this name.' });
 		const keep = toggle('Always give it the same address', !!host?.ip, 'Handy for printers, servers and port forwards.');
 		const ip = field('Address', { value: host?.ip || d.ip || '', placeholder: '192.168.1.50' });
-		/* bridge mode: your own router does the routing, so it does the blocking */
-		const block = !bridge && toggle('Block its Internet', d.blocked, 'It stays connected to Wi-Fi and your network, but can’t reach the Internet until you unblock it.');
+		const block = !noBlock && toggle('Block its Internet', d.blocked, 'It stays connected to Wi-Fi and your network, but can’t reach the Internet until you unblock it.');
 		const wake = h('button', { type: 'button', class: 'btn btn-ghost btn-sm mt-3', onclick: async () => {
 			const r = await call('alphawrt-homelab', 'wol', { mac: d.mac }).catch(e => ({ error: e.message }));
 			toast(r.ok ? 'ok' : 'bad', r.ok ? 'Wake-up sent.' : r.error || 'Sending the wake-up failed.');
 		} }, 'Wake it up (Wake-on-LAN)');
-		const ok = await modal(d.name || 'Device', h('div', {}, f, h('div', { class: 'mt-3' }, keep), ip,
+		const ok = await modal(d.name || 'Device', h('div', {}, f, !ap && h('div', { class: 'mt-3' }, keep), !ap && ip,
 			block && h('div', { class: 'mt-3' }, block),
 			h('p', { class: 'text-xs opacity-60 mt-2' }, `MAC address ${d.mac}`), wake),
 			[ [ 'Cancel', 'btn-ghost', false ], [ 'Save', 'btn-primary', true ] ]);
 		if (!ok) return;
 		const name = f.input.value.trim().replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-		const addr = ip.input.value.trim();
+		/* a mesh access point hands out no addresses: leave them as they are */
+		const fixed = ap ? !!host?.ip : keep.input.checked, addr = ap ? host?.ip : ip.input.value.trim();
 		const ops = [], done = [];
 
 		/* the dhcp host only when it changed: each change restarts dnsmasq (issues/0022) */
-		if (name != (d.name || '') || keep.input.checked != !!host?.ip || (keep.input.checked && addr != host?.ip)) {
+		if (name != (d.name || '') || fixed != !!host?.ip || (fixed && addr != host?.ip)) {
 			if (!name) return toast('warn', 'Use letters, digits or dashes.');
-			if (keep.input.checked && !ip4Ok(addr)) return toast('warn', 'Enter an address like 192.168.1.50.');
-			const other = keep.input.checked && keptFor(addr, d.mac);
+			if (fixed && !ap && !ip4Ok(addr)) return toast('warn', 'Enter an address like 192.168.1.50.');
+			const other = fixed && !ap && keptFor(addr, d.mac);
 			if (other) return toast('warn', `${addr} is already kept for ${other.name || list(other.mac)[0] || 'another device'}.`);
-			const v = { name, mac: d.mac, ...(keep.input.checked ? { ip: addr } : {}) };
-			ops.push(...(host ? [ [ 'set', 'dhcp', host['.name'], v ], !keep.input.checked && host.ip && [ 'unset', 'dhcp', host['.name'], 'ip' ] ].filter(Boolean)
-				: [ [ 'add', 'dhcp', 'host', v ] ]));
-			done.push(keep.input.checked ? `${name} keeps ${addr}.` : `Renamed to ${name}.`);
+			const v = { name, ...(fixed ? { ip: addr } : {}) };
+			/* an entry made in Advanced can list more than this MAC: leave them */
+			ops.push(...(host ? [ [ 'set', 'dhcp', host['.name'], v ], !fixed && host.ip && [ 'unset', 'dhcp', host['.name'], 'ip' ] ].filter(Boolean)
+				: [ [ 'add', 'dhcp', 'host', { ...v, mac: d.mac } ] ]));
+			done.push(fixed && !ap ? `${name} keeps ${addr}.` : `Renamed to ${name}.`);
 		}
 		if (block && block.input.checked != d.blocked) {
 			const macs = list(uci.get('firewall', 'alphawrt_blocked', 'mac')).filter(m => m.toUpperCase() != d.mac);

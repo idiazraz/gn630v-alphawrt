@@ -22,8 +22,11 @@
 #   hb_clients      half-bridge: the devices that asked for an address on the
 #                   router port (MAC, name, last seen), the picked router and
 #                   the address it gets
-#   hb_apply        rewrite the half-bridge DHCP after alphawrt.setup.hb_router
-#                   changed (only that MAC gets the address; empty: first to ask)
+#   hb_apply        half-bridge: rewrite its DHCP after alphawrt.setup.hb_router
+#                   changed (only that MAC gets the address; empty: first to
+#                   ask). Bridge: load its rules again after alphawrt.setup.trunk
+#                   changed. Any mode but half-bridge: undo what half-bridge left
+#                   on its port, for when netifd sent no event for it
 #   line            line counters, the OLT's SD/SF and light thresholds,
 #                   24 h history and events (alphawrt-linemon)
 #   cpu             {"cpu": [[busy, total], ...]} in jiffies from /proc/stat:
@@ -297,7 +300,13 @@ hb_clients() {
 }
 
 hb_apply() {
-	ACTION=dhcp INTERFACE=halfbridge sh /etc/hotplug.d/iface/32-alphawrt-halfbridge >/dev/null 2>&1
+	local hb=/etc/hotplug.d/iface/32-alphawrt-halfbridge mode=$(uci -q get alphawrt.setup.mode)
+	if [ "$mode" = halfbridge ]; then
+		ACTION=dhcp INTERFACE=halfbridge sh $hb >/dev/null 2>&1
+	else
+		ACTION=ifdown INTERFACE=halfbridge sh $hb >/dev/null 2>&1
+		[ "$mode" = bridge ] && ACTION=ifup INTERFACE=gnmgmt sh /etc/hotplug.d/iface/30-alphawrt-bridge >/dev/null 2>&1
+	fi
 	json_init
 	json_add_boolean ok 1
 	json_dump

@@ -99,7 +99,7 @@ export default {
 
 		const g = st.guest || {};
 		const guest = { on: toggle('Guest Wi-Fi on', g.enabled, 'Guests get the Internet but can’t see your devices or this box.'),
-			ssid: field('Guest network name', { value: g.ssid || `${bands[0].ssid || 'AlphaWRT'}-Guest`, maxlength: 32 }),
+			ssid: field('Guest network name', { value: g.ssid || `${(bands[0].ssid || 'AlphaWRT').replace(/ 2\.4G$/, '')}-Guest`, maxlength: 32 }),
 			key: pw('Guest password', g.key), sec: choice('Security', SECURITY, secOf(g.security)) };
 		if (!g.available) for (const x of Object.values(guest)) x.input.disabled = true;
 
