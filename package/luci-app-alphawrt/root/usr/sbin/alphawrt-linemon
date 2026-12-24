@@ -44,6 +44,15 @@ touch $KEEP
 kt=$(cut -d' ' -f1 /proc/uptime)
 [ -s $EVENTS ] || { cp $KEEP $EVENTS; kt=0; }
 
+# two rare lines the kernel logs at debug level (kernel-patches/0016 keeps the
+# console quiet while the box registers): on for the system log only
+for f in /proc/dynamic_debug/control /sys/kernel/debug/dynamic_debug/control; do
+	[ -w $f ] || continue
+	echo 'format "OMCI MIB reset" +p' > $f
+	echo 'format "GPON O4 EqD" +p' > $f
+	break
+done 2>/dev/null
+
 # ev <text>: an event, now or at epoch $at. Straight onto the flash: when the
 # Internet drops, people pull the plug within seconds.
 ev() {

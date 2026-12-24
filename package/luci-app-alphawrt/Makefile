@@ -11,13 +11,15 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=AlphaWRT backend and Advanced pages
-LUCI_DEPENDS:=+luci-base +xpon-agent
+# ip-full: 33-alphawrt-stale6 lists deprecated addresses, busybox ip can't
+LUCI_DEPENDS:=+luci-base +xpon-agent +ip-full +ethtool-full
 LUCI_PKGARCH:=all
 
 PKG_LICENSE:=GPL-2.0-only
 
 define Package/luci-app-alphawrt/conffiles
 /etc/config/alphawrt
+/etc/alphawrt/events.log
 endef
 
 include $(TOPDIR)/feeds/luci/luci.mk

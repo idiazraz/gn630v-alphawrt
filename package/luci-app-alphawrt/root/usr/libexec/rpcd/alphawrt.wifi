@@ -14,8 +14,6 @@
 
 . /usr/share/libubox/jshn.sh
 
-GUEST_NET=192.168.3.1/24
-
 # radio_of <band>: the wifi-device section for 2g / 5g
 radio_of() {
 	uci show wireless | sed -n "s/^wireless\.\([^.]*\)\.band='$1'$/\1/p" | head -n1
@@ -293,7 +291,7 @@ status() {
 }
 
 guest_setup() {
-	local band radio ssid
+	local band radio ssid net
 
 	json_init
 	local m=$(uci -q get alphawrt.setup.mode)
@@ -303,15 +301,19 @@ guest_setup() {
 		return
 	fi
 
-	uci -q get network.guest >/dev/null || {
+	# proto none: what a box that was a mesh access point has left of the main
+	# box's guest network
+	case "$(uci -q get network.guest.proto)" in ''|none)
+		# 192.168.3.1, or the next one the LAN and the WAN leave free
+		net=$(sh /etc/hotplug.d/iface/34-alphawrt-lanclash guest)
 		uci set network.guest_dev=device
 		uci set network.guest_dev.type=bridge
 		uci set network.guest_dev.name=br-guest
 		uci set network.guest=interface
 		uci set network.guest.proto=static
 		uci set network.guest.device=br-guest
-		uci set network.guest.ipaddr=$GUEST_NET
-	}
+		uci set network.guest.ipaddr="${net:-192.168.3.1}/24" ;;
+	esac
 	uci -q get dhcp.guest >/dev/null || {
 		uci set dhcp.guest=dhcp
 		uci set dhcp.guest.interface=guest
@@ -371,6 +373,8 @@ guest_setup() {
 	uci commit dhcp
 	uci commit firewall
 	uci commit wireless
+	# the hotspot block covers the guest network's bridge too
+	[ -x /usr/libexec/alphawrt/antitether ] && /usr/libexec/alphawrt/antitether apply >/dev/null 2>&1
 	# mesh: the main box carries the new guest network to its access points
 	[ -x /usr/libexec/alphawrt/mesh-ap ] && { (sleep 1; /usr/libexec/alphawrt/mesh-ap) </dev/null >/dev/null 2>&1 & }
 	json_add_boolean ok 1

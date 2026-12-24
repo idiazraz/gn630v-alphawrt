@@ -204,9 +204,9 @@ return baseclass.extend({
 		    light = this.fmtDbm(st.bosa_rx_power_nw), said = this.ispMessage(line),
 		    drops = this.recent(line, /Deactivate_ONU-ID/, 900).length;
 
-		if (mode == 'router')
+		if (mode == 'router' || mode == 'ap')
 			return { level: 'ok', title: _('Fibre not used'),
-				text: _('In router mode this box\'s fibre isn\'t used.') };
+				text: _('In router and mesh access point mode this box\'s fibre isn\'t used.') };
 
 		if (st.state == 7)
 			return { level: 'bad', title: _('Stopped by the ISP'),

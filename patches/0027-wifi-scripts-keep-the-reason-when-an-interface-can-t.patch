@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AlphaWRT <build@alphawrt.invalid>
+Date: Tue, 22 Dec 2026 18:00:00 +0000
+Subject: [PATCH] wifi-scripts: keep the reason when an interface can't
+ come up
+
+rtnl.error() clears the error when it is read. wdev_set_up() read it
+twice, so the log always said "Could not set the interface flags"
+instead of the kernel's reason.
+---
+ .../config/wifi-scripts/files/usr/share/hostap/common.uc    | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/package/network/config/wifi-scripts/files/usr/share/hostap/common.uc b/package/network/config/wifi-scripts/files/usr/share/hostap/common.uc
+index 50dc7c9..04eed1a 100644
+--- a/package/network/config/wifi-scripts/files/usr/share/hostap/common.uc
++++ b/package/network/config/wifi-scripts/files/usr/share/hostap/common.uc
+@@ -178,8 +178,10 @@ function wdev_set_mesh_params(name, data)
+ function wdev_set_up(name, up)
+ {
+ 	let ret = rtnl.request(rtnl.const.RTM_SETLINK, 0, { dev: name, change: 1, flags: up ? 1 : 0 });
+-	if (!ret && rtnl.error())
+-		return rtnl.error() ?? "Could not set the interface flags";
++	// reading the error clears it
++	let err = ret ? null : rtnl.error();
++	if (err)
++		return err;
+ 
+ 	return null;
+ }
+-- 
+2.43.0
+

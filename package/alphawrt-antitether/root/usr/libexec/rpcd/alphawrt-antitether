@@ -25,6 +25,9 @@ call)
 		uci set alphawrt.antitether.enabled=$on
 		uci commit alphawrt
 		$AT apply >/dev/null 2>&1
+		# connections already offloaded skip the block: a reload makes fw4's
+		# flowtables anew (on an access point the block is on the bridge)
+		[ $on = 1 ] && [ "$(uci -q get alphawrt.setup.mode)" != ap ] && fw4 -q reload >/dev/null 2>&1
 		$AT status
 		;;
 	clear)

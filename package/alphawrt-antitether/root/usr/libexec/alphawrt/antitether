@@ -14,8 +14,9 @@
 #
 # The kernel takes the hop off before the forward hook, so the chain matches
 # 62 and 126 (63 and 127 as they arrived). It sits before fw4's forward
-# chain, so the first packet of a shared connection is dropped before
-# hardware offload can take the flow.
+# chain and the one that hands flows to the hardware (filter - 1), whichever
+# was loaded first, so the first packet of a shared connection is dropped
+# before hardware offload can take the flow.
 # Limit: a device that rewrites its TTL to 64 (root, or a TTL app) gets
 # through. A router or mesh node in router mode behind the box is blocked
 # too; access points and switches aren't (they don't route).
@@ -51,12 +52,12 @@ devs() {
 }
 
 render() {
-	local list="" d match ttl="62, 126"
+	local list="" d match ttl="62, 126" prio=10
 	for d in $DEVS; do list="${list:+$list, }\"$d\""; done
 	match="iifname { $list }"
 	if [ "$FAMILY" = bridge ]; then
 		match="iifname != \"$UPLINK\""
-		ttl="63, 127"
+		ttl="63, 127" prio=1
 	fi
 	cat <<EOF
 table $FAMILY $TABLE {
@@ -68,7 +69,7 @@ table $FAMILY $TABLE {
 	}
 	counter dropped {}
 	chain forward {
-		type filter hook forward priority filter - 1; policy accept;
+		type filter hook forward priority filter - $prio; policy accept;
 		$match ip ttl { $ttl } update @sharers { ether saddr } counter name dropped drop
 		$match ip6 hoplimit { $ttl } update @sharers { ether saddr } counter name dropped drop
 	}
