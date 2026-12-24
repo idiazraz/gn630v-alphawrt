@@ -4,7 +4,7 @@ Use this guide to collect first-hand, reproducible observations from an ISP-prov
 
 > **Device restriction:** Do not flash AlphaWRT on the 2.5G GN630V. This build supports only the AX3000 GN630V variant; the 2.5G variant is untested. Verify the full model/variant marking on the device label.
 
-For TM UniFi testers whose ISP supplied and provisioned this same GN630V, Quick Setup can copy its saved GPON identity: choose **Unifi (TM)**, then click **Use the identity saved by the stock firmware**. This only copies the identity; Internet protocol and VLAN settings still need to match the tester's service. Do not include the copied identity in a report.
+For TM UniFi testers whose ISP supplied and provisioned this same GN630V, Quick Setup can copy its saved GPON identity: choose **Unifi (TM)**, then click **Use the saved stock identity**. This only copies the identity; Internet protocol and VLAN settings still need to match the tester's service. Do not include the copied identity in a report.
 
 Only test equipment and lines you own or are authorized to use. Do not change the ISP ONT, GPON identity, VLANs or bridge configuration without the account holder's and ISP's approval. Keep the ISP's original ONT available so service can be restored.
 
@@ -50,39 +50,43 @@ How the OLT asks the ONT to handle VLANs differs between ISPs and OLT vendors. A
 
 All commands here are read-only. Run them on AlphaWRT over SSH after the fibre reaches O5. They print only the VLAN and service-mapping entities, which contain no identity or credentials.
 
-**Do not paste the full output of `ubus call omci.agent status`.** It includes the GPON serial and the ONT identity. Print only the safe fields instead:
+**Do not paste the output of `ubus call xpon.agent overview` or `config_list`, or an unfiltered `omci_mib_list`.** They include the GPON serial and the ONT identity. Print only the safe fields instead:
 
 ```sh
-ubus call omci.agent status '{"device":0}' | jsonfilter \
-  -e '@.status.state' -e '@.status.omcc_version' \
-  -e '@.status.olt_profile_effective_name' -e '@.status.olt_profile_quirk_names' \
-  -e '@.status.onu_type_name' -e '@.status.mib_objects' -e '@.status.unsupported'
+ubus call xpon.agent ploam '{"device":0}' | jsonfilter -e '@.ploam.state'
+ubus call xpon.agent omci_status '{"device":0}' | jsonfilter \
+  -e '@.status.olt_vendor' -e '@.status.olt_profile_name' -e '@.status.olt_quirk_names' \
+  -e '@.status.mib_sync' -e '@.status.mib_objects' -e '@.status.unsupported'
 ```
 
-Then print the VLAN and service entities. The allowlist covers ME 47 (bridge ports), 78 (VLAN tagging operation), 84 (VLAN filters), 130 (802.1p mapper), 171 (extended VLAN), 262 (T-CONT), 266 (GEM interworking point), 268 (GEM port) and 329 (VEIP):
+(Builds before 0.7.0 have `omci.agent` instead; update first.)
+
+Then print the VLAN and service entities. The allowlist covers ME 78 (VLAN tagging operation), 84 (VLAN filters), 130 (802.1p mapper), 171 (extended VLAN), 262 (T-CONT), 266 (GEM interworking point), 268 (GEM port) and 329 (VEIP):
 
 ```sh
-for c in 47 78 84 130 171 262 266 268 329; do
-  ubus call omci.agent mib_list '{"device":0}' | jsonfilter -e "@.objects[@.class_id=$c]"
+for c in 78 84 130 171 262 266 268 329; do
+  ubus call xpon.agent omci_mib_list '{"device":0}' | jsonfilter -e "@.objects[@.class_id=$c]"
 done
 ```
 
-Never share other classes. ONU-G (256), ONU2-G (257), IP host (134), authentication (148), large string (157), TR-069 (340) and vendor-specific classes can hold serials, addresses, URLs or passwords.
+The bridge ports (ME 47) come from `ubus call alphawrt.fibre detail`, which leaves out their MAC addresses. It prints these entities decoded, with their VLAN rules and without the serial; `ubus call alphawrt.fibre topology` shows which service goes from which VLAN to which port.
+
+Never share other classes. Bridge ports (47) hold a MAC address. ONU-G (256), ONU2-G (257), IP host (134), authentication (148), large string (157), TR-069 (340) and vendor-specific classes can hold serials, addresses, URLs or passwords.
 
 From that output, report:
 
 - **Which VLAN entities the OLT created:** 78, 84, 130 and/or 171, and whether they attach to a LAN port (ME 11 entity 257–260) or to the VEIP (ME 329).
 - **For ME 78:** bytes 1–2 of `data` are the tag (the low 12 bits are the VLAN ID), byte 0 is the upstream mode and byte 3 the downstream mode. Report all three. On TIME both modes read `0f`.
-- **For ME 171:** the rule count and each rule's treatment VLAN. The `extended_vlan` block shows them.
+- **For ME 171:** the rule count and each rule's treatment VLAN, from `ubus call alphawrt.fibre detail`.
 - **Which VLAN carries the Internet,** and which GEM port and T-CONT it maps to.
 - **Where the Internet works:** untagged on `pon0`, on `pon0.<VLAN>`, or both. Build 998 and later tag untagged `pon0` frames when the OLT uses ME 78. With ME 171 or filters only, expect `pon0.<VLAN>` to be needed; report it either way.
-- **Kernel messages about the OMCI service mapping:** `dmesg | grep -E "OMCI install failed|ME 78|MIB reset"`. These lines contain no identity.
+- **Kernel messages about the OMCI service mapping:** `dmesg | grep -E "ME 78|GPON O5 operational"`. These lines contain no identity.
 
 ### Unifi (TM)
 
-The GN630V's own stock firmware, as TM supplies it, says Internet is PPPoE on VLAN 500, IPTV is VLAN 600, voice VLAN 400 and TR-069 management VLAN 209, with OMCC version `A0`. None of this has been confirmed on a live Unifi line with AlphaWRT yet. A Unifi tester should report:
+The GN630V's own stock firmware, as TM supplies it, says Internet is PPPoE on VLAN 500, IPTV is VLAN 600, voice VLAN 400 and TR-069 management VLAN 209, with OMCC version `A0`. AlphaWRT has carried the Internet on live Unifi lines since 0.4.3 (see the [changelog](../CHANGELOG.md)); reports from other areas and OLTs still help. A Unifi tester should report:
 
-- whether registration reaches O5 with the identity saved by the stock firmware, and the OMCC version AlphaWRT reports;
+- whether registration reaches O5 with the identity saved by the stock firmware;
 - the OMCI capture above, especially whether VLAN 500 arrives as ME 78, ME 171 or filters only, and whether it attaches to a LAN port or the VEIP;
 - whether PPPoE comes up on `pon0.500`, and (on build 998 or later) on untagged `pon0`;
 - IPTV only if the account has it: whether VLAN 600 is provisioned and multicast reaches the set-top box (see the next section).
@@ -113,14 +117,14 @@ for f in rx_bytes rx_packets multicast tx_bytes; do
   echo "pon0.600 $f $(cat /sys/class/net/pon0.600/statistics/$f)"
 done
 echo "lan4 tx_bytes $(cat /sys/class/net/lan4/statistics/tx_bytes)"
-dmesg | grep -E "OMCI install failed|ME 78|MIB reset|multicast"
+dmesg | grep -E "ME 78|GPON O5 operational|multicast"
 ```
 
 Run the counter loop twice, a minute apart, so the rate shows. Also send the OMCI capture from the section above with classes `281 309 310` added to the loop (multicast GEM port, multicast operations profile, multicast subscriber config). They hold multicast group addresses and VLANs, not your identity.
 
 ### Other OLT vendors
 
-Report the OLT profile AlphaWRT selected (`olt_profile_effective_name`) and any quirks it lists, the `unsupported` count, and the capture above. If the ISP's own ONT shows the OLT vendor, record it. Do not probe the ISP network to find it. A line that registers (O5) but passes no traffic is worth reporting too: include the capture and say which of `pon0` or `pon0.<VLAN>` you tried.
+Report the OLT profile AlphaWRT selected (`olt_profile_name`) and any quirks it lists, the `unsupported` count, and the capture above. If the ISP's own ONT shows the OLT vendor, record it. Do not probe the ISP network to find it. A line that registers (O5) but passes no traffic is worth reporting too: include the capture and say which of `pon0` or `pon0.<VLAN>` you tried.
 
 Do not infer ISP-wide settings from one line. Record the location at city/district level and mark each value as **ISP-provided**, **visible in stock UI**, **measured**, or **unknown**. A value observed on one line should not become a default until it has been independently confirmed on additional lines or by the ISP.
 
@@ -152,7 +156,7 @@ Identity fields requested by ISP/stock UI (field name, format, length only):
 PLOAM/registration credential required? (yes/no/unknown; never include value):
 OMCC version (if displayed; otherwise unknown):
 OLT profile/vendor hint (if explicitly displayed; otherwise unknown):
-AlphaWRT OLT profile and quirks (olt_profile_effective_name):
+AlphaWRT OLT profile and quirks (olt_profile_name, olt_quirk_names):
 VLAN entities the OLT created (78 / 84 / 130 / 171; on LAN port or VEIP):
 ME 78 values if present (upstream mode, VLAN, downstream mode):
 Internet works on (untagged pon0 / pon0.<VLAN> / both / neither):

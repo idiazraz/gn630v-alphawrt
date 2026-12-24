@@ -39,7 +39,7 @@ acceptance/<version>-<YYYYMMDD>/
 | A1 | Cold boot ×20 | 20/20 reach LuCI and the LAN, no kernel oops |
 | A2 | 4 LAN ports at 1 Gbps | each port links at 1000/full and moves ≥ 900 Mbit/s |
 | A3 | Wi-Fi 2.4 GHz | client associates, WPA2/WPA3, throughput recorded |
-| A4 | Wi-Fi 5 GHz | client associates at 160 MHz, throughput recorded |
+| A4 | Wi-Fi 5 GHz | client associates at 80 MHz, and at 160 MHz once picked, throughput recorded |
 | A5 | sysupgrade forward | previous release → this release, settings kept |
 | A6 | sysupgrade back | this release → previous release, then forward again |
 | A7 | Factory reset (software) | `firstboot` returns to defaults, box usable |
@@ -69,7 +69,7 @@ acceptance/<version>-<YYYYMMDD>/
 - **Before:** Wi-Fi on (Quick Setup or LuCI), one SSID per band, a Wi-Fi 6 client at about 3 m.
 - **Do:** associate on each band with WPA2 and then WPA3, run `iperf3` 30 s each way to a wired host.
 - **Watch:** `iwinfo`, `iw dev <phy> station dump` (rate, width), iperf3.
-- **Pass:** associates with both, 5 GHz shows 160 MHz width, no driver errors in `logread`. Throughput is recorded, not a pass line (it depends on the room and client).
+- **Pass:** associates with both, 5 GHz shows 80 MHz width (the default), and 160 MHz after picking it on the Wi-Fi page, no driver errors in `logread`. Throughput is recorded, not a pass line (it depends on the room and client).
 - **Evidence:** `A3/`, `A4/`: `iwinfo` output, station dump, iperf3 JSON.
 
 ### A5. sysupgrade forward (previous → this)
@@ -105,7 +105,7 @@ The real test of the dual bank. U-Boot checks the bank image and switches to the
 ### A10. 24 h soak
 - **Before:** the box in its normal job (combo or bridge on the live line), a read-only collector sampling every few minutes from another machine: PON state, light, line-error counters, memory, load, kernel errors, WAN/PPPoE uptime, loss to a public address.
 - **Do:** leave it 24 h or more. No config changes during the run.
-- **Pass:** uptime ≥ 24 h, no box-side PON deregistration or WAN drop (ISP-side events noted with their reason), `MemAvailable` without a steady fall, no `Oops`/`BUG:`, services (`dnsmasq`, `dnsproxy`, `uhttpd`, `omci-agent`, `netifd`) running at the end.
+- **Pass:** uptime ≥ 24 h, no box-side PON deregistration or WAN drop (ISP-side events noted with their reason), `MemAvailable` without a steady fall, no `Oops`/`BUG:`, services (`dnsmasq`, `dnsproxy`, `uhttpd`, `rpcd`, `netifd`) running at the end, and `ubus call xpon.agent ploam '{"device":0}'` answers.
 - **Evidence:** `A10/samples.tsv`, `A10/logread.log`, `A10/summary.txt` (start/end memory, drops with cause, max load, temperature if read).
 
 ### A11. Revert to stock
@@ -116,7 +116,7 @@ The real test of the dual bank. U-Boot checks the bank image and switches to the
 ### A12. PON link
 - **Before:** fibre identity set for the line, fibre unplugged.
 - **Do:** plug the fibre in, then power-cycle the box once with the fibre in.
-- **Watch:** Basic → Fibre, the PON/LOS LEDs, `logread` GPON state lines.
+- **Watch:** Basic → Fibre, the PON/LOS LEDs, `logread | grep 'GPON O5 operational'`.
 - **Pass:** reaches O5 both times, records the seconds to O5, received light inside the module's range, BIP/HEC counters not climbing at rest.
 - **Evidence:** `A12/`: the Fibre diagnostics report (secrets left out by the box), the seconds to O5.
 

@@ -92,13 +92,13 @@ Two web interfaces, one login. Switch with the link at the top right.
 * **Dual bank, stock kept.** AlphaWRT runs from whichever flash bank it was written to. The other bank keeps the stock firmware untouched, and nothing in AlphaWRT ever writes it. `alphawrt-bootbank stock` plus a reboot brings stock back.
 * **Installs from the stock web UI.** The image is a valid stock-format (HDR2) bank image, so the stock upgrade page takes it as it is.
 * **Real board support**, not a generic EN7523 build: GN630V partition map, MAC from the bootloader env, MT7916 calibration from flash, MT7530 switch, LEDs, and the FORESEE SPI-NAND driver backported from mainline.
-* **Wi-Fi ready on first boot.** A fresh install broadcasts **AlphaWRT GN630V 2.4G** and **AlphaWRT GN630V 5G**, password `12345678` (WPA2/WPA3), with the country from the stock settings. Change them in Quick Setup. Each band gets its stock MAC, and 5 GHz runs at 160 MHz. Besides the guest network, the Wi-Fi page can add up to four more Wi-Fi names on your home network (multi-SSID), each with its own password, security and bands.
+* **Wi-Fi ready on first boot.** A fresh install broadcasts **AlphaWRT GN630V 2.4G** and **AlphaWRT GN630V 5G**, password `12345678` (WPA2/WPA3), with the country from the stock settings. Change them in Quick Setup. Each band gets its stock MAC, and 5 GHz runs at 80 MHz on channels 36-48; pick 160 MHz on the Wi-Fi page if you want it. Besides the guest network, the Wi-Fi page can add up to four more Wi-Fi names on your home network (multi-SSID), each with its own password, security and bands.
 * **Encrypted DNS by default.** dnsmasq serves the LAN and forwards to [dnsproxy](https://github.com/AdguardTeam/dnsproxy), which asks Google over DNS-over-HTTPS (HTTP/3), with Cloudflare and Quad9 as backup. To use your ISP's DNS or servers of your own, pick them under **Network > DNS servers**; an update keeps your choice.
 * **Flood protection for port forwards.** During a SYN flood on a forwarded port, the box answers connection attempts itself (SYN cookies) and passes only real clients to your device. Automatic by default; see [docs/FLOOD-PROTECTION.md](docs/FLOOD-PROTECTION.md).
 * **TR-069 for your ISP's app, read-only.** On by default. The box reports the fibre signal, optics temperature and connected devices to the ISP's management server, and refuses every change the ISP asks for (settings, firmware, reboots, resets). The VLAN and server come from the Quick Setup preset, the stock firmware, the ISP's OLT or DHCP. See [docs/TR-069.md](docs/TR-069.md).
 * **Quick Setup** (top bar, and the first page after the first login):
   * Presets come only from the project's own sources:
-    * **Unifi (TM):** Internet PPPoE on VLAN 500, from this box's own stock firmware. Click **Use the identity saved by the stock firmware** if TM supplied and provisioned this GN630V.
+    * **Unifi (TM):** Internet PPPoE on VLAN 500, from this box's own stock firmware. Click **Use the saved stock identity** if TM supplied and provisioned this GN630V.
     * **TIME:** PPPoE on VLAN 499 and a Huawei HG8145X6 ONT profile, tested on a live TIME line.
     * **Converge (Philippines):** automatic IP (DHCP) on VLAN 10, tested on a live Converge line with a Converge-supplied GN630V and its own GPON serial; Converge did not check the PLOAM password. When the stock firmware is still in the other bank, choosing it fills in the GPON serial and the Internet VLAN from it.
     * **Allo and others:** manual. No third-party ISP or ONT presets are bundled.
@@ -124,11 +124,8 @@ reboot
 ```sh
 ./build.sh            # clones OpenWrt, the airoha branch and the airoha_all kernel at the pinned commits, applies the patches, builds
 ```
-Needs the [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem) and a case-sensitive filesystem. On macOS, use a case-sensitive APFS volume with GNU coreutils/findutils/sed/tar/grep/make ahead of the system tools. On Apple Silicon, OpenWrt can't build its own Go bootstrap, so install Go (`brew install go`) and add this to `openwrt/.config` before building:
-```
-CONFIG_GOLANG_EXTERNAL_BOOTSTRAP_ROOT="/opt/homebrew/opt/go/libexec"
-# CONFIG_GOLANG_BUILD_BOOTSTRAP is not set
-```
+Needs the [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem), plus `clang`, `llvm` and `xxd`, and a case-sensitive filesystem. On macOS, use a case-sensitive APFS volume with GNU coreutils/findutils/sed/tar/grep/make ahead of the system tools, and `brew install llvm go`; `build.sh` points the build at both. `build.sh` writes `openwrt/.config` from `config/gn630v.config` every time, so change options there.
+
 The output lands in `openwrt/bin/targets/airoha/en7523/`.
 
 The OpenNPU toolchain clones from a slow server; `tools/seed-src-mirror.sh` makes local mirrors once and `build.sh` uses them (`SRC_MIRROR`, default `~/.cache/alphawrt-src`).
@@ -139,7 +136,7 @@ The OpenNPU toolchain clones from a slow server; `tools/seed-src-mirror.sh` make
 | `base-kernel/` | the Linux 6.18 stable fixes, up to 6.18.68, for the pinned `airoha_all` kernel |
 | `kernel-patches/` | shared patches applied to the pinned `airoha_all` kernel (used by GN630V and SK-G7220) |
 | `feed-patches/` | small patches copied into OpenWrt package feeds (`giflib`, `baresip`) by `build.sh` |
-| `package/` | `alphawrt-ui` (Basic interface), `alphawrt-pihole`, `alphawrt-synproxy`, `alphawrt-voice`, `luci-app-alphawrt`, and `luci-theme-alphawrt`, copied into the tree as `package/alphawrt/` |
+| `package/` | `alphawrt-ui` (Basic interface), `alphawrt-pihole`, `alphawrt-synproxy`, `alphawrt-voice`, `alphawrt-mesh`, `alphawrt-cwmp` (TR-069), `luci-app-alphawrt`, `luci-theme-alphawrt` and others, copied into the tree as `package/alphawrt/` |
 | `config/gn630v.config` | build config seed |
 | `config/feeds.conf` | the feed commits the build uses |
 | `.github/workflows/build.yml` | PR lint/UI checks and Linux CI build with `build.sh`; run by hand with "repro" to build twice and compare |

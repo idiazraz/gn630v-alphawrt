@@ -53,7 +53,7 @@ Run every check on both firmwares, in the same order.
 
 ### 1. Boot and registration
 Power-cycle with the fibre plugged in, and time from power-on to:
-- the PON LED steady (O5): on AlphaWRT also Basic → Fibre, or `logread | grep "GPON state"`;
+- the PON LED steady (O5): on AlphaWRT also Basic → Fibre, or `logread | grep "GPON O5 operational"`;
 - the WAN up (PPPoE connected on whichever box dials);
 - a web page loading on the test client.
 
