@@ -155,7 +155,8 @@ export default {
 		const btn = h('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: async () => {
 			const v = Object.fromEntries(Object.entries(f).map(([ k, x ]) => [ k, x.input.value.trim() ]));
 			if (v.vlan && !(/^\d+$/.test(v.vlan) && +v.vlan >= 1 && +v.vlan <= 4094)) return toast('warn', 'The VLAN is a number from 1 to 4094.');
-			if (v.url && !/^https?:\/\/[^\s/]+/.test(v.url)) return toast('warn', 'The ACS address starts with http:// or https://.');
+			/* as cwmp/config.uc: it refuses any other address, and TR-069 then waits */
+			if (v.url && !/^https?:\/\/[A-Za-z0-9._-]+(:[0-9]{1,5})?([\/?][A-Za-z0-9._~:\/?#@!$&()*+,;=%|^-]*)?$/.test(v.url)) return toast('warn', 'The ACS address is a web address like http://acs.example.net:7547/path.');
 			const set = { enabled: en.input.checked ? '1' : '0' }, ops = [];
 			for (const k in v) v[k] ? set[k] = v[k] : o(k) && ops.push([ 'unset', 'cwmp', 'main', k ]);
 			btn.disabled = true;

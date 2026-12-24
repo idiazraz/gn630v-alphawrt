@@ -11,6 +11,9 @@ How this file is kept:
 
 ## Unreleased
 
+### Changed
+- The TR-069 exchange log leaves out the values your provider tried to set and the login of its file server, so it is safer to share.
+
 ### Fixed
 - **Devices on a cable with an address of their own are listed.** A NAS, printer or computer that sets its own address was missing from the Devices page, and Home didn't count it. An access point linked over Wi-Fi no longer shows a second time as an unnamed device.
 - **What you typed stays when the login ends.** After an hour without use, or a restart of the box, the page asks for the password over what you were filling in; log in and save again. It used to start over with an empty form, also in a later run of Quick Setup.
@@ -18,6 +21,8 @@ How this file is kept:
 - A button that fails says so (creating a VPN device closed the window without a word), and a page that fails to refresh says why instead of "The box isn't answering".
 - Opening another page before the last one has loaded no longer leaves the wrong title on the browser tab.
 - A later run of Quick Setup no longer changes a Wi-Fi security type that was set in Advanced (WPA/WPA2 mixed, for an old device).
+- **ISP management (TR-069): changed settings are used at once.** A new server address, VLAN or login, or another provider in Quick Setup, only counted after a restart. So did a login the provider's side sent late. After an outage, the box now reports again as soon as that connection is back.
+- TR-069: a reply that breaks off no longer counts as a good check-in, and the pages refuse an address the box can't use.
 
 ## 0.7.1 (2026-12-24)
 
