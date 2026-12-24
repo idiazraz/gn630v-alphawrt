@@ -6,12 +6,57 @@
 # flows: 1 = IPv4 TCP, 2 = IPv4 UDP, 4 = IPv6 TCP, 8 = IPv6 UDP (routed),
 # 16 = bridged flows (L2B entries, stock's format).
 # Limit: 16 only works on kernels with the L2B binder (kernel-patches/0015).
+#
+# On boards with their own hardware flowtable (GN630V, table inet alphawrt_hw,
+# loaded by fw4 at ruleset-post) it follows the firewall's flow offloading
+# setting (Advanced > Network > Firewall), so "None" sends all Internet traffic
+# through the CPU, where SQM can shape it. Bridged flows (LAN to Wi-Fi) never
+# pass SQM, so they stay in the hardware.
 START=18
+USE_PROCD=1
 
-boot() {
+NFT=/usr/share/alphawrt/gn630v-hw-offload.nft
+INC=/usr/share/nftables.d/ruleset-post/20-alphawrt-hw-offload.nft
+
+apply() {
+	local mask=31
+
 	# 0.2.3 left this in the settings; it stops the firewall from loading, and
 	# the box refuses every connection. Here and not in uci-defaults: a box
 	# reflashed with its settings kept doesn't run those again.
 	rm -f /etc/nftables.d/20-alphawrt-hw-offload.nft
-	echo 31 > /sys/module/airoha_eth/parameters/en7523_offload 2>/dev/null
+
+	# the file is in every EN7523 image, its ports are the GN630V's
+	if [ -f $NFT ] && [ "$(board_name)" = "skyworth,gn630v" ]; then
+		mkdir -p ${INC%/*}
+		if [ "$(uci -q get firewall.@defaults[0].flow_offloading)" = 1 ]; then
+			cp $NFT $INC.new
+		else
+			mask=16
+			# keep the file: fw4 may be loading the ruleset that includes it
+			printf 'table inet alphawrt_hw\ndelete table inet alphawrt_hw\n' > $INC.new
+		fi
+		if cmp -s $INC.new $INC; then
+			rm -f $INC.new
+		else
+			mv $INC.new $INC
+			# at boot the firewall isn't up yet and loads it itself
+			nft list table inet fw4 >/dev/null 2>&1 && nft -f $INC
+		fi
+	fi
+	echo $mask 2>/dev/null > /sys/module/airoha_eth/parameters/en7523_offload
+}
+
+start_service() {
+	apply
+}
+
+# a changed firewall config: after fw4's own reload
+reload_service() {
+	sleep 3
+	apply
+}
+
+service_triggers() {
+	procd_add_reload_trigger firewall
 }

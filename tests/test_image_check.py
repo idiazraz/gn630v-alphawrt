@@ -19,16 +19,18 @@ def image(body, crc=None, model=b'EN7523,GN630'):
     return head.ljust(256, b'\0') + body
 
 
-def check(path, board='gn630v'):
+def check(path, board='gn630v', bad=''):
     # platform.sh's own check, as patches/0002 and the GN630E's have it
     sh = f"""board_name() {{ echo skyworth,{board}; }}
 model() {{ [ "$(dd if="$1" bs=1 skip=92 count=$2 2>/dev/null)" = "$3" ]; }}
 gn630v_check_image() {{ model "$1" 12 EN7523,GN630; }}
 gn630e_check_image() {{ model "$1" 13 EN7523,GN630E; }}
+alphawrt_bank() {{ echo a; }}
+gn630v_bad_blocks() {{ [ -n "$BAD" ] && echo "bad block in bank $1"; }}
 . "{LIB}"
 platform_check_image "$1"
 """
-    return subprocess.run(['sh', '-c', sh, 'sh', path], stdout=subprocess.PIPE).returncode
+    return subprocess.run(['sh', '-c', sh, 'sh', path], env={**os.environ, 'BAD': bad}, stdout=subprocess.PIPE).returncode
 
 
 body = os.urandom(300001)	# odd length: the rootfs isn't padded
@@ -53,6 +55,10 @@ with tempfile.TemporaryDirectory() as d:
         got = check(p, 'gn630e')
         bad += got != want
         print('ok  ' if got == want else 'FAIL', name, '' if got == want else f'(got {got}, want {want})')
+    open(p, 'wb').write(good)
+    got = check(p, bad='1')
+    bad += got != 74
+    print('ok  ' if got == 74 else 'FAIL', "a bad block where the kernel goes")
 for p in sys.argv[1:]:
     got = check(p, 'gn630e' if 'gn630e' in p.lower() else 'gn630v')
     bad += got != 0

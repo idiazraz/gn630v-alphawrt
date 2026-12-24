@@ -37,6 +37,7 @@ skyworth,gn630v|skyworth,gn630e)
 		[ "$board" = skyworth,gn630e ] && model=EN7523,GN630E
 		[ "$(dd if="$1" bs=1 skip=92 count=16 2>/dev/null | tr -d '\000')" = "$model" ] || {
 			echo "This file is for another model"; return 1; }
-		alphawrt_check_whole "$1"
+		alphawrt_check_whole "$1" || return $?
+		! gn630v_bad_blocks "$(alphawrt_bank || alphawrt_install_bank)" || return 74
 	} ;;
 esac
