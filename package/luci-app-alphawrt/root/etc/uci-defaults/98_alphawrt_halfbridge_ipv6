@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# Half-bridge set up by 0.7.0 or 0.7.1: the IPv6 settings Quick Setup writes now
+# (setup.js, with the reasons). Once, and only what the user didn't set. Not in
+# 96_alphawrt_halfbridge: a box that keeps its files doesn't run that one again.
+uci -q get dhcp.halfbridge >/dev/null || exit 0
+uci -q get dhcp.halfbridge.prefix_filter >/dev/null && exit 0
+uci set dhcp.halfbridge.prefix_filter=2000::/3
+uci -q get dhcp.halfbridge.dhcpv6_pd_min_len >/dev/null || uci set dhcp.halfbridge.dhcpv6_pd_min_len=60
+uci -q get dhcp.halfbridge.leasetime >/dev/null || uci set dhcp.halfbridge.leasetime=10m
+uci commit dhcp
+exit 0

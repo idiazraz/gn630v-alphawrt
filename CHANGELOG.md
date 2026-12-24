@@ -14,6 +14,7 @@ How this file is kept:
 ### Changed
 - The TR-069 exchange log leaves out the values your provider tried to set and the login of its file server, so it is safer to share.
 - Half-bridge: the router's port restarts once when the first public address arrives after a start, or when the mode or the port was just changed, so your router asks for it right away.
+- Half-bridge: your router can get a /60 (16 networks with IPv6) when it asks for one and the line has a /56. It got four networks at most before.
 
 ### Fixed
 - **Devices on a cable with an address of their own are listed.** A NAS, printer or computer that sets its own address was missing from the Devices page, and Home didn't count it. An access point linked over Wi-Fi no longer shows a second time as an unnamed device.
@@ -36,6 +37,8 @@ How this file is kept:
 - **Half-bridge: turning the mode off no longer blocks IPv6 for your home network** for up to two hours.
 - Half-bridge: when you pick another port for your router, IPv6 works there too, and nothing is left behind on the old port.
 - Half-bridge: a phone on the USB port that was already plugged in when you turn the mode on works as backup at once.
+- Half-bridge: your router gets only the provider's IPv6 prefix, no longer one of the box's private ones as well, and asks for it again within minutes when a switch hides the port's restart.
+- Half-bridge: the line's packet size (MTU) reaches routers that don't ask for it, and is always right for IPv6.
 
 ## 0.7.1 (2026-12-24)
 

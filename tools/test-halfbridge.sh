@@ -32,7 +32,8 @@ trap 'docker rm -f $n >/dev/null 2>&1' EXIT
 docker run -d --name $n --platform $PLAT --privileged --network none $IMG /sbin/init >/dev/null || exit 1
 H=package/luci-app-alphawrt/root/etc
 for f in 32-alphawrt-halfbridge 33-alphawrt-stale6; do docker cp -q "$HERE/$H/hotplug.d/iface/$f" $n:/etc/hotplug.d/iface/ || exit 1; done
-docker cp -q "$HERE/$H/uci-defaults/96_alphawrt_halfbridge" $n:/etc/hb-migrate || exit 1
+for f in 96_alphawrt_halfbridge 98_alphawrt_halfbridge_ipv6; do docker cp -q "$HERE/$H/uci-defaults/$f" $n:/etc/update-$f || exit 1; done
+docker cp -q "$HERE/package/alphawrt-ui/root/www/alphawrt/pages/setup.js" $n:/etc/ || exit 1
 i=0; until docker exec $n ubus list network.interface.lan >/dev/null 2>&1; do i=$((i+1)); [ $i -gt 30 ] && exit 1; sleep 1; done
 docker exec -i $n sh -s "$1" <<'IN'
 part=$1 bad=0
@@ -128,8 +129,10 @@ set dhcp.halfbridge.ra=server
 set alphawrt.setup.mode=halfbridge
 U
 	hb_port lan1
-	uci commit; sh /etc/hb-migrate
+	uci commit; update
 }
+# the first-boot scripts of an update
+update() { for f in /etc/update-*; do sh $f; done; }
 hb_off() {
 	uci delete network.halfbridge; uci delete dhcp.halfbridge
 	uci -q delete network.@device[0].ports; uci set network.@device[0].ports="lan1 lan2 lan3"
@@ -138,7 +141,7 @@ hb_off() {
 uci batch >/dev/null <<U
 delete network.@device[0].ports
 set network.@device[0].bridge_empty=1
-delete network.globals.ula_prefix
+set network.globals.ula_prefix=fd12:3456:789a::/48
 set network.wan=interface
 set network.wan.proto=static
 set network.wan.device=pon0
@@ -196,6 +199,7 @@ lease)
 	L=$(ask $MAC); ok "router gets the public address, real MTU ($L)" '[ "$(f 1) $(f 4)" = "$P 1480" ]'
 	r ip addr add $P/30 dev r0; r ip route add default via $(f 3)
 	ok "router reaches the internet" 'r ping -c 2 -W 2 198.51.100.1 >/dev/null'
+	L=$(ask $MAC "-O router"); ok "the MTU too when it doesn't ask for it ($L)" '[ "$(f 4)" = 1480 ]'
 	L=$(ask 02:00:00:00:00:bb); ok "laptop gets a management address ($L)" 'case "$(f 1) $(f 3)" in 192.168.100.1*" none") ;; *) false;; esac'
 	uci set alphawrt.setup.mode=combo; uci commit alphawrt; ifdown wan; sleep 2; ifup wan; sleep 2
 	ok "leaving the mode cleans up" '! nft list table inet alphawrt_hb >/dev/null 2>&1 && ! ls /tmp/alphawrt-halfbridge* >/dev/null 2>&1 && ! ip addr show lan1 | grep -q 192.168.100.1 && ! ip rule | grep -q 138'
@@ -267,10 +271,28 @@ login)
 	;;
 ipv6)
 	ok "old setting migrated" '[ "$(uci get network.halfbridge.ip6assign)" = 57 ]'
+	# Quick Setup's values in the words of `uci show`: $1 is the start of their line in setup.js, $2 the section
+	quick() { grep "$1" /etc/setup.js | sed 's/^[^{]*{ *//; s/ *}.*//' | tr , '\n' | sed -n "s/^ *\([a-z0-9_]*\): \('.*'\)$/$2.\1=\2/p"; }
+	{ quick "setOrAdd('network', 'halfbridge'," network.halfbridge; quick "setOrAdd('dhcp', 'halfbridge'," dhcp.halfbridge; } > /tmp/quick
+	uci show > /tmp/now; ok "an update gives what Quick Setup writes" '[ $(wc -l < /tmp/quick) = 9 ] && ! grep -vxFf /tmp/now /tmp/quick'
 	wait6 lan1
 	L=$(ask6 r0); ok "router gets a prefix and the MTU ($L)" 'echo "$L" | grep -q "^2001:db8:1200:[0-9a-f:]*/6[0-3],.* 1480 "'
 	ok "its own network reaches the internet" 'echo "$L" | grep -q "online$"'
+	ok "a /60 when it asks for one" 'echo "$L" | grep -q "::/60,"'
+	ok "the provider's prefix only ($(cat /tmp/v6))" '! grep -q fd12: /tmp/v6'
+	ok "it asks again within minutes" '[ "$(echo "$L" | cut -d, -f3)" -le 600 ]'
 	ok "the box LAN keeps a prefix" '[ -n "$(six br-lan)" ]'
+	ip link set pon0 mtu 1400; ifup wan; sleep 5; wait6 lan1
+	# odhcpd starting before netifd has copied the MTU to the port
+	echo 1500 > /proc/sys/net/ipv6/conf/lan1/mtu; /etc/init.d/odhcpd restart; sleep 2
+	L=$(ask6 r0); ok "another MTU on the line: the router hears it ($L)" 'echo "$L" | grep -q " 1400 "'
+	uci delete dhcp.halfbridge.prefix_filter; uci set dhcp.halfbridge.leasetime=1h; uci commit; update
+	ok "an update keeps the user's own settings" '[ "$(uci get dhcp.halfbridge.leasetime)$(uci get dhcp.halfbridge.prefix_filter)" = 1h2000::/3 ]'
+	# the provider gives a new prefix and lets the old one run out. Its client is paused, or it would undo this
+	wait6 br-lan; kill -STOP $(pidof odhcp6c)
+	ubus call network.interface notify_proto '{"interface":"wan6","action":0,"link-up":true,"keep":true,"ip6prefix":["2001:db8:1200:100::/56,0,3000","2001:db8:1201:100::/56,3000,3000"]}'
+	wait_for 'six br-lan | grep -q 2001:db8:1201:' 10; sleep 2
+	ok "traffic from an old prefix of the provider is refused ($(refused))" 'refused | grep -q 2001:db8:1200: && ! refused | grep -q 2001:db8:1201:'
 	;;
 on)
 	# a box that runs in combo mode, with IPv6 up and a phone plugged in

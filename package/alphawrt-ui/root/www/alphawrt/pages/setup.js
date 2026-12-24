@@ -648,10 +648,14 @@ function networkOps() {
 	 * address over DHCP and SNATs the box's own traffic, so the wan zone's
 	 * masquerade is off. IPv6: odhcpd delegates to the router (DHCPv6-PD) from
 	 * the port's own prefix only, so the port takes half of a /56, and all of
-	 * a /60 or /64: the router comes before this box's own LAN. */
+	 * a /60 or /64: the router comes before this box's own LAN. It may have a
+	 * /60 of that (odhcpd stops at /62), and of the ISP's prefix only, not of the
+	 * box's private one. With a short lease, as for IPv4, a router that didn't
+	 * see its port restart (a switch in between) asks again soon.
+	 * 98_alphawrt_halfbridge_ipv6 has the same values. */
 	if (d.mode == 'halfbridge') {
 		setOrAdd('network', 'halfbridge', 'interface', { proto: 'static', device: d.port, ip6assign: '57' });
-		setOrAdd('dhcp', 'halfbridge', 'dhcp', { interface: 'halfbridge', dhcpv4: 'disabled', dhcpv6: 'server', ra: 'server' });
+		setOrAdd('dhcp', 'halfbridge', 'dhcp', { interface: 'halfbridge', dhcpv4: 'disabled', dhcpv6: 'server', dhcpv6_pd_min_len: '60', prefix_filter: '2000::/3', leasetime: '10m', ra: 'server' });
 		const zv = { name: 'halfbridge', network: [ 'halfbridge' ], input: 'ACCEPT', output: 'ACCEPT', forward: 'REJECT' };
 		ops.push(hbZone ? [ 'set', 'firewall', hbZone['.name'], zv ] : [ 'add', 'firewall', 'zone', zv ]);
 		if (!hbRules.length) {

@@ -30,7 +30,7 @@
 #  - IPv6 is netifd's and odhcpd's work: the port gets a part of the ISP's
 #    prefix and odhcpd delegates from that to the router. This script only helps
 #    where a prefix moves to the port or away from it (the mode turned on or
-#    off, another port picked).
+#    off, another port picked), and sets the MTU.
 #  - A phone on the USB port as backup (usbwan) gets a NAT of its own, since
 #    the wan zone's is off. It serves the box's own network, not the router.
 # Limit: G is someone else's address in P's subnet; the box and the router
@@ -159,8 +159,10 @@ halfbridge_net() {
 # stays reachable at 192.168.100.1 without the router. Only then: with both
 # ranges and no pick, the first device could get the wrong one.
 halfbridge_dhcp() {
-	local mtu=$(cat "/sys/class/net/$dev/mtu" 2>/dev/null) mac=$(uci -q get alphawrt.setup.hb_router | tr A-F a-f)
+	local mac=$(uci -q get alphawrt.setup.hb_router | tr A-F a-f)
 	echo "$mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || mac=
+	mtu=$(cat "/sys/class/net/$dev/mtu" 2>/dev/null)
+	: "${mtu:=1492}"
 	{
 		if [ -n "$mac" ]; then
 			echo "dhcp-range=set:halfbridge,$P,static,$mask,10m"
@@ -171,7 +173,8 @@ halfbridge_dhcp() {
 		else
 			echo "dhcp-range=set:halfbridge,$P,$P,$mask,2m"
 		fi
-		echo "dhcp-option=tag:halfbridge,option:mtu,${mtu:-1492}"
+		# force: a router that doesn't ask for the MTU gets it too
+		echo "dhcp-option-force=tag:halfbridge,option:mtu,$mtu"
 		[ -n "$dns" ] && echo "dhcp-option=tag:halfbridge,option:dns-server,$(echo $dns | tr ' ' ,)"
 	} | dhcp_write
 }
@@ -202,6 +205,16 @@ dhcp_write() {
 		changed=1
 	done
 	[ -z "$changed" ] || /etc/init.d/dnsmasq restart
+}
+
+# The MTU for IPv6 ($mtu, from halfbridge_dhcp), in the router advertisements.
+# Without ra_mtu odhcpd sends the one the port had when odhcpd read its
+# settings: 1500, unless netifd had copied the WAN's there by then
+ra_mtu() {
+	uci -q get dhcp.halfbridge >/dev/null && [ "$(uci -q get dhcp.halfbridge.ra_mtu)" != "$mtu" ] || return
+	uci set dhcp.halfbridge.ra_mtu="$mtu"
+	uci commit dhcp
+	/etc/init.d/odhcpd reload
 }
 
 # routes on the port. Taking it down drops them: without the first one the box
@@ -328,6 +341,7 @@ ifup|ifupdate)
 	port_nft "oifname \"$dev\" ip saddr != $P snat ip to $P"
 	# the range's own netmask makes dnsmasq serve it from the G/32 on the port
 	halfbridge_dhcp
+	ra_mtu
 
 	# also for the first address on this port: at a start the router has asked in
 	# vain up to now, and with the mode or the port just changed it may still have
