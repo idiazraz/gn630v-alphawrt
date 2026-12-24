@@ -15,6 +15,7 @@ OUT = ARGS[1] if len(ARGS) > 1 else os.path.join(os.path.dirname(__file__), ".."
 CMDS = {"uboot-help.txt": "help", "uboot-printenv.txt": "printenv", "uboot-flash-info.txt": "flash info"}
 AUTOBOOT = b"Hit any key to stop autoboot"
 
+os.makedirs(OUT, exist_ok=True)                           # stock/ isn't in git: the logs have the U-Boot login
 fd = os.open(PORT, os.O_RDWR | os.O_NOCTTY)
 a = termios.tcgetattr(fd)
 a[0] = a[1] = a[3] = 0                                    # raw: no iflag/oflag/lflag processing
@@ -82,5 +83,5 @@ for name, cmd in CMDS.items():
         lines = lines[:-1]
     with open(os.path.join(OUT, name), "w") as f:
         f.write("\n".join(lines) + "\n")
-    print(f"\n### saved {cmd!r} -> stock/{name} ({len(lines)} lines)")
+    print(f"\n### saved {cmd!r} -> {os.path.join(OUT, name)} ({len(lines)} lines)")
 print("### done; board left at the U-Boot prompt")

@@ -22,3 +22,31 @@ jobs:
       - run: python3 tests/test_syntax.py
       - run: sudo apt-get install -y -qq bsdextrautils   # hexdump
       - run: python3 tests/test_image_check.py
+
+  suites:
+    # the project's own tests that need no firmware build; packages.yml has the
+    # mesh, hotspot block, TR-069 and update tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+      - name: Provisioning map
+        run: |
+          # against the class table of the kernel build.sh builds
+          sed -n 's/^KBASE=//p' build.sh > kbase
+          curl -fsSL "https://raw.githubusercontent.com/Sirherobrine23/airoha_kernel/$(cat kbase)/net/xpon/omci/classes.c" -o classes.c
+          node tools/check-omci-map.js classes.c
+      - name: Home lab collector
+        run: lua5.1 tools/test-homelab-collector.lua
+      - name: Flash budget report
+        run: python3 tools/budget.py --selftest
+      - name: DTMF against the dial tone
+        run: python3 package/alphawrt-voice/test/dtmf_notch_sim.py
+      - name: ucode compiles
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" openwrt/rootfs:x86-64 \
+            /bin/sh /repo/tools/check-ucode.sh

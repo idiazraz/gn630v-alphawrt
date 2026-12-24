@@ -9,8 +9,8 @@
  * the box's ports. No DOM here: tools/check-omci-map.js runs this file.
  *
  * Only classes the kernel stores by attribute are in CLASSES, at the kernel's
- * offsets (omci_me_descs in net/xpon/omci/me.c and the priority queue and
- * scheduler layouts in agent.c); the check compares them. Any other class is
+ * offsets (the attrs_* tables in net/xpon/omci/classes.c); the check compares
+ * them. Any other class is
  * kept as the OLT sent it, and a Set lands at offset 0 whatever attribute it
  * carries, so its bytes can't be read by attribute and stay raw.
  */
@@ -35,14 +35,15 @@ var STATE = { 0: _('unlocked'), 1: _('locked') },
 var CLASSES = {
 	5: [ _('Cardholder'), [ [ _('Actual plug-in type'), 1, 'u', 'R' ], [ _('Expected plug-in type'), 1, 'u', 'RW' ],
 		[ _('Expected port count'), 1, 'u', 'RW' ], [ _('Expected equipment ID'), 20, 's', 'RW' ],
-		[ _('Actual equipment ID'), 20, 's', 'RW' ], [ _('Protection profile pointer'), 2, 'u', 'R' ] ] ],
-	6: [ _('Circuit pack'), [ [ _('Type'), 1, 'u', 'R' ], [ _('Number of ports'), 1, 'u', 'R' ], [ _('Serial number'), 8, 'x', 'R' ],
+		[ _('Actual equipment ID'), 20, 's', 'R' ], [ _('Protection profile pointer'), 1, 'u', 'R' ],
+		[ _('Protection switch'), 1, 'u', 'RW' ], [ _('ARC'), 1, 'u', 'RW' ], [ _('ARC interval'), 1, 'u', 'RW' ] ] ],
+	6: [ _('Circuit pack'), [ [ _('Type'), 1, 'u', 'RWS' ], [ _('Number of ports'), 1, 'u', 'R' ], [ _('Serial number'), 8, 'x', 'R' ],
 		[ _('Version'), 14, 's', 'R' ], [ _('Vendor ID'), 4, 's', 'R' ], [ _('Administrative state'), 1, STATE, 'RW' ],
 		[ _('Operational state'), 1, OPER, 'R' ], [ _('Bridged or IP'), 1, 'u', 'RW' ], [ _('Equipment ID'), 20, 's', 'R' ],
 		[ _('Card configuration'), 1, 'u', 'RW' ], [ _('T-CONT buffers'), 1, 'u', 'R' ], [ _('Priority queues'), 1, 'u', 'R' ],
-		[ _('Traffic schedulers'), 1, 'u', 'R' ], [ _('Power shed override'), 4, 'x', 'RW' ] ] ],
+		[ _('Traffic schedulers'), 1, 'u', 'R' ] ] ],
 	7: [ _('Software image'), [ [ _('Version'), 14, 's', 'R' ], [ _('Committed'), 1, 'u', 'R' ], [ _('Active'), 1, 'u', 'R' ], [ _('Valid'), 1, 'u', 'R' ] ] ],
-	11: [ _('Ethernet port'), [ [ _('Expected type'), 1, 'u', 'R' ], [ _('Sensed type'), 1, 'u', 'R' ], [ _('Auto detection'), 1, 'u', 'RW' ],
+	11: [ _('Ethernet port'), [ [ _('Expected type'), 1, 'u', 'RW' ], [ _('Sensed type'), 1, 'u', 'R' ], [ _('Auto detection'), 1, 'u', 'RW' ],
 		[ _('Ethernet loopback'), 1, 'u', 'RW' ], [ _('Administrative state'), 1, STATE, 'RW' ], [ _('Operational state'), 1, OPER, 'R' ],
 		[ _('Configuration'), 1, 'u', 'R' ], [ _('Max frame size'), 2, 'u', 'RW' ], [ _('DTE or DCE'), 1, 'u', 'RW' ], [ _('Pause time'), 2, 'u', 'RW' ],
 		[ _('Bridged or IP'), 1, 'u', 'RW' ], [ _('ARC'), 1, 'u', 'RW' ], [ _('ARC interval'), 1, 'u', 'RW' ], [ _('PPPoE filter'), 1, 'u', 'RW' ],
@@ -64,21 +65,20 @@ var CLASSES = {
 		[ _('Associated entity'), 2, 'x', 'RWS' ], [ _('DSCP to p-bit map'), 24, 'x', 'RW' ] ] ],
 	262: [ _('T-CONT'), [ [ _('Alloc-ID'), 2, 'u', 'RW' ], [ _('Deprecated'), 1, 'u', 'R' ], [ _('Scheduling policy'), 1, POLICY, 'RW' ] ] ],
 	264: [ _('UNI-G'), [ [ _('Deprecated'), 2, 'u', 'RW' ], [ _('Administrative state'), 1, STATE, 'RW' ], [ _('Management capability'), 1, 'u', 'R' ],
-		[ _('Non-OMCI management ID'), 2, 'x', 'RW' ] ] ],
+		[ _('Non-OMCI management ID'), 2, 'x', 'RW' ], [ _('Relay agent options'), 2, 'x', 'RW' ] ] ],
 	266: [ _('GEM interworking'), [ [ _('GEM port'), 2, 'p268', 'RWS' ], [ _('Interworking option'), 1, IW_OPTION, 'RWS' ], [ _('Service profile'), 2, 'x', 'RWS' ],
 		[ _('Interworking pointer'), 2, 'x', 'RWS' ], [ _('Port counter'), 1, 'u', 'R' ], [ _('Operational state'), 1, OPER, 'R' ],
 		[ _('GAL profile'), 2, 'p272', 'RWS' ], [ _('GAL loopback'), 1, 'u', 'RW' ] ] ],
 	268: [ _('GEM port'), [ [ _('Port-ID'), 2, 'u', 'RWS' ], [ _('T-CONT'), 2, 'p262', 'RWS' ], [ _('Direction'), 1, DIRECTION, 'RWS' ],
 		[ _('Upstream queue'), 2, 'p277', 'RWS' ], [ _('Upstream traffic descriptor'), 2, 'x', 'RWS' ], [ _('Port counter'), 1, 'u', 'R' ],
 		[ _('Downstream queue'), 2, 'p277', 'RWS' ], [ _('Encryption state'), 1, 'u', 'R' ], [ _('Downstream traffic descriptor'), 2, 'x', 'RWS' ],
-		[ _('Encryption key ring'), 2, 'u', 'RW' ] ] ],
+		[ _('Encryption key ring'), 1, 'u', 'RW' ] ] ],
 	277: [ _('Priority queue'), [ [ _('Queue configuration'), 1, 'u', 'R' ], [ _('Max queue size'), 2, 'u', 'R' ], [ _('Allocated queue size'), 2, 'u', 'RW' ],
 		[ _('Discard counter reset'), 2, 'u', 'RW' ], [ _('Discard threshold'), 2, 'u', 'RW' ], [ _('Related port'), 4, 'x', 'RW' ],
-		[ _('Traffic scheduler'), 2, 'p278', 'RW' ], [ _('Weight'), 1, 'u', 'RW' ], [ _('Back pressure operation'), 2, 'u', 'RW' ],
-		[ _('Back pressure time'), 4, 'u', 'RW' ], [ _('Back pressure occur level'), 2, 'u', 'RW' ], [ _('Back pressure clear level'), 2, 'u', 'RW' ] ] ],
+		[ _('Traffic scheduler'), 2, 'p278', 'RW' ], [ _('Weight'), 1, 'u', 'RW' ] ] ],
 	278: [ _('Traffic scheduler'), [ [ _('T-CONT'), 2, 'p262', 'R' ], [ _('Parent scheduler'), 2, 'p278', 'R' ], [ _('Policy'), 1, POLICY, 'RW' ], [ _('Priority or weight'), 1, 'u', 'RW' ] ] ],
 	329: [ _('Virtual port (VEIP)'), [ [ _('Administrative state'), 1, STATE, 'RW' ], [ _('Operational state'), 1, OPER, 'R' ], [ _('Interdomain name'), 25, 's', 'RW' ],
-		[ _('TCP/UDP pointer'), 2, 'x', 'RW' ], [ _('IANA assigned port'), 2, 'u', 'R' ] ] ]
+		[ _('TCP/UDP pointer'), 2, 'x', 'R' ], [ _('IANA assigned port'), 2, 'u', 'R' ] ] ]
 };
 
 /* short names of classes that stay raw */

@@ -2,12 +2,18 @@
 -- Copyright (C) 2026 Razman Zaidi
 -- Host check for the Prometheus fibre collector (alphawrt.lua): stubs the
 -- exporter's helpers and ubus, feeds it one linemon sample.
---   lua tools/test-homelab-collector.lua
+--   lua5.1 tools/test-homelab-collector.lua
 local dir = os.tmpname(); os.remove(dir); os.execute("mkdir -p " .. dir)
-io.open(dir .. "/line.hist", "w"):write(
-  "1793033249 5 17100 1640000 10158 33665 0 0 0 0 0 0 0 0 - - 110587297\n",
-  "1793033309 5 17100 1640000 10208 33665 1 0 0 2 0 0 7 0 - - 114161001\n"):close()
-io.open(dir .. "/thresholds", "w"):write("5 9 -280 -80\n"):close()
+-- on its own: write() returns the file only since Lua 5.2, and the box has 5.1
+local function save(name, text)
+  local f = assert(io.open(dir .. "/" .. name, "w"))
+  f:write(text)
+  f:close()
+end
+save("line.hist",
+  "1793033249 5 17100 1640000 10158 33665 0 0 0 0 0 0 0 0 - - 110587297\n" ..
+  "1793033309 5 17100 1640000 10208 33665 1 0 0 2 0 0 7 0 - - 114161001\n")
+save("thresholds", "5 9 -280 -80\n")
 
 package.preload.ubus = function() return { connect = function() return {
   call = function() return { up = true, uptime = 3600 } end, close = function() end } end } end

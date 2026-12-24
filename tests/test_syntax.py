@@ -32,6 +32,9 @@ def ucode(path):
     return lines if path.endswith(".uc") or "/rpcd/ucode/" in path or "ucode" in lines[0] else []
 
 
+SOURCED = ("/hotplug.d/", "/rc.button/", "/rc.wps/", "/udhcpc.user.d/")
+
+
 def shell(path):
     """The program that checks a shell script, or None for any other file. The boxes' own shell is an ash, dash is close to it."""
     try:
@@ -41,7 +44,9 @@ def shell(path):
         return None
     if first.startswith((b"#!/bin/bash", b"#!/usr/bin/env bash")):
         return "bash"
-    return DASH if path.endswith(".sh") or first.startswith((b"#!/bin/sh", b"#!/bin/ash")) else None
+    if first.startswith(b"#!") and b"sh" not in first:
+        return None
+    return DASH if path.endswith(".sh") or first.startswith((b"#!/bin/sh", b"#!/bin/ash")) or any(d in path for d in SOURCED) else None
 
 
 def error(path):
