@@ -1,0 +1,82 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# AlphaWRT: encrypted DNS by default, on every model. dnsmasq still serves the
+# LAN, but forwards everything to dnsproxy (127.0.0.1#5353), which asks Google
+# Public DNS over DNS-over-HTTPS (HTTP/3 when the server offers it), with
+# Cloudflare and Quad9 as the fallbacks. The plain bootstrap servers only
+# resolve the upstreams' own names.
+#
+# Google, because it sends the authoritative servers the client's /24 (EDNS
+# Client Subnet): CDNs (YouTube, Netflix, ...) then answer with a node near
+# the user, wherever they are. Cloudflare sends no subnet, and AdGuard sends
+# one for its own server's region, which outside Europe and the US can be
+# thousands of km away (issue #11).
+#
+# This runs again after every upgrade by sysupgrade, and once on an SK-G7220
+# updated from an image without it. An upstream list the user wrote is kept.
+uci -q get dnsproxy.global >/dev/null || exit 0
+
+# the package's own list and older AlphaWRT ones; any other list is the user's,
+# and next to today's list the bootstrap and fallback servers may be
+case "$(uci -q get dnsproxy.servers.upstream)" in
+""|"tls://1.1.1.1"|"quic://unfiltered.adguard-dns.com https://cloudflare-dns.com/dns-query")
+	uci -q batch <<EOF
+set dnsproxy.global.http3=1
+delete dnsproxy.servers.bootstrap
+add_list dnsproxy.servers.bootstrap=1.1.1.1
+add_list dnsproxy.servers.bootstrap=8.8.8.8
+delete dnsproxy.servers.upstream
+add_list dnsproxy.servers.upstream=https://dns.google/dns-query
+delete dnsproxy.servers.fallback
+add_list dnsproxy.servers.fallback=https://cloudflare-dns.com/dns-query
+add_list dnsproxy.servers.fallback=tls://dns.quad9.net
+commit dnsproxy
+EOF
+	;;
+esac
+
+# Once per box, marked in alphawrt.setup: a choice made later on the Network page
+# is kept, so is the size of the log and dnsmasq's IPv6 filter. Left alone as well:
+# - DNS servers the user set up before, in dnsmasq's settings or on any interface
+#   (the phone's and TR-069's lines are ours)
+# - a box where encrypted DNS has been on. Up to 0.7.0 the GN630V and GN630E
+#   switched it on with every update (their 512 KB log is from then, too); the
+#   SK-G7220 and SR1041Y never did
+# - a box where its service is switched off: nobody would answer
+if [ "$(uci -q get alphawrt.setup.dns)" != 1 ]; then
+	log_size=$(uci -q get system.@system[0].log_size)
+	net=$(uci -q show network | grep -v '^network\.\(voice\|tr069\)\.')
+	uci -q show dhcp.@dnsmasq[0] | grep -q "\.server=\|\.serversfile=\|\.noresolv='1'\|\.resolvfile='/etc" ||
+	echo "$net" | grep -q "\.dns=\|\.peerdns='0'" ||
+	[ "$(uci -q get dnsproxy.global.enabled)" = 1 ] || [ "$log_size" = 512 ] || ! /etc/init.d/dnsproxy enabled ||
+	uci -q batch <<EOF
+set dnsproxy.global.enabled=1
+add_list dhcp.@dnsmasq[0].server='127.0.0.1#5353'
+set dhcp.@dnsmasq[0].noresolv=1
+commit dnsproxy
+commit dhcp
+EOF
+
+	# With IPv6 off on the internet side (PPPoE without IPv6CP, or no enabled
+	# DHCPv6 client wan6) and none from elsewhere (a tunnel, a VPN), dnsmasq drops
+	# AAAA answers (filter_aaaa): no device here can reach those addresses. Quick
+	# Setup and the Network page keep it in step from then on. Bridge mode has no
+	# wan and is left alone.
+	no_ipv6() {
+		echo "$net" | grep -q "::/0\|\.ip6addr=\|\.ip6prefix=\|\.proto='6" && return 1
+		[ "$(uci -q get network.wan.ipv6)" = 0 ] && return 0
+		[ "$(uci -q get network.wan.proto)" = pppoe ] && return 1
+		[ -n "$(uci -q get network.wan6)" ] && [ "$(uci -q get network.wan6.disabled)" != 1 ] && return 1
+		return 0
+	}
+	[ -n "$(uci -q get network.wan)" ] && no_ipv6 && uci -q set dhcp.@dnsmasq[0].filter_aaaa=1 && uci -q commit dhcp
+
+	# OpenWrt's own 128 KB are too little to see why a WAN went down hours ago
+	case "$log_size" in ""|128) uci -q set system.@system[0].log_size=512; uci -q commit system ;; esac
+
+	uci -q get alphawrt.setup >/dev/null || uci -q set alphawrt.setup=setup
+	uci -q set alphawrt.setup.dns=1
+	uci -q commit alphawrt
+fi
+exit 0

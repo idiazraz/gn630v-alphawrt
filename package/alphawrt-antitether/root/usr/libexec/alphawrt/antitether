@@ -30,6 +30,7 @@
 #   antitether [apply]  load or remove the table from uci
 #   antitether stop     remove the table
 #   antitether status   JSON for rpcd (alphawrt-antitether status)
+#   antitether clear    empty the list of sharing devices
 #   antitether render   print the table for the devices in DEVS (tests)
 
 TABLE=alphawrt_antitether
@@ -125,6 +126,7 @@ case "${1:-apply}" in
 apply) apply ;;
 stop) stop ;;
 status) status ;;
+clear) nft flush set $FAMILY $TABLE sharers 2>/dev/null ;;
 render) render ;;
-*) echo "usage: $0 [apply|stop|status|render]" >&2; exit 1 ;;
+*) echo "usage: $0 [apply|stop|status|clear|render]" >&2; exit 1 ;;
 esac

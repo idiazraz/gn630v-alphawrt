@@ -77,9 +77,9 @@ function authorized(method, hdr) {
 fs.mkdir(RUN);
 // Note: without credentials (none in UCI or stock) the ACS cannot make
 // connection requests; cwmpd still informs periodically. Check again hourly.
-if (user == '' || pass == '') { system('sleep 3600'); exit(0); }
+if (user == '' || pass == '') { sleep(3600000); exit(0); }
 let addr = iface_ip();
-if (!addr) { system('sleep 10'); exit(0); }
+if (!addr) { sleep(10000); exit(0); }
 let srv = socket.listen(addr, port, null, 8, true);   // reuseaddr: rebind through TIME_WAIT
 if (!srv) { syslog('listen failed: ' + socket.error()); exit(1); }
 // accept() wakes every 30 s so a new DHCP address is noticed

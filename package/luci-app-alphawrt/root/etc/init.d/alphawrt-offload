@@ -9,5 +9,9 @@
 START=18
 
 boot() {
+	# 0.2.3 left this in the settings; it stops the firewall from loading, and
+	# the box refuses every connection. Here and not in uci-defaults: a box
+	# reflashed with its settings kept doesn't run those again.
+	rm -f /etc/nftables.d/20-alphawrt-hw-offload.nft
 	echo 31 > /sys/module/airoha_eth/parameters/en7523_offload 2>/dev/null
 }

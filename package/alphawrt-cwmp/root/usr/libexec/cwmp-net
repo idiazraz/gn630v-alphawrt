@@ -91,7 +91,7 @@ function up() {
 
 	let dv = { type: '8021q', ifname: 'pon0', vid: '' + vid, name: dev };
 	let mac = base_mac();
-	if (match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/)) dv.macaddr = mac;
+	if (match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/s)) dv.macaddr = mac;
 	if (st.mgmt.mtu) dv.mtu = '' + st.mgmt.mtu;
 
 	let changed = false;

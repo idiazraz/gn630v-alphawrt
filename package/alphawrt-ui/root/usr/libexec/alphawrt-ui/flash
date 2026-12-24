@@ -29,7 +29,8 @@ keep|fresh)
 restore)
 	[ -f "$BACKUP" ] && [ ! -L "$BACKUP" ] || { echo "No backup uploaded." >&2; exit 1; }
 	tar -tzf "$BACKUP" >/dev/null 2>&1 || { echo "Not a readable backup." >&2; exit 1; }
-	/sbin/sysupgrade --restore-backup "$BACKUP" || exit 1
+	e=$(/sbin/sysupgrade --restore-backup "$BACKUP" 2>&1) ||
+		{ echo "Only part of the backup went in (${e##*tar: }). Restore it again before you restart the box." >&2; exit 1; }
 	exec /sbin/reboot ;;
 *)
 	echo "usage: flash test|keep|fresh|restore" >&2; exit 2 ;;

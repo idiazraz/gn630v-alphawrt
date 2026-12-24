@@ -17,8 +17,8 @@
 // ISP-initiated changes are always refused: SetParameterValues (every
 // parameter is read-only), Download, Reboot, FactoryReset, Add/DeleteObject,
 // ... get a fault. Every ACS request is logged (password-like values
-// redacted) in /tmp/cwmp/rpc.log. HTTP is done by curl; the ACS credential is
-// passed on curl's stdin and never written to disk.
+// redacted) in /tmp/cwmp/rpc.log. HTTP is done by curl; the ACS address and
+// login are passed on curl's stdin, never in a shell command or on disk.
 
 'use strict';
 
@@ -321,11 +321,9 @@ function envelope(id, body) {
 }
 
 function pvs(list) {
-	let s = '';
-	for (let p in list)
-		s += sprintf('<ParameterValueStruct><Name>%s</Name><Value xsi:type="xsd:%s">%s</Value></ParameterValueStruct>',
-			xml_esc(p[0]), p[1], xml_esc(p[3]()));
-	return sprintf('<ParameterList soap-enc:arrayType="cwmp:ParameterValueStruct[%d]">%s</ParameterList>', length(list), s);
+	return sprintf('<ParameterList soap-enc:arrayType="cwmp:ParameterValueStruct[%d]">%s</ParameterList>', length(list),
+		join('', map(list, p => sprintf('<ParameterValueStruct><Name>%s</Name><Value xsi:type="xsd:%s">%s</Value></ParameterValueStruct>',
+			xml_esc(p[0]), p[1], xml_esc(p[3]())))));
 }
 
 function fault(id, code, msg, extra) {
@@ -358,13 +356,25 @@ function select(m, name) {
 	return out;
 }
 
-function rpc_get_values(id, body) {
+// A request naming more than this gets fault 9004: answering a runaway one would
+// keep the box busy for hours. One name for everything always fits.
+const LIST_MAX = 2000;
+
+// the parameters a request asks for, or the fault to answer it with
+function wanted(id, body) {
 	let m = model(), list = [];
 	for (let s in match(body, /<string>([^<]*)<\/string>/g) ?? []) {
+		if (length(list) > LIST_MAX) return fault(id, 9004, 'Resources exceeded');
 		let sel = select(m, xml_unesc(s[1]));
 		if (!length(sel)) return fault(id, 9005, 'Invalid parameter name: ' + s[1]);
 		for (let p in sel) push(list, p);
 	}
+	return list;
+}
+
+function rpc_get_values(id, body) {
+	let list = wanted(id, body);
+	if (type(list) == 'string') return list;
 	return envelope(id, sprintf('<cwmp:GetParameterValuesResponse>%s</cwmp:GetParameterValuesResponse>', pvs(list)));
 }
 
@@ -406,43 +416,38 @@ function rpc_get_names(id, body) {
 }
 
 function rpc_get_attrs(id, body) {
-	let m = model(), list = [];
-	for (let s in match(body, /<string>([^<]*)<\/string>/g) ?? []) {
-		let sel = select(m, xml_unesc(s[1]));
-		if (!length(sel)) return fault(id, 9005, 'Invalid parameter name: ' + s[1]);
-		for (let p in sel) push(list, p);
-	}
-	let s = '';
-	for (let p in list)
-		s += sprintf('<ParameterAttributeStruct><Name>%s</Name><Notification>0</Notification><AccessList soap-enc:arrayType="xsd:string[0]"></AccessList></ParameterAttributeStruct>', xml_esc(p[0]));
-	return envelope(id, sprintf('<cwmp:GetParameterAttributesResponse><ParameterList soap-enc:arrayType="cwmp:ParameterAttributeStruct[%d]">%s</ParameterList></cwmp:GetParameterAttributesResponse>', length(list), s));
+	let list = wanted(id, body);
+	if (type(list) == 'string') return list;
+	return envelope(id, sprintf('<cwmp:GetParameterAttributesResponse><ParameterList soap-enc:arrayType="cwmp:ParameterAttributeStruct[%d]">%s</ParameterList></cwmp:GetParameterAttributesResponse>', length(list),
+		join('', map(list, p => sprintf('<ParameterAttributeStruct><Name>%s</Name><Notification>0</Notification><AccessList soap-enc:arrayType="xsd:string[0]"></AccessList></ParameterAttributeStruct>', xml_esc(p[0]))))));
 }
 
-// The last 20 refused requests, for the web pages: method and parameter
-// names, never values. In /tmp, so since the last start.
+// The last 20 refused requests, for the web pages: method and the first 50
+// parameter names, never values. In /tmp, so since the last start.
 function refused(meth, names) {
 	let f = RUN + '/refused.json', l = json(fs.readfile(f) ?? '[]') ?? [];
-	push(l, { time: time(), method: meth, params: names ?? [] });
+	push(l, { time: time(), method: meth, params: map(slice(names ?? [], 0, 50), n => substr(n, 0, 256)) });
 	fs.writefile(f, sprintf('%J', slice(l, length(l) > 20 ? length(l) - 20 : 0)));
 }
 
 // ISP-initiated configuration changes are always refused: every parameter is
 // read-only (9008), unknown names get 9005.
 function rpc_set_values(id, body) {
-	let m = model(), faults = '', names = [];
+	let m = model(), faults = [], names = [];
 	for (let chunk in split(body, /ParameterValueStruct>/)) {
 		let n = match(chunk, /<Name>([^<]*)<\/Name>/);
 		if (!n) continue;
+		if (length(names) > LIST_MAX) { refused('SetParameterValues', names); return fault(id, 9004, 'Resources exceeded'); }
 		let name = xml_unesc(n[1]);
 		push(names, name);
 		let sel = select(m, name);
 		let known = length(sel) == 1 && sel[0][0] == name;
-		faults += sprintf('<SetParameterValuesFault><ParameterName>%s</ParameterName><FaultCode>%d</FaultCode><FaultString>%s</FaultString></SetParameterValuesFault>',
-			xml_esc(name), known ? 9008 : 9005, known ? 'Attempt to set a non-writable parameter' : 'Invalid parameter name');
+		push(faults, sprintf('<SetParameterValuesFault><ParameterName>%s</ParameterName><FaultCode>%d</FaultCode><FaultString>%s</FaultString></SetParameterValuesFault>',
+			xml_esc(name), known ? 9008 : 9005, known ? 'Attempt to set a non-writable parameter' : 'Invalid parameter name'));
 	}
 	syslog('refused SetParameterValues');
 	refused('SetParameterValues', names);
-	return fault(id, 9003, 'Invalid arguments', faults);
+	return fault(id, 9003, 'Invalid arguments', join('', faults));
 }
 
 const METHODS = ['GetRPCMethods', 'GetParameterNames', 'GetParameterValues', 'SetParameterValues',
@@ -450,7 +455,7 @@ const METHODS = ['GetRPCMethods', 'GetParameterNames', 'GetParameterValues', 'Se
 
 function handle(body) {
 	let id = xml_unesc(match(body, /<([A-Za-z0-9_-]+:)?ID[^>]*>([^<]*)</)?.[2] ?? '');
-	let meth = match(body, /<([A-Za-z0-9_-]+:)?Body[^>]*>[[:space:]]*<([A-Za-z0-9_-]+:)?([A-Za-z]+)/)?.[3];
+	let meth = match(body, /<([A-Za-z0-9_-]+:)?Body[^>]*>[[:space:]]*<([A-Za-z0-9_-]+:)?([A-Za-z]{1,64})/)?.[3];
 	syslog(sprintf('ACS -> %s', meth ?? '?'));
 	switch (meth) {
 	case 'GetRPCMethods': {
@@ -483,7 +488,7 @@ function handle(body) {
 // peerdns is off, so they sit under "inactive"), queried from the tr069
 // address so the source rule routes the query out that VLAN.
 function resolve_mgmt(host) {
-	if (match(host, /^[0-9]+(\.[0-9]+){3}$/)) return host;
+	if (match(host, /^[0-9]+(\.[0-9]+){3}$/s)) return host;
 	let socket = require('socket');
 	let st = bus().call('network.interface.' + cfg.iface, 'status') ?? {};
 	let src = st['ipv4-address']?.[0]?.address;
@@ -516,25 +521,28 @@ function resolve_mgmt(host) {
 	return null;
 }
 
-function curl_quote(s) {
-	return replace(replace(s ?? '', /\\/g, '\\\\'), /"/g, '\\"');
+// A line for curl's config (-K -). Inside its quotes \ and " are special, and a
+// line break would start another option, "output" for one: the login can come
+// from the ISP's OLT, so control characters are dropped.
+function curl_opt(name, v) {
+	return sprintf('%s = "%s"\n', name, replace(replace(replace(v ?? '', /[[:cntrl:]]/g, ''), /\\/g, '\\\\'), /"/g, '\\"'));
 }
 
 function post(body) {
 	let req = RUN + '/req.xml', resp = RUN + '/resp.xml', codef = RUN + '/code';
 	fs.writefile(req, body ?? '');
 	fs.unlink(resp);
-	let route = '';
+	let opts = curl_opt('url', cfg.url) + curl_opt('user', (cfg.username ?? '') + ':' + (cfg.password ?? ''));
 	if (!cfg.mock) {
-		let hp = match(cfg.url, /^https?:\/\/([^\/:]+)(:([0-9]+))?/);
+		let hp = match(cfg.url, /^https?:\/\/([^\/:?]+)(:([0-9]+))?/);
 		let port = hp[3] ?? (substr(cfg.url, 0, 5) == 'https' ? '443' : '80');
-		route = sprintf("--interface '%s' --resolve '%s:%s:%s'", iface_ip(cfg.iface), hp[1], port, cfg.acs_ip);
+		opts += curl_opt('interface', iface_ip(cfg.iface)) + curl_opt('resolve', sprintf('%s:%s:%s', hp[1], port, cfg.acs_ip));
 	}
-	let cmd = sprintf("curl -sS -m 60 --digest -K - %s -b %s/cookies -c %s/cookies -H 'Content-Type: text/xml; charset=\"utf-8\"' -H 'SOAPAction:' -H 'Expect:' --data-binary @%s -o %s -w '%%{http_code}' '%s' >%s 2>%s/curl.err",
-		route, RUN, RUN, req, resp, cfg.url, codef, RUN);
-	// credential goes in on stdin as a curl config line, never to disk or argv
+	// 1 MiB at most: replies are kept in RAM
+	let cmd = sprintf("curl -sS -m 60 --max-filesize 1048576 --digest -K - -b %s/cookies -c %s/cookies -H 'Content-Type: text/xml; charset=\"utf-8\"' -H 'SOAPAction:' -H 'Expect:' --data-binary @%s -o %s -w '%%{http_code}' >%s 2>%s/curl.err",
+		RUN, RUN, req, resp, codef, RUN);
 	let p = fs.popen(cmd, 'w');
-	p.write(sprintf('user = "%s:%s"\n', curl_quote(cfg.username), curl_quote(cfg.password)));
+	p.write(opts);
 	p.close();
 	return { code: int(trim(fs.readfile(codef) ?? '0')), body: fs.readfile(resp) ?? '' };
 }
@@ -546,7 +554,7 @@ function session(events) {
 	log_rpc('CPE Inform', msg);
 	if (dry) { print(msg, '\n'); return true; }
 	if (!cfg.mock) {
-		let host = match(cfg.url, /^https?:\/\/([^\/:]+)/)?.[1];
+		let host = match(cfg.url, /^https?:\/\/([^\/:?]+)/)?.[1];
 		cfg.acs_ip = resolve_mgmt(host) ?? cfg.acs_ip;
 		if (!cfg.acs_ip) { last_err = 'cannot resolve ' + host + ' via the TR-069 VLAN\'s DNS'; syslog(last_err); return false; }
 	}
@@ -621,6 +629,6 @@ while (true) {
 	periodic = true;
 	for (let t = 0; t < wait; t += 5) {
 		if (fs.access(RUN + '/connreq')) { periodic = false; break; }
-		system('sleep 5');
+		sleep(5000);
 	}
 }

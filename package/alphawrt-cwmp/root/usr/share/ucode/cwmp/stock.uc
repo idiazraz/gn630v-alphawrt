@@ -96,7 +96,7 @@ function production_block(serial) {
 		let oui = printable(substr(d, i - 0x40, 64));
 		pb = {
 			product_class: length(pc) ? pc : null,
-			oui: match(oui, /^[0-9A-F]{6}$/) ? oui : null,
+			oui: match(oui, /^[0-9A-F]{6}$/s) ? oui : null,
 		};
 	}
 	fs.mkdir('/tmp/cwmp');
@@ -116,7 +116,7 @@ function bank_a_version() {
 	// Regexes stop at NUL, so split first.
 	for (let fld in split(h, '\0')) {
 		let v = trim(printable(fld));
-		if (match(v, /^V[0-9]+(\.[0-9]+)+$/)) return v;
+		if (match(v, /^V[0-9]+(\.[0-9]+)+$/s)) return v;
 	}
 	return null;
 }

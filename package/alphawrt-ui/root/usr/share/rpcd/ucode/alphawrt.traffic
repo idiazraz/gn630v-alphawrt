@@ -38,7 +38,7 @@ function root(dev) {
 
 /* [ rx, tx ] bytes: the MAC's counters, then the switch MIB, then the netdev's */
 function bytes(dev) {
-	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/)) return null;
+	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/s)) return null;
 	let p = popen(`ethtool -S ${dev} --all-groups 2>/dev/null; ethtool -S ${dev} 2>/dev/null`), out = p ? p.read('all') : '';
 	p?.close();
 	let rx = match(out, /OctetsReceivedOK: *(\d+)/), tx = match(out, /OctetsTransmittedOK: *(\d+)/);

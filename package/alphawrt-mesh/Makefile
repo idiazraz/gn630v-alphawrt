@@ -13,7 +13,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=alphawrt-mesh
 PKG_VERSION:=1
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 PKG_LICENSE:=GPL-2.0-only
 
 include $(INCLUDE_DIR)/package.mk
@@ -22,7 +22,7 @@ define Package/alphawrt-mesh
   SECTION:=net
   CATEGORY:=Network
   TITLE:=AlphaWRT mesh: main box and access points
-  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +rpcd-mod-ucode +uhttpd +uclient-fetch +nftables-json +alphawrt-antitether +ucode-mod-uloop +iperf3
+  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +ucode-mod-digest +rpcd-mod-ucode +uhttpd +uclient-fetch +nftables-json +alphawrt-antitether +ucode-mod-uloop +iperf3
   PKGARCH:=all
 endef
 

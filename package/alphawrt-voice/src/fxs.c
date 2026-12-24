@@ -404,7 +404,8 @@ static void event_handler(enum ua_event ev, struct bevent *event, void *arg)
 	case UA_EVENT_SIPSESS_CONN: {
 		/* baresip 3.x leaves accepting a new session to an app module */
 		const struct sip_msg *msg = bevent_get_msg(event);
-		if (fxs.offhook) {
+		/* one line: a second caller hears busy, handset up or still ringing */
+		if (fxs.offhook || ua_call(line_ua())) {
 			(void)sip_treply(NULL, uag_sip(), msg, 486, "Busy Here");
 			bevent_stop(event);
 		} else if (ua_accept(uag_find_msg(msg), msg)) {
@@ -429,6 +430,7 @@ static void event_handler(enum ua_event ev, struct bevent *event, void *arg)
 		break;
 	case UA_EVENT_CALL_CLOSED:
 		info("fxs: call ended: %s\n", bevent_get_text(event));
+		tmr_cancel(&fxs.tmr_rel);	/* it holds the call, freed next */
 		ring(false);
 		if (fxs.offhook)
 			tone(&TONE_BUSY);

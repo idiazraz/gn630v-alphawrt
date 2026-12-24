@@ -7,7 +7,8 @@
  * Read-only; refreshed every 5 s.
  */
 import { h, icon, badge, alert, rows, card, fmtTime, portName, MODES } from '../lib/ui.js';
-import { maybe, uci, list } from '../lib/rpc.js';
+import { maybe, uci, list, noPassword } from '../lib/rpc.js';
+import { update } from '../lib/update.js';
 import { save } from '../lib/apply.js';
 import line from '../lib/line.js';
 import { trafficChart, mbps } from '../lib/chart.js';
@@ -42,15 +43,25 @@ export default {
 			`Your internet router uses ${old.replace(/\.\d+$/, '.x')} too (it gave this box ${wan}). Devices pick up new addresses by themselves.`, ok);
 	},
 
+	/* skipping Quick Setup leaves the box open to anyone near it */
+	unsafe(open, wifi) {
+		const go = (href, label) => h('a', { href, class: 'btn btn-sm btn-warning' }, label);
+		if (open)
+			return alert('warn', 'This box has no password', 'Anyone on your network can change its settings.', go('#/system', 'Set a password'));
+		return wifi.some(w => w.key == '12345678' && w.disabled != '1')
+			? alert('warn', 'Your Wi-Fi still has its first password', '12345678 is the same on every new box, so anyone nearby can join.', go('#/wifi', 'Change it')) : '';
+	},
+
 	async render(main) {
-		const [ presets, board, piPresets ] = await Promise.all([
+		const [ presets, board, open ] = await Promise.all([
 			maybe('alphawrt', 'presets').then(r => r.presets || []),
 			maybe('system', 'board'),
-			maybe('alphawrt-pihole', 'presets', {}, { presets: [] }),
+			noPassword(),
 			uci.load('alphawrt', 'network', 'wireless', 'dhcp', 'dnsproxy')
 		]);
 		const isp = presets.find(p => p.id == uci.get('alphawrt', 'setup', 'isp'));
-		let rx = null;
+		let rx = null, fresh = null;
+		update(board.release?.version).then(r => { fresh = r; });
 
 		const banner = h('div', { class: 'space-y-3' }), traffic = this.traffic(), cards = h('div', { class: 'grid gap-4 md:grid-cols-2' }), foot = h('div');
 		main.append(
@@ -95,24 +106,24 @@ export default {
 			await traffic.tick(mode);
 			if (mode == 'ap') {
 				const ap = (await maybe('alphawrt.mesh', 'status', {}, {})).ap || {};
-				banner.replaceChildren(this.apBanner(ap));
+				banner.replaceChildren(this.apBanner(ap), this.unsafe(open, []));
 				cards.replaceChildren(...[
 					this.apCard(ap, ifaces.find(i => i.interface == 'lan')),
 					wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc),
 					this.devices(mode, port, leases, wifiMacs)
 				].filter(Boolean));
-				foot.replaceChildren(this.links(mode, board, sys, null));
+				foot.replaceChildren(this.links(mode, board, sys, null, fresh));
 				return;
 			}
-			/* one notice at most: a moved LAN first, then the serial number (Fibre shows it too) */
+			/* one notice at most: a moved LAN first, then an open box, then the serial number (Fibre shows it too) */
 			const sn = line.serialWarning(pon, mode);
 			banner.replaceChildren(this.connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon, phone),
-				this.lanMoved() || (v.level == 'ok' && sn ? alert('warn', sn.title, 'The ISP can block a box it doesn’t recognise.', setupLink()) : ''));
+				this.lanMoved() || this.unsafe(open, wifiIfaces) || (v.level == 'ok' && sn ? alert('warn', sn.title, 'The ISP can block a box it doesn’t recognise.', setupLink()) : ''));
 			cards.replaceChildren(...[
 				wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc),
 				this.devices(mode, port, leases, wifiMacs)
 			].filter(Boolean));
-			foot.replaceChildren(this.links(mode, board, sys, pi));
+			foot.replaceChildren(this.links(mode, board, sys, pi, fresh));
 		};
 		await tick();
 		return tick;
@@ -162,7 +173,7 @@ export default {
 	},
 
 	/* the quiet line under the tiles: mode, ad blocking, firmware, address */
-	links(mode, board, sys, pi) {
+	links(mode, board, sys, pi, fresh) {
 		const lan = String(uci.get('network', 'lan', 'ipaddr') || '').split('/')[0];
 		const ad = !pi ? null : !pi.enabled ? 'Off' : pi.updating ? 'Updating lists' : pi.blocking == 'enabled' ? 'On'
 			: pi.blocking == 'disabled' ? (pi.timer ? `Paused (${fmtTime(pi.timer)})` : 'Paused') : 'Not running';
@@ -170,7 +181,7 @@ export default {
 		return h('p', { class: 'flex flex-wrap gap-x-6 gap-y-2 text-sm px-1' },
 			item('Mode', MODES[mode] || mode, '#/setup'),
 			ad && item('Ad blocking', ad, '#/pihole'),
-			item('Firmware', board.release?.description?.replace(/ r\d+.*$/, '') || '—', '#/system'),
+			item('Firmware', [ board.release?.description?.replace(/ r\d+.*$/, '') || '—', fresh && h('b', { class: 'text-primary' }, ` · ${fresh.version} is out`) ], '#/system'),
 			sys.uptime && item('Up for', fmtTime(sys.uptime), '#/system'),
 			mode != 'bridge' && lan && mode != 'ap' && item('Box address', lan, '#/network'));
 	},
@@ -180,7 +191,7 @@ export default {
 		const main = ap.main ? `${ap.main} (${ap.gw})` : ap.gw;
 		switch (ap.state) {
 		case 'ok': return alert('ok', 'Working as a mesh access point', `Wi-Fi and devices here reach the internet through ${main}, on ${portName(ap.port)}. Wi-Fi name and password come from that box.`);
-		case 'pending': return alert('warn', 'Waiting to be approved', `Open the Mesh page on ${ap.gw} and approve this box. Until then it keeps its own Wi-Fi settings.`, h('a', { href: `http://${ap.gw}/#/mesh`, class: 'btn btn-sm btn-warning mt-2' }, 'Open the main box'));
+		case 'pending': return alert('warn', 'Waiting to join', `On a cable this box joins by itself within a minute. If it doesn’t, open the Mesh page on ${ap.gw} and approve it there. Until then it keeps its own Wi-Fi settings.`, h('a', { href: `http://${ap.gw}/#/mesh`, class: 'btn btn-sm btn-warning mt-2' }, 'Open the main box'));
 		case 'denied': return alert('bad', 'The main box doesn’t know this box any more', 'Forget it on the main box’s Mesh page, then approve it again.');
 		case 'none': return alert('warn', 'No main AlphaWRT box above this one', `This box gets its internet from ${ap.gw}, which isn’t an AlphaWRT box running as the router. Wi-Fi still works, with this box’s own settings.`);
 		case 'nogw': return alert('warn', 'Not connected to a router', 'Plug one of this box’s ports into your main router or another AlphaWRT box. This page stays at 192.168.254.1 for a computer on this box.');
@@ -241,7 +252,7 @@ export default {
 		if (phone && mode != 'bridge') { title = 'Internet through your phone'; text = level != 'ok' ? v.title : null; level = 'warn'; }
 		else if (level != 'ok') { title = v.title; text = v.text; if (/login|serial|ISP has not accepted/i.test(v.title + v.text)) action = setupLink(); }
 		else if (mode == 'bridge') { title = dev.carrier ? 'Fibre OK, passing through' : `No router on ${portName(port)}`; level = dev.carrier ? 'ok' : 'warn'; }
-		else if (!wanUp) { level = 'warn'; title = 'Internet not connected'; text = said ? `Your ISP says “${said[1]}”.` : 'Check the internet login in Quick Setup.'; action = setupLink(); }
+		else if (!wanUp) { level = 'warn'; title = 'Internet not connected'; text = said ? `Your ISP says “${said[1]}”.` : uci.get('network', 'wan', 'proto') == 'pppoe' ? 'Check the internet login in Quick Setup.' : 'Your provider hasn’t given this box an address yet.'; action = setupLink(); }
 		else title = 'Internet is up';
 		const sub = phone && mode != 'bridge' ? `Connected for ${fmtTime(phone.uptime || 0)}` : [ isp?.name, wanUp && wan?.uptime && fmtTime(wan.uptime) ].filter(Boolean).join(' · ');
 

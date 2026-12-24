@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 05:43:09 +0000
+Subject: [PATCH] airoha: en7523: gn630v: DNS defaults move to
+ luci-app-alphawrt
+
+Every model gets them from there. The copy here also ran after each
+upgrade and undid the DNS choice made on the Network page.
+---
+ .../etc/uci-defaults/95_alphawrt_dns          | 64 -------------------
+ 1 file changed, 64 deletions(-)
+ delete mode 100755 target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns
+
+diff --git a/target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns b/target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns
+deleted file mode 100755
+index 70d0e0b9d8..0000000000
+--- a/target/linux/airoha/en7523/base-files/etc/uci-defaults/95_alphawrt_dns
++++ /dev/null
+@@ -1,64 +0,0 @@
+-#!/bin/sh
+-# AlphaWRT: encrypted DNS by default. dnsmasq still serves the LAN, but
+-# forwards everything to dnsproxy (127.0.0.1#5353), which asks Google Public
+-# DNS over DNS-over-HTTPS (HTTP/3 when the server offers it), with Cloudflare
+-# and Quad9 as the fallbacks. The plain bootstrap servers only resolve the
+-# upstreams' own names.
+-#
+-# Google, because it sends the authoritative servers the client's /24 (EDNS
+-# Client Subnet): CDNs (YouTube, Netflix, ...) then answer with a node near
+-# the user, wherever they are. Cloudflare sends no subnet, and AdGuard sends
+-# one for its own server's region, which outside Europe and the US can be
+-# thousands of km away (issue #11).
+-#
+-# With IPv6 off on the internet side, dnsmasq drops AAAA answers
+-# (filter_aaaa): no device here can reach those addresses. The Network page
+-# keeps it in step when IPv6 is switched on or off.
+-#
+-# dnsproxy's own log goes to /dev/null: without a WAN it logs every failed
+-# lookup and pushes everything else out of the system log, which is made
+-# bigger (512 KB) for the same reason.
+-#
+-# Back to the ISP's DNS:
+-#   uci set dnsproxy.global.enabled=0; uci commit dnsproxy
+-#   uci -q delete dhcp.@dnsmasq[0].server; uci -q delete dhcp.@dnsmasq[0].noresolv
+-#   uci commit dhcp; service dnsproxy stop; service dnsmasq restart
+-
+-uci -q get dnsproxy.global >/dev/null || exit 0
+-
+-uci -q batch <<EOF
+-set dnsproxy.global.enabled=1
+-set dnsproxy.global.http3=1
+-set dnsproxy.global.log_file=/dev/null
+-delete dnsproxy.servers.bootstrap
+-add_list dnsproxy.servers.bootstrap=1.1.1.1
+-add_list dnsproxy.servers.bootstrap=8.8.8.8
+-delete dnsproxy.servers.upstream
+-add_list dnsproxy.servers.upstream=https://dns.google/dns-query
+-delete dnsproxy.servers.fallback
+-add_list dnsproxy.servers.fallback=https://cloudflare-dns.com/dns-query
+-add_list dnsproxy.servers.fallback=tls://dns.quad9.net
+-commit dnsproxy
+-delete dhcp.@dnsmasq[0].server
+-add_list dhcp.@dnsmasq[0].server='127.0.0.1#5353'
+-set dhcp.@dnsmasq[0].noresolv=1
+-commit dhcp
+-set system.@system[0].log_size=512
+-commit system
+-EOF
+-
+-# IPv6 is off on the internet side: PPPoE without IPv6CP, or no enabled
+-# DHCPv6 client (wan6). Bridge mode has no wan and is left alone.
+-wan6_off() {
+-	[ "$(uci -q get network.wan.ipv6)" = 0 ] && return 0
+-	[ "$(uci -q get network.wan.proto)" = pppoe ] && return 1
+-	[ -n "$(uci -q get network.wan6)" ] && [ "$(uci -q get network.wan6.disabled)" != 1 ] && return 1
+-	return 0
+-}
+-if [ -n "$(uci -q get network.wan)" ]; then
+-	if wan6_off; then uci -q set dhcp.@dnsmasq[0].filter_aaaa=1
+-	else uci -q delete dhcp.@dnsmasq[0].filter_aaaa; fi
+-	uci commit dhcp
+-fi
+-
+-exit 0
+-- 
+2.53.0
+

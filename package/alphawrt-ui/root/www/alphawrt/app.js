@@ -6,8 +6,8 @@
  * pages/ exporting { title, render(main, ctx) }; render may return a function
  * that runs every 5 s while the page is open and the tab is visible.
  */
-import { h, icon, logo, MODES } from './lib/ui.js';
-import { call, login, logout, forget, loggedIn, uci, AuthError } from './lib/rpc.js';
+import { h, icon, logo, alert, toast, MODES } from './lib/ui.js';
+import { call, login, logout, loggedIn, onLogout, uci, AuthError, NetError } from './lib/rpc.js';
 
 const LUCI = '/cgi-bin/luci/';
 /* [ id, label, icon, group ]: the menu is grouped so the everyday pages come first */
@@ -35,7 +35,7 @@ const DOCK = [ 'home', 'wifi', 'devices', 'more' ];
 const PAGES = [ 'home', 'fibre', 'wifi', 'devices', 'mesh', 'network', 'system', 'homelab', 'vpn', 'phone', 'tether', 'pihole', 'speedtest', 'setup' ];
 
 const app = document.getElementById('app');
-let timer = null;
+let shown = 0;
 
 /* the Phone page only on boards with a TEL port (alphawrt-voice sets alphawrt.board.voice),
  * Mobile only with a USB port (92_alphawrt_tether sets alphawrt.board.usb) */
@@ -75,7 +75,7 @@ function route() {
 let board = null;
 async function boxLine(el) {
 	const mode = uci.get('alphawrt', 'setup', 'mode') || 'combo';
-	const [ b, wan ] = await Promise.all([ board ||= call('system', 'board').catch(() => ({})),
+	const [ b, wan ] = await Promise.all([ board ||= call('system', 'board').catch(() => { board = null; return {}; }),
 		mode == 'bridge' || mode == 'ap' ? null : call('network.interface', 'status', { interface: 'wan' }).catch(() => null) ]);
 	const model = (b.model || '').replace(/^\S+\s+/, ''), short = (MODES[mode] || mode).replace(/ \(.*/, '');
 	el.replaceChildren(h('span', {}, [ model, short ].filter(Boolean).join(' · ')),
@@ -126,12 +126,13 @@ function loginView(error) {
 	form.addEventListener('submit', async e => {
 		e.preventDefault();
 		form.querySelector('.btn-primary').classList.add('btn-disabled');
-		if (await login(pw.value)) {
+		const ok = await login(pw.value).catch(e => e.message);
+		if (ok === true) {
 			sessionStorage.removeItem('alphawrt-setup-offered');	// each login offers Quick Setup until it's done
 			start();
 		}
 		else
-			app.replaceChildren(loginView('That password didn’t work.'));
+			app.replaceChildren(loginView(ok ? `${ok} Try again in a moment.` : 'That password didn’t work.'));
 	});
 	return h('main', { class: 'min-h-dvh grid place-items-center p-4' }, form);
 }
@@ -160,9 +161,42 @@ const later = (title, path) => ({
 });
 const LATER = {};
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const noAnswer = () => alert('warn', 'The box isn’t answering', 'Trying again every few seconds…');
+
+/* no answer while a page was being drawn: wait for the box, then load all of it
+ * again (it may come back with other firmware) */
+async function waitForBox(main, mine) {
+	main.prepend(noAnswer());
+	while (mine == shown) {
+		await sleep(5000);
+		const up = await Promise.race([ call('system', 'board').then(() => true, e => !(e instanceof NetError)), sleep(8000) ]);
+		if (up && mine == shown) return location.reload();
+	}
+}
+
+/* run the page's refresh every 5 s, one at a time (a slow answer must not pile
+ * up) and only while the page is open. A refresh that fails is tried again. */
+async function refresh(tick, main, mine) {
+	const note = noAnswer();
+	for (;;) {
+		await sleep(5000);
+		if (mine != shown) return;
+		if (document.hidden) continue;
+		try {
+			/* a request the box never answers must not end the refreshing */
+			await Promise.race([ tick(), new Promise((_, no) => setTimeout(no, 20000, new Error('no answer in 20 s'))) ]);
+			note.remove();
+		} catch (e) {
+			if (e instanceof AuthError) throw e;
+			console.error(e);
+			main.prepend(note);
+		}
+	}
+}
+
 async function show() {
-	clearInterval(timer);
-	const page = route();
+	const mine = ++shown, page = route();
 	if (page == 'logout') {
 		await logout();
 		location.hash = '#/home';
@@ -174,22 +208,30 @@ async function show() {
 	main.append(spinner);
 	app.replaceChildren(shell(page, main));
 	try {
-		const mod = page == 'more' ? more : LATER[page] || (await import(`./pages/${PAGES.includes(page) ? page : 'home'}.js?v=0.3.0`)).default;
+		const mod = page == 'more' ? more : LATER[page] || (await import(`./pages/${PAGES.includes(page) ? page : 'home'}.js`)
+			.catch(async e => { await call('system', 'board'); throw e; })).default;   // not loaded: no answer, or a broken page?
 		document.title = `${mod.title} · AlphaWRT`;
 		const tick = await mod.render(main, { uci, call });
 		spinner.remove();
-		if (typeof tick == 'function')
-			timer = setInterval(() => { if (!document.hidden) tick().catch(fail); }, 5000);
+		if (typeof tick == 'function') await refresh(tick, main, mine);
 	}
-	catch (e) { spinner.remove(); fail(e); }
+	catch (e) {
+		spinner.remove();
+		if (mine == shown) e instanceof NetError ? waitForBox(main, mine) : fail(e);
+	}
 }
 
+/* the page behind the login view stops refreshing itself */
+onLogout(async () => {
+	const mine = ++shown;
+	/* a restart ends every login. After an update this page's files are gone too: load the new ones */
+	const id = await fetch('/alphawrt/build.txt', { cache: 'no-store' }).then(r => r.ok ? r.text() : '').catch(() => '');
+	if (id && !import.meta.url.includes(`/b/${id.trim()}/`)) return location.reload();
+	if (mine == shown) loggedIn() ? show() : app.replaceChildren(loginView());
+});
+
 function fail(e) {
-	clearInterval(timer);
-	if (e instanceof AuthError) {
-		forget();
-		return app.replaceChildren(loginView());
-	}
+	if (e instanceof AuthError) return;
 	console.error(e);
 	document.getElementById('main')?.append(h('div', { role: 'alert', class: 'alert alert-error alert-soft' }, icon('bad'), `Something went wrong: ${e.message}`));
 }
@@ -211,7 +253,13 @@ async function syncClock() {
 
 async function start() {
 	/* first run: Quick Setup, as the stock firmware does (once per tab, so Home stays reachable) */
-	await uci.load('alphawrt', 'wireless');
+	try { await uci.load('alphawrt', 'wireless'); }
+	catch (e) {
+		if (!(e instanceof NetError)) throw e;
+		const main = h('main', { class: 'mx-auto max-w-xl p-4' });
+		app.replaceChildren(main);
+		return waitForBox(main, shown);
+	}
 	syncClock();
 	/* a reload after setup's restart lands here: Quick Setup only opens from its button */
 	if (uci.get('alphawrt', 'setup', 'done') == '1' && route() == 'setup') return location.hash = '#/home';
@@ -223,6 +271,8 @@ async function start() {
 }
 
 addEventListener('hashchange', () => loggedIn() && show());
+/* a button whose request got no answer */
+addEventListener('unhandledrejection', e => { if (e.reason instanceof NetError) toast('bad', e.reason.message); });
 if (loggedIn())
 	start().catch(fail);
 else

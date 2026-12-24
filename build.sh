@@ -1,9 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 Razman Zaidi
-# Build AlphaWRT for the Skyworth GN630V: Sirherobrine23's airoha OpenWrt
-# branch at a pinned commit plus patches/, on his airoha_all kernel (open
-# GPON stack, net/xpon) at a pinned commit plus kernel-patches/. Needs the
+# Build AlphaWRT for the Skyworth GN630V: OpenWrt main at a pinned commit with
+# Sirherobrine23's airoha branch and patches/ on top, on his airoha_all kernel
+# (open GPON stack, net/xpon) at a pinned commit plus the 6.18 stable fixes in
+# base-kernel/ and kernel-patches/. Needs the
 # OpenWrt build prerequisites and a case-sensitive filesystem (see README.md).
 #
 #   ./build.sh [openwrt-dir]      default: ./openwrt
@@ -21,22 +22,31 @@ Building a fork? GPL-2.0 allows it. Keep the AlphaWRT name, credit and
 notices, and share the source with any image you share (see AGENTS.md).
 BANNER
 
+# The airoha branch: the commits BASE has on top of BASE_MAIN
 BASE=40dae2d99323675511c85f2830b36133158cf448
-# the OpenWrt main commit BASE sits on: names the build r<main>+<ours>-<main>
-MAIN=936a9a06c837b2a2fdf322ce63714341e5362270
+BASE_MAIN=936a9a06c837b2a2fdf322ce63714341e5362270
+# The OpenWrt main commit they are moved onto (2026-12-22): names the build
+# r<main>+<ours>-<main>. A newer one needs patches/0000 made again.
+MAIN=dad8b7a1014e362f79dc80c8f76438d6b224a28b
+OPENWRT=https://github.com/openwrt/openwrt.git
 # GitHub mirror of sirherobrine23.com.br/airoha/openwrt (same commits, faster)
 TREE=https://github.com/Sirherobrine23/openwrt.git
 KBASE=fcecadf4175c4cf6b98b93d613755402fafefdb5
 KTREE=https://github.com/Sirherobrine23/airoha_kernel.git
 HERE=$(cd "$(dirname "$0")" && pwd)
 DIR=${1:-openwrt}
-GIT_AM="git -c user.name=AlphaWRT -c user.email=build@alphawrt.invalid am -q --committer-date-is-author-date"
+GIT="git -c user.name=AlphaWRT -c user.email=build@alphawrt.invalid"
+GIT_AM="$GIT am -q --committer-date-is-author-date"
 
 [ -d "$DIR/.git" ] || git clone "$TREE" "$DIR"
 cd "$DIR"
 git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch -q "$TREE" "$BASE"
 # -f: a previous run leaves the voice nodes appended to the board dts
+git cat-file -e "$MAIN^{commit}" 2>/dev/null || git fetch -q "$OPENWRT" "$MAIN"
 git checkout -q -f -B alphawrt "$BASE"
+# Where both sides changed a line the airoha one wins; patches/0000 puts
+# right what that gets wrong
+$GIT rebase -q -X theirs --committer-date-is-author-date --onto "$MAIN" "$BASE_MAIN"
 # Same patches give the same commits, so the same SOURCE_DATE_EPOCH (the
 # last commit's date) and revision on every machine
 $GIT_AM "$HERE"/patches/*.patch
@@ -44,7 +54,7 @@ git branch -q -f openwrt-main "$MAIN"
 git branch -q -u openwrt-main
 git config core.abbrev 10
 
-# The kernel: airoha_all with kernel-patches/, in airoha-kernel/ inside the
+# The kernel: airoha_all with base-kernel/ and kernel-patches/, in airoha-kernel/ inside the
 # tree. OpenWrt archives it from CONFIG_KERNEL_GIT_CLONE_URI at
 # CONFIG_KERNEL_GIT_REF and applies no target patches to it. The URI is
 # relative to tmp/dl, where the clone runs, so no build path ends up in
@@ -52,7 +62,7 @@ git config core.abbrev 10
 [ -d airoha-kernel/.git ] || git clone -q --no-checkout "$KTREE" airoha-kernel
 git -C airoha-kernel cat-file -e "$KBASE^{commit}" 2>/dev/null || git -C airoha-kernel fetch -q "$KTREE" "$KBASE"
 git -C airoha-kernel checkout -q -f -B alphawrt "$KBASE"
-(cd airoha-kernel && $GIT_AM "$HERE"/kernel-patches/*.patch)
+(cd airoha-kernel && xz -dc "$HERE"/base-kernel/*.patch.xz | $GIT_AM && $GIT_AM "$HERE"/kernel-patches/*.patch)
 KREF=$(git -C airoha-kernel rev-parse HEAD)
 # Note: OpenNPU (the NPU firmware) builds with GCC and binutils forks that
 # only sirherobrine23.com.br serves, where a full clone takes hours. With

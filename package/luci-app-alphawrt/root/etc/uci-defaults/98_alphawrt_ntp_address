@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# These boxes have no clock chip. After months unplugged, or on the first boot
+# of an older image, the time is so far behind that the encrypted DNS servers'
+# certificates look "not yet valid"; without DNS the time servers' names can't
+# be looked up either, and nothing sets the clock. Cloudflare's time service
+# by address (time.cloudflare.com) needs no DNS. A list the user made is kept.
+#
+# Note: not in 97_alphawrt_ntp_server, because the SK-G7220 keeps its overlay
+# through an update, and a script that ran once stays deleted there. Whatever is
+# added to a script that is already out needs a file name of its own.
+
+case "$(uci -q get system.ntp.server)" in
+*162.159.200.*) ;;
+*openwrt.pool.ntp.org*)
+	uci -q add_list system.ntp.server=162.159.200.123
+	uci -q add_list system.ntp.server=162.159.200.1
+	uci -q commit system ;;
+esac
+exit 0

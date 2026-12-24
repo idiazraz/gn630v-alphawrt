@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# Up to 0.7.0 the voice network's zone let the provider's whole voice network
+# reach the box: SSH, the web pages. The phone service opens its own ports.
+# In a file of its own: a box reflashed with its files kept (from the stock web
+# page, the bootloader) doesn't run 90-alphawrt-voice a second time.
+for z in $(uci -q show firewall | sed -n "s/^firewall\.\([^.]*\)\.name='voice'$/\1/p"); do
+	[ "$(uci -q get firewall.$z.input)" = ACCEPT ] || continue
+	uci set firewall.$z.input=DROP
+	uci commit firewall
+done
+exit 0

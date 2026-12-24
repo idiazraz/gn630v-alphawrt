@@ -62,9 +62,11 @@ return baseclass.extend({
 		    mode = uci.get('alphawrt', 'setup', 'mode');
 
 		if (!mode)
-			mode = br ? 'bridge' : lan(wan) ? 'router' : 'combo';
+			mode = br ? 'bridge' : lan(wan) || wan == 'wan' ? 'router' : 'combo';
 
-		return [ mode, br ? L.toArray(br.ports).filter(lan)[0] : lan(wan) ? wan : null ];
+		if (mode == 'halfbridge')
+			return [ mode, uci.get('network', 'halfbridge', 'device') || null ];
+		return [ mode, br ? L.toArray(br.ports).filter(lan)[0] : lan(wan) || wan == 'wan' ? wan : null ];
 	},
 
 	portName: function(p) {
@@ -194,13 +196,17 @@ return baseclass.extend({
 		    thr = line.thr, RX_MIN = thr.rxMin, RX_LOW = thr.rxMin + 3, RX_MAX = thr.rxMax,
 		    /* BIP is judged by its rate against the OLT's alarms when the
 		     * frame count is known, else any BIP error counts */
-		    hard = e.hecu + e.lof + e.crc + (ber == null ? e.bip : 0),
+		    /* BIP covers every bit on the fibre: CRC errors with BIP clean
+		     * are not the fibre's fault (damaged upstream, or frames the
+		     * box could not decrypt, as the OMCC before kernel 0024) */
+		    crcOnly = ber != null && e.bip == 0 && e.hecu + e.lof == 0 && e.crc > 0,
+		    hard = e.hecu + e.lof + (crcOnly ? 0 : e.crc) + (ber == null ? e.bip : 0),
 		    light = this.fmtDbm(st.bosa_rx_power_nw), said = this.ispMessage(line),
 		    drops = this.recent(line, /Deactivate_ONU-ID/, 900).length;
 
 		if (mode == 'router')
 			return { level: 'ok', title: _('Fibre not used'),
-				text: _('In router mode the Internet comes in on a LAN port, so this box\'s fibre is idle.') };
+				text: _('In router mode this box\'s fibre isn\'t used.') };
 
 		if (st.state == 7)
 			return { level: 'bad', title: _('Stopped by the ISP'),
@@ -235,6 +241,10 @@ return baseclass.extend({
 				: { level: 'bad', title: _('Signal failing with good light'),
 					text: _('The bit error rate (%s) in the last 15 minutes is past the ISP\'s signal-fail alarm (1e-%d) although the light is normal (%s). That points to the ISP\'s side. Download the report and send it to the ISP.').format(this.fmtBer(ber), thr.sf, light) };
 
+		if (crcOnly)
+			return { level: 'warn', title: _('Clean fibre, frames failing their checksum'),
+				text: _('%d frames failed their checksum (CRC) in the last 15 minutes, but the fibre itself had no bit errors (BIP 0 over %d frames, light %s), so your fibre and connector are fine. The frames were damaged before the fibre or the box could not decode them. If it keeps happening after an update, download the report and send it to the ISP.').format(e.crc, e.frames, light) };
+
 		if (hard > 0)
 			return d < RX_LOW
 				? { level: 'bad', title: _('Line errors, weak light'),
@@ -263,6 +273,10 @@ return baseclass.extend({
 		if (mode != 'bridge' && !wanUp && said)
 			return { level: 'warn', title: _('Fibre OK, the ISP refused the login'),
 				text: _('The fibre is healthy, but the ISP\'s server turned the Internet login down at %s, saying: "%s". "Already logged in" clears by itself within a few minutes (the ISP still holds an older session) and the box keeps retrying; anything else usually means a wrong PPPoE username or password, or an account problem to raise with the ISP.').format(said[0], said[1]) };
+
+		if (mode != 'bridge' && !wanUp && uci.get('network', 'wan', 'proto') != 'pppoe')
+			return { level: 'warn', title: _('Fibre OK, no Internet address yet'),
+				text: _('The fibre is healthy, but the ISP has not given this box an address. This connection has no login, so check the Internet VLAN in Quick Setup. If it is right, the ISP may still have your old box on record: restart this box, or ask them to release it.') };
 
 		if (mode != 'bridge' && !wanUp)
 			return { level: 'warn', title: _('Fibre OK, Internet login failed'),

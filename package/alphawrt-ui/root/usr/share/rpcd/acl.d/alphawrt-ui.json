@@ -87,6 +87,9 @@
 				"alphawrt.traffic": [
 					"history",
 					"now"
+				],
+				"file": [
+					"read"
 				]
 			},
 			"uci": [
@@ -105,7 +108,12 @@
 			],
 			"cgi-io": [
 				"backup"
-			]
+			],
+			"file": {
+				"/etc/os-release": [
+					"read"
+				]
+			}
 		},
 		"write": {
 			"cgi-io": [
@@ -149,11 +157,15 @@
 					"apply",
 					"confirm",
 					"revert",
+					"rollback",
 					"changes"
 				],
 				"file": [
 					"exec",
 					"remove"
+				],
+				"rc": [
+					"init"
 				],
 				"system": [
 					"validate_firmware_image",

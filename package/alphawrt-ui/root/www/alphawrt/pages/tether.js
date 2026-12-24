@@ -54,7 +54,8 @@ export default {
 		const btn = h('button', { type: 'button', class: 'btn btn-primary', disabled: true, onclick: async () => {
 			btn.disabled = true;
 			const ok = await save(modeOps(pick), { what: 'Saving' }).catch(e => { toast('bad', e.message); return null; });
-			if (ok) { toast('ok', 'Saved'); redraw(); }
+			if (ok != null) toast(ok ? 'ok' : 'warn', ok ? 'Saved' : 'The box didn’t confirm the change, so it was undone.');
+			if (ok) redraw();
 			else btn.disabled = false;
 		} }, 'Save');
 		const picker = h('div', { class: 'space-y-3' }, MODES.map(([ v, t, x, tag ]) => modeCard(v, t, x, tag, saved, p => { pick = p; btn.disabled = p == saved; })));

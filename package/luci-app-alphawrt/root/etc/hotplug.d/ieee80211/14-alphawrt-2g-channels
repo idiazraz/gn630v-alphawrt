@@ -1,20 +1,23 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 Razman Zaidi
-# Automatic channel on 2.4 GHz picks from 1-13, once per box (new installs and
-# upgrades). wireless-regdb allows channel 14 in some countries (MY among
-# them), ACS may choose it, and hostapd can't start an 802.11g/n/ax/be AP
-# there: 2.4 GHz then stays off. A channel list the user set is left alone.
+# 2.4 GHz on "auto" picks channel 1, 6 or 11, the three that don't overlap.
+# Many devices sold for the US can't see 12 and 13. wireless-regdb allows 14 in
+# some countries (MY among them), but hostapd can't start an 802.11g/n/ax/be AP
+# there and 2.4 GHz stays off. Once per box, on new installs and upgrades. A
+# list the user set is kept; 1-13 is what this script itself wrote up to 0.7.0.
 
 [ "$ACTION" = add ] || exit 0
-[ "$(uci -q get wireless.alphawrt.ch2g)" = 1 ] && exit 0
+[ "$(uci -q get wireless.alphawrt.ch2g)" = 2 ] && exit 0
 uci -q show wireless | grep -q "=wifi-device$" || exit 0
 
 for radio in $(uci show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
 	[ "$(uci -q get wireless.$radio.band)" = 2g ] || continue
-	[ -n "$(uci -q get wireless.$radio.channels)" ] || uci set wireless.$radio.channels=1-13
+	case "$(uci -q get wireless.$radio.channels)" in
+	''|1-13) uci set wireless.$radio.channels='1 6 11' ;;
+	esac
 done
 
 uci -q get wireless.alphawrt >/dev/null || uci set wireless.alphawrt=alphawrt
-uci set wireless.alphawrt.ch2g=1
+uci set wireless.alphawrt.ch2g=2
 uci commit wireless

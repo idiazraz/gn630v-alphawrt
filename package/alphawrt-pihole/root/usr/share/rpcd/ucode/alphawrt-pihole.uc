@@ -32,8 +32,8 @@ const PRESETS = [
 	{ id: 'ultimate', name: 'Ultimate', domains: 248000, about: 'Strictest: expect broken sites.' }
 ];
 
-const DOMAIN = regexp('^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)+$');
-const MAC = regexp('^([0-9a-f]{2}:){5}[0-9a-f]{2}$');
+const DOMAIN = regexp('^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)+$', 's');
+const MAC = regexp('^([0-9a-f]{2}:){5}[0-9a-f]{2}$', 's');
 
 function q(s) {
 	return `'${replace(s, "'", "'\\''")}'`;

@@ -11,6 +11,19 @@ START=93
 USE_PROCD=1
 DIR=/var/etc/baresip
 MODS=/usr/lib/baresip/modules
+RTP=10000-20000
+
+# allow <proto> <ports>: let the provider's voice network reach these ports.
+# Its firewall zone is closed otherwise.
+allow() {
+	json_add_object ""
+	json_add_string type rule
+	json_add_string src voice
+	json_add_string proto "$1"
+	json_add_string dest_port "$2"
+	json_add_string target ACCEPT
+	json_close_object
+}
 
 start_service() {
 	config_load voice
@@ -25,6 +38,7 @@ start_service() {
 	{
 		echo "module_path $MODS"
 		echo "sip_listen 0.0.0.0:5060"
+		echo "rtp_ports $RTP"
 		# the voice VLAN's device, so SIP and RTP leave through it
 		[ -n "$vlan" ] && echo "net_interface $(uci -q get network.voice.device)"
 		echo "module_app account.so"
@@ -61,7 +75,20 @@ start_service() {
 	procd_set_param respawn
 	procd_set_param stdout 1
 	procd_set_param stderr 1
+	if [ -n "$vlan" ]; then
+		procd_open_data
+		json_add_array firewall
+		allow "tcp udp" 5060
+		allow udp $RTP
+		allow udp 68	# DHCP renewals
+		json_close_array
+		procd_close_data
+	fi
 	procd_close_instance
+}
+
+service_started() {
+	procd_set_config_changed firewall
 }
 
 service_triggers() {

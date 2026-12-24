@@ -7,7 +7,7 @@
  * rpcd object "tailscale"; the GN630V's flash is too small for it).
  */
 import { h, icon, badge, alert, card, rows, field, modal, toast, redraw } from '../lib/ui.js';
-import { call, maybe, uci, list } from '../lib/rpc.js';
+import { call, maybe, uci, list, natted, routerInFront } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 import { qrSvg } from '../lib/qr.js';
 
@@ -52,7 +52,7 @@ export default {
 	async render(main) {
 		await uci.load('network', 'firewall', 'alphawrt');
 
-		const wgInstalled = await maybe('luci.wireguard', 'getWgInstances').then(r => r !== null).catch(() => false);
+		const wgInstalled = await maybe('luci.wireguard', 'getWgInstances', {}, null) !== null;
 		const content = h('div', { class: 'grid gap-4 lg:grid-cols-2 items-start' });
 		main.append(h('h1', { class: 'text-2xl font-bold' }, 'VPN'),
 			h('p', { class: 'text-sm opacity-70' }, 'An encrypted tunnel back to your home network from anywhere.'),
@@ -76,14 +76,12 @@ export default {
 			]);
 
 			const wg = uci.get('network', 'wg0');
-			const isBridge = (uci.get('alphawrt', 'setup', 'mode') || 'bridge') == 'bridge';
+			const isBridge = uci.get('alphawrt', 'setup', 'mode') == 'bridge';
 
 			/* the endpoint: the WAN address when it's public, else the address this page was opened on */
 			const wanIp = ifDump?.interface?.find(i => i.interface == 'wan')?.['ipv4-address']?.[0]?.address;
 			let epHost = location.hostname;
-			if (wanIp && !/^192\.168\./.test(wanIp) && !/^10\./.test(wanIp) && !/^172\.(1[6-9]|2\d|3[01])\./.test(wanIp)) {
-				epHost = wanIp;
-			}
+			if (wanIp && !natted(wanIp)) epHost = wanIp;
 			const listenPort = wg?.listen_port || '51820';
 			const endpoint = `${epHost}:${listenPort}`;
 
@@ -96,6 +94,10 @@ export default {
 			content.replaceChildren(...[
 				isBridge && h('div', { class: 'lg:col-span-2' }, alert('off', 'Bridge mode: forward a port on your router',
 					`To reach this VPN from outside your home, forward ${listenPort} UDP on your main router to this box (192.168.100.1).`)),
+				!isBridge && wanIp && routerInFront(wanIp) && h('div', { class: 'lg:col-span-2' }, alert('off', 'Another router is in front of this box',
+					`To reach this VPN from outside your home, forward ${listenPort} UDP on that router to ${wanIp}.`)),
+				!isBridge && wanIp && natted(wanIp) && !routerInFront(wanIp) && h('div', { class: 'lg:col-span-2' }, alert('warn', 'This VPN can’t be reached from outside your home',
+					`Your provider gave this box ${wanIp}, an address that isn’t reachable from the internet (CGNAT). Ask your provider for a public IP address${ts?.status && ts.status != 'not_installed' ? ', or use Tailscale below, which works without one' : ''}.`)),
 				...(wg ? [ this.serverCard(wg, serverPub, endpoint), this.peersCard(serverPub, endpoint, instances?.wg0?.peers || []) ] : [ this.setupCard() ]),
 				ts?.status && ts.status != 'not_installed' && this.tailscaleCard(ts)
 			].filter(Boolean));
@@ -239,14 +241,11 @@ export default {
 		const psk = pskRes?.psk || '';
 
 		const peers = uci.sections('network', 'wireguard_wg0');
-		let nextOctet = 2;
-		for (const p of peers) {
-			for (const a of list(p.allowed_ips)) {
-				const m = /^10\.8\.0\.(\d+)/.exec(a);
-				if (m && +m[1] >= nextOctet) nextOctet = +m[1] + 1;
-			}
-		}
-		const clientIp = `10.8.0.${nextOctet}`;
+		const used = new Set(peers.flatMap(p => list(p.allowed_ips)).map(a => +/^10\.8\.0\.(\d+)/.exec(a)?.[1]));
+		let octet = 2;
+		while (used.has(octet)) octet++;
+		if (octet > 254) return toast('warn', 'The VPN is full (253 devices). Remove one first.');
+		const clientIp = `10.8.0.${octet}`;
 
 		const peerValues = {
 			description: desc,

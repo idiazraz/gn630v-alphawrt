@@ -10,6 +10,13 @@
 'require ui';
 'require dom';
 
+/* LuCI's E() reads a bare string as HTML. What the ISP's server sends (the log, errors)
+ * comes from outside this box, so here a string is always text. */
+var E = function(tag, attr, kids) {
+	var text = function(v) { return typeof(v) == 'string' ? [ v ] : v; };
+	return window.E(tag, text(attr), text(kids));
+};
+
 // Services > TR-069: the enable switch and settings, the settings in use and
 // where each came from, live status and the ACS exchange log.
 

@@ -93,7 +93,7 @@ Two web interfaces, one login. Switch with the link at the top right.
 * **Installs from the stock web UI.** The image is a valid stock-format (HDR2) bank image, so the stock upgrade page takes it as it is.
 * **Real board support**, not a generic EN7523 build: GN630V partition map, MAC from the bootloader env, MT7916 calibration from flash, MT7530 switch, LEDs, and the FORESEE SPI-NAND driver backported from mainline.
 * **Wi-Fi ready on first boot.** A fresh install broadcasts **AlphaWRT GN630V 2.4G** and **AlphaWRT GN630V 5G**, password `12345678` (WPA2/WPA3), with the country from the stock settings. Change them in Quick Setup. Each band gets its stock MAC, and 5 GHz runs at 160 MHz. Besides the guest network, the Wi-Fi page can add up to four more Wi-Fi names on your home network (multi-SSID), each with its own password, security and bands.
-* **Encrypted DNS by default.** dnsmasq serves the LAN and forwards to [dnsproxy](https://github.com/AdguardTeam/dnsproxy): DNS-over-QUIC and DNS-over-HTTPS (HTTP/3) upstreams, DNS-over-TLS fallback. To switch back to your ISP's DNS, pick **Internet provider's** under **Network > DNS servers** (or see `/etc/uci-defaults/95_alphawrt_dns`).
+* **Encrypted DNS by default.** dnsmasq serves the LAN and forwards to [dnsproxy](https://github.com/AdguardTeam/dnsproxy), which asks Google over DNS-over-HTTPS (HTTP/3), with Cloudflare and Quad9 as backup. To use your ISP's DNS or servers of your own, pick them under **Network > DNS servers**; an update keeps your choice.
 * **Flood protection for port forwards.** During a SYN flood on a forwarded port, the box answers connection attempts itself (SYN cookies) and passes only real clients to your device. Automatic by default; see [docs/FLOOD-PROTECTION.md](docs/FLOOD-PROTECTION.md).
 * **TR-069 for your ISP's app, read-only.** On by default. The box reports the fibre signal, optics temperature and connected devices to the ISP's management server, and refuses every change the ISP asks for (settings, firmware, reboots, resets). The VLAN and server come from the Quick Setup preset, the stock firmware, the ISP's OLT or DHCP. See [docs/TR-069.md](docs/TR-069.md).
 * **Quick Setup** (top bar, and the first page after the first login):
@@ -108,7 +108,7 @@ Two web interfaces, one login. Switch with the link at the top right.
 * **Its own LuCI theme**, `luci-theme-alphawrt`: follows the device's light/dark setting, works at phone width. Bootstrap stays installed as a fallback.
 
 ## Install
-From stock firmware, use only `*-tclinux-factory.bin` through the stock web UI. Use `*-sysupgrade.bin` only when upgrading a running AlphaWRT installation. Do not sysupgrade the stock firmware. Keep `tclinux` in the factory image name: the stock page rejects anything else. Details and recovery steps are in [docs/INSTALL.md](docs/INSTALL.md).
+From stock firmware, use only `*-tclinux-factory.bin` through the stock web UI. Keep `tclinux` in the file name: the stock page rejects anything else. Do not use `*-sysupgrade.bin` on the stock firmware. A box on AlphaWRT 0.7.0 or later updates with the same `*-tclinux-factory.bin` on its **System** page and keeps its settings; an older one needs `*-sysupgrade.bin` once. Details and recovery steps are in [docs/INSTALL.md](docs/INSTALL.md).
 
 After the reboot: http://192.168.1.1, user `root`, no password. The first login opens Quick Setup.
 
@@ -122,7 +122,7 @@ reboot
 
 ## Building
 ```sh
-./build.sh            # clones OpenWrt and the airoha_all kernel at the pinned commits, applies patches/ and kernel-patches/, builds
+./build.sh            # clones OpenWrt, the airoha branch and the airoha_all kernel at the pinned commits, applies the patches, builds
 ```
 Needs the [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem) and a case-sensitive filesystem. On macOS, use a case-sensitive APFS volume with GNU coreutils/findutils/sed/tar/grep/make ahead of the system tools. On Apple Silicon, OpenWrt can't build its own Go bootstrap, so install Go (`brew install go`) and add this to `openwrt/.config` before building:
 ```
@@ -136,6 +136,7 @@ The OpenNPU toolchain clones from a slow server; `tools/seed-src-mirror.sh` make
 | Path | |
 |---|---|
 | `patches/` | patches on the pinned OpenWrt tree: the GN630V board (dual bank, image, Wi-Fi/DNS defaults, xPON wiring) |
+| `base-kernel/` | the Linux 6.18 stable fixes, up to 6.18.68, for the pinned `airoha_all` kernel |
 | `kernel-patches/` | shared patches applied to the pinned `airoha_all` kernel (used by GN630V and SK-G7220) |
 | `feed-patches/` | small patches copied into OpenWrt package feeds (`giflib`, `baresip`) by `build.sh` |
 | `package/` | `alphawrt-ui` (Basic interface), `alphawrt-pihole`, `alphawrt-synproxy`, `alphawrt-voice`, `luci-app-alphawrt`, and `luci-theme-alphawrt`, copied into the tree as `package/alphawrt/` |

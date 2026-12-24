@@ -44,12 +44,13 @@ jobs:
 
   ui:
     # the Simple UI's compiled CSS matches its sources, and its line verdict
-    # passes its self-check
+    # and its saving pass their self-checks
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: package/alphawrt-ui/ui/build.sh --check
       - run: node package/alphawrt-ui/ui/check-line.mjs
+      - run: node package/alphawrt-ui/ui/check-save.mjs
 
   lint:
     # fast syntax checks for JS, shell scripts, and Python helpers

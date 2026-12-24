@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 05:43:09 +0000
+Subject: [PATCH] airoha: en7523: gn630v: attach the settings before formatting
+ them
+
+The boot hook formatted the data partition whenever its first flash block
+didn't start with "UBI#". That block can be blank with every setting still
+in the others: after a power cut while UBI was erasing it, or when it is a
+bad block, which wiped the settings on each boot. Attach first, which
+copes with both, and format only a partition that isn't UBI.
+
+The other way round, a power cut while the first boot was making the
+volume table left UBI that never attaches and was never formatted again:
+every restart lost the settings. The kernel says so when it attaches, and
+nothing can be read from such a partition, so format that too.
+
+Tested with nandsim: first boot over stock data, power cut with block 0
+blank, block 0 bad, power cut before and in the middle of the volume table.
+---
+ .../en7523/base-files/lib/preinit/79_alphawrt_ubi  | 16 ++++++++++------
+ 1 file changed, 10 insertions(+), 6 deletions(-)
+
+diff --git a/target/linux/airoha/en7523/base-files/lib/preinit/79_alphawrt_ubi b/target/linux/airoha/en7523/base-files/lib/preinit/79_alphawrt_ubi
+index 1aacb8bce3..91194c18c4 100644
+--- a/target/linux/airoha/en7523/base-files/lib/preinit/79_alphawrt_ubi
++++ b/target/linux/airoha/en7523/base-files/lib/preinit/79_alphawrt_ubi
+@@ -11,13 +11,17 @@ alphawrt_preinit_ubi() {
+ 	bank=$(alphawrt_bank) || return 0
+ 	data=$(alphawrt_part "$bank" data) || return 0
+ 
+-	# first boot in this bank (e.g. after the stock web upgrade): the data
+-	# partition still holds the tail of the old stock image, not UBI
+-	if alphawrt_is_ubi "$data"; then
+-		alphawrt_ubi_attach "$data" || return 0
+-	else
++	# Attach first, format only what isn't UBI (on the first boot in this bank,
++	# e.g. after the stock web upgrade, the data partition still holds the tail
++	# of the old stock image) or has lost its volume table (the power was cut
++	# while it was being made: nothing can be read from it any more). The first
++	# block alone says nothing: a power cut while UBI erases it, or a bad block
++	# there, leaves it blank with every setting still in the others.
++	alphawrt_ubi_attach "$data" || {
++		alphawrt_is_ubi "$data" &&
++			! dmesg | grep -q 'layout volume was not found\|volume tables are corrupted' && return 0
+ 		alphawrt_ubi_attach "$data" format || return 0
+-	fi
++	}
+ 	alphawrt_rootfs_data
+ 	return 0
+ }
+-- 
+2.53.0
+

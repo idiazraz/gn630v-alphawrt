@@ -42,7 +42,7 @@ function sysfs(path) {
 /* key=value lines -> object of numbers */
 function kv(text, into) {
 	for (let l in split(text ?? '', /[\n ]/)) {
-		let m = match(l, /^([a-z0-9_]+)=(-?[0-9]+)$/);
+		let m = match(l, /^([a-z0-9_]+)=(-?[0-9]+)$/s);
 		if (m)
 			into[m[1]] = +m[2];
 	}
@@ -99,12 +99,12 @@ function mib_list() {
 		return omci?.mib_list(0) ?? [];
 	let list = xpon.omci_mib_list(0) ?? [], origin = {}, rows = {};
 	for (let l in split(sysfs(OMCI + '/mib'), '\n')) {
-		let m = match(l, /^class=([0-9]+)\(.*\) entity=0x([0-9a-f]+) mask=0x[0-9a-f]+ origin=([0-9]+)$/);
+		let m = match(l, /^class=([0-9]+)\(.*\) entity=0x([0-9a-f]+) mask=0x[0-9a-f]+ origin=([0-9]+)$/s);
 		if (m)
 			origin[m[1] + ':' + hex(m[2])] = +m[3];
 	}
 	for (let l in split(sysfs(OMCI + '/ext_vlan'), '\n')) {
-		let m = match(l, /^entity=0x([0-9a-f]+) rule=([0-9a-f]{32})$/);
+		let m = match(l, /^entity=0x([0-9a-f]+) rule=([0-9a-f]{32})$/s);
 		if (m)
 			push(rows[hex(m[1])] ??= [], m[2]);
 	}
@@ -294,7 +294,7 @@ function kinds(uci) {
 	for (let v in [ 400, 140 ]) k[v] ??= 'voice';
 	k[209] ??= 'management';
 	/* the WAN's own VLAN wins: the OLT may provision another one */
-	let m = match(uci.get('network', 'wan', 'device') ?? '', /^pon0\.([0-9]+)$/);
+	let m = match(uci.get('network', 'wan', 'device') ?? '', /^pon0\.([0-9]+)$/s);
 	if (m) k[m[1]] = 'internet';
 	return k;
 }

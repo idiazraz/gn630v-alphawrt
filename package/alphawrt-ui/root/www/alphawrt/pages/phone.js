@@ -99,6 +99,8 @@ export default {
 				if (!/^\+?[0-9A-Za-z._-]+$/.test(val.user)) return toast('warn', 'Enter the phone number your provider gave you.');
 				if (!HOST.test(val.registrar)) return toast('warn', 'Enter the SIP server, like sip.provider.com.');
 				if (val.proxy && !HOST.test(val.proxy)) return toast('warn', 'The outbound proxy is a name or address, like 10.255.0.1.');
+				/* baresip ends both at the first of these */
+				if (/[;\s]/.test(val.password + val.auth_user)) return toast('warn', 'The password and login name can’t have a space or a semicolon (;) in them.');
 			}
 			if (!/^[\x20-\x7e]*$/.test(val.useragent) || /["\\]/.test(val.useragent)) return toast('warn', 'The user agent is plain text, without quotes.');
 			if (val.vlan && !(+val.vlan >= 1 && +val.vlan <= 4094)) return toast('warn', 'A VLAN is a number from 1 to 4094.');
@@ -116,8 +118,8 @@ export default {
 				if (val.vlan_prio > 0) vd.egress_qos_mapping = [ `0:${val.vlan_prio}` ];
 				if (dev) ops.push([ 'remove', 'network', 'voice_vlan' ]);
 				ops.push([ 'add', 'network', 'device', vd, 'voice_vlan' ]);
-				/* the provider's own voice network: let its calls in, nothing out to the LAN */
-				if (!zone) ops.push([ 'add', 'firewall', 'zone', { name: 'voice', network: [ 'voice' ], input: 'ACCEPT', output: 'ACCEPT', forward: 'REJECT' } ]);
+				/* closed: the phone service opens the ports calls come in on (init.d/alphawrt-voice) */
+				if (!zone) ops.push([ 'add', 'firewall', 'zone', { name: 'voice', network: [ 'voice' ], input: 'DROP', output: 'ACCEPT', forward: 'REJECT' } ]);
 			} else {
 				if (iface) ops.push([ 'remove', 'network', 'voice' ]);
 				if (dev) ops.push([ 'remove', 'network', 'voice_vlan' ]);

@@ -8,7 +8,8 @@
  *            APs (last report, online, which box each hangs off) and the APs
  *            waiting for approval. AP mode: how this box's agent is doing.
  *   approve  { id }       let a waiting AP join
- *   forget   { id }       drop an AP; it shows up as waiting again
+ *   forget   { id }       drop an AP; it shows up as waiting again, on a
+ *            cable too, until it is approved or autoapprove is switched on
  *   set      { enabled, autoapprove, ft }  answer APs at all; approve cabled
  *            APs by themselves; fast roaming (802.11r) with APs
  *   pair     open the 120 s pairing window (same as holding WPS 5 s)
@@ -45,7 +46,7 @@ function status(ubus) {
 	let aps = [], now = time();
 	c.foreach('alphawrt', 'meshpeer', s => {
 		let r = read(`${DIR}/${key(s.id)}.json`) || { id: s.id, name: s.name };
-		push(aps, { ...r, name: r.name || s.name, online: r.seen > now - ONLINE, via: ports[s.id], speedtest: read(`${DIR}/speed-${key(s.id)}.json`) });
+		push(aps, { ...r, air: null, name: r.name || s.name, online: r.seen > now - ONLINE, via: ports[s.id], speedtest: read(`${DIR}/speed-${key(s.id)}.json`) });
 	});
 	/* daisy chain: an AP hangs off the closest AP that sees it on a wired port */
 	for (let b in aps) {
@@ -57,12 +58,13 @@ function status(ubus) {
 	let pending = [];
 	for (let f in lsdir(DIR + '/pending') || []) {
 		let p = read(`${DIR}/pending/${f}`);
-		if (p?.seen > now - 300) push(pending, { id: p.id, name: p.name, model: p.model, addr: p.addr });
+		/* not at once: an access point first has to report who is on its Wi-Fi */
+		if (p?.seen > now - 300 && now - p.since >= 30 && !mesh.on_air(p.mac)) push(pending, { id: p.id, name: p.name, model: p.model, addr: p.addr });
 	}
 	let st = { role: 'main', mode, name: trim(readfile('/proc/sys/kernel/hostname') || ''), enabled: c.get('alphawrt', 'mesh', 'enabled') != '0',
 		autoapprove: c.get('alphawrt', 'mesh', 'autoapprove') != '0', ft: c.get('alphawrt', 'mesh', 'ft') != '0', pair: mesh.pair_left(),
 		wan: dev && wan.up ? { dev, rate: mesh.port_rate(dev) } : null,
-		clients: mesh.clients(ubus), aps, pending };
+		clients: mesh.clients(ubus), aps, pending, old: +(readfile(DIR + '/old') || 0) > now - 300 };
 	mesh.save_rates();
 	return st;
 }
@@ -95,12 +97,13 @@ return {
 				let id = lc(req.args.id || '');
 				if (!match(id, mesh.MAC)) return { ok: false };
 				let p = read(`${DIR}/pending/${key(id)}.json`), c = cursor();
-				if (!p?.token) return { ok: false };
+				if (!p?.token || mesh.on_air(p.mac)) return { ok: false };
 				let s = 'ap_' + key(id);
 				c.set('alphawrt', s, 'meshpeer');
 				c.set('alphawrt', s, 'id', id);
 				c.set('alphawrt', s, 'token', p.token);
 				p.name && c.set('alphawrt', s, 'name', p.name);
+				mesh.forgot(c, id, false);
 				c.commit('alphawrt');
 				mesh.kick();
 				unlink(`${DIR}/pending/${key(id)}.json`);
@@ -112,7 +115,7 @@ return {
 			call: function(req) {
 				let id = lc(req.args.id || ''), c = cursor(), s;
 				if (!match(id, mesh.MAC)) return { ok: false };
-				if ((s = peer(c, id))) { c.delete('alphawrt', s); c.commit('alphawrt'); mesh.kick(); }
+				if ((s = peer(c, id))) { c.delete('alphawrt', s); mesh.forgot(c, id, true); c.commit('alphawrt'); mesh.kick(); }
 				unlink(`${DIR}/${key(id)}.json`);
 				unlink(`${DIR}/pending/${key(id)}.json`);
 				return { ok: true };
@@ -125,6 +128,7 @@ return {
 				c.get('alphawrt', 'mesh') || c.set('alphawrt', 'mesh', 'mesh');
 				for (let k in [ 'enabled', 'autoapprove', 'ft' ])
 					if (req.args[k] != null) c.set('alphawrt', 'mesh', k, req.args[k] ? '1' : '0');
+				if (req.args.autoapprove) c.delete('alphawrt', 'mesh', 'forgot');
 				c.commit('alphawrt');
 				mesh.kick();
 				return { ok: true };

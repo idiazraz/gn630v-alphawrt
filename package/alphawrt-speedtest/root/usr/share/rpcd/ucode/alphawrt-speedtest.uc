@@ -14,7 +14,10 @@ import { readfile, writefile, stat, unlink, popen } from 'fs';
 
 const OUT = '/tmp/alphawrt-speedtest.json', LIST = '/tmp/alphawrt-speedtest-servers.json';
 const URL = 'https://www.speedtest.net/api/js/servers?engine=js&limit=10';
-const HOST = /^[A-Za-z0-9.-]+:[0-9]{1,5}$/;
+const HOST = /^[A-Za-z0-9.-]+:[0-9]{1,5}$/s;
+/* Note: these go on a command line. OpenWrt 25.12's ucode reads the s flag the
+ * other way round, and a line break would get past it: no speed test there. */
+if (match("a:1\nb", HOST)) die('alphawrt-speedtest needs a newer ucode');
 
 function sh(cmd) {
 	const p = popen(cmd);
@@ -29,8 +32,12 @@ const running = () => !!sh('pidof alphawrt-speedtest');
 function servers() {
 	const st = stat(LIST);
 	if (!st || time() - st.mtime > 3600) {
-		const raw = sh(`uclient-fetch -q -T 10 -O - '${URL}' 2>/dev/null`);
-		const list = raw ? json(raw) : null;
+		/* rpcd serves one call at a time: every page waits for this fetch, so
+		 * don't start it without a default route, and keep it short */
+		if (!match(readfile('/proc/net/route') ?? '', /^[^\t]+\t00000000\t/)) return null;
+		const raw = sh(`uclient-fetch -q -T 5 -O - '${URL}' 2>/dev/null`);
+		let list = null;
+		try { list = json(raw); } catch (e) {}	// a login page (hotel, captive portal) isn't JSON
 		if (type(list) != 'array' || !length(list)) return null;
 		writefile(LIST, sprintf('%J', map(filter(list, s => match(s.host, HOST)), s => ({
 			id: s.id, host: s.host, sponsor: s.sponsor, name: s.name, country: s.country, distance: s.distance
@@ -51,7 +58,7 @@ const methods = {
 		call: function(req) {
 			if (running()) return { error: 'A speed test is already running.' };
 			const list = servers();
-			if (!list) return { error: 'Couldn’t reach Speedtest.net. Check that the internet is connected.' };
+			if (!length(list)) return { error: 'Couldn’t reach Speedtest.net. Check that the internet is connected.' };
 			const host = req.args?.host;
 			const hosts = host ? [ host ] : map(slice(list, 0, 5), s => s.host);
 			for (let h in hosts)

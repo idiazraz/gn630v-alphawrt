@@ -1,0 +1,1031 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] airoha: fit the airoha branch to OpenWrt main of 2026-12-22
+
+build.sh moves the airoha commits onto a newer OpenWrt main than the one
+they were written on. What needs a hand after that:
+
+- gzip is libdeflate-gzip in main now, the image rules follow
+- the AN7589 subtarget and load address of main stay in
+- linux-firmware takes its licences from WHENCE, not from an argument
+- four mt76 patches fit the 2026-12-17 driver: NPU offload for MT7915, the
+  MT7603 beacon stall, the station hold (the flag is upstream now) and WED
+---
+ package/firmware/linux-firmware/airoha.mk     |   2 +-
+ ...1-mt7915-add-support-for-NPU-offload.patch | 103 ++++-----
+ ...mt7603-recover-repeated-beacon-stall.patch |  10 +-
+ ...-a-driver-hold-a-station-s-tx-queues.patch |  29 +--
+ .../mt76/patches/170-mt76-airoha-wed.patch    | 200 +++++++++---------
+ target/linux/airoha/Makefile                  |   2 +-
+ target/linux/airoha/image/Makefile            |  11 +-
+ target/linux/airoha/image/an7581.mk           |   8 +-
+ 8 files changed, 166 insertions(+), 199 deletions(-)
+
+diff --git a/package/firmware/linux-firmware/airoha.mk b/package/firmware/linux-firmware/airoha.mk
+index e379cf3bb1..8ecc82b53f 100644
+--- a/package/firmware/linux-firmware/airoha.mk
++++ b/package/firmware/linux-firmware/airoha.mk
+@@ -17,7 +17,7 @@ endef
+ $(eval $(call BuildPackage,airoha-en8811h-firmware))
+ 
+ 
+-Package/airoha-an7581-npu-firmware = $(call Package/firmware-default,Airoha AN7581+MT7992 NPU firmware,,LICENSE.airoha)
++Package/airoha-an7581-npu-firmware = $(call Package/firmware-default,Airoha AN7581+MT7992 NPU firmware)
+ define Package/airoha-an7581-npu-firmware/install
+ 	$(INSTALL_DIR) $(1)/lib/firmware/airoha
+ 	$(CP) \
+diff --git a/package/kernel/mt76/patches/0301-mt7915-add-support-for-NPU-offload.patch b/package/kernel/mt76/patches/0301-mt7915-add-support-for-NPU-offload.patch
+index 3003233649..28810f57a7 100644
+--- a/package/kernel/mt76/patches/0301-mt7915-add-support-for-NPU-offload.patch
++++ b/package/kernel/mt76/patches/0301-mt7915-add-support-for-NPU-offload.patch
+@@ -5,25 +5,11 @@ Subject: [PATCH 301/301] mt7915: add support for NPU offload
+ 
+ Signed-off-by: Matheus Sampaio Queiroga <srherobrine20@gmail.com>
+ ---
+- mac80211.c       |   6 +-
+- mt7915/Kconfig   |   7 +
+- mt7915/Makefile  |   2 +
+- mt7915/debugfs.c |   1 +
+- mt7915/dma.c     |  69 +++--
+- mt7915/mac.c     |   3 +
+- mt7915/main.c    |  79 ++++-
+- mt7915/mt7915.h  |  72 +++++
+- mt7915/npu.c     | 772 +++++++++++++++++++++++++++++++++++++++++++++++
+- mt7915/pci.c     |   1 +
+- npu.c            |   3 +
+- 11 files changed, 993 insertions(+), 22 deletions(-)
+- create mode 100644 mt7915/npu.c
+-
+ diff --git a/mac80211.c b/mac80211.c
+-index eb22604c..af2e47af 100644
++index a40129ba..cfe03a5c 100644
+ --- a/mac80211.c
+ +++ b/mac80211.c
+-@@ -1334,6 +1334,8 @@ mt76_check_ccmp_pn(struct sk_buff *skb)
++@@ -1548,6 +1548,8 @@ void mt76_check_ccmp_pn(struct sk_buff *skb)
+  
+  	if (!(status->flag & RX_FLAG_DECRYPTED))
+  		return;
+@@ -32,7 +18,7 @@ index eb22604c..af2e47af 100644
+  
+  	if (status->flag & RX_FLAG_ONLY_MONITOR)
+  		return;
+-@@ -1597,6 +1599,7 @@ void mt76_rx_complete(struct mt76_dev *dev, struct sk_buff_head *frames,
++@@ -1845,6 +1847,7 @@ void mt76_rx_complete(struct mt76_dev *dev, struct sk_buff_head *frames,
+  void mt76_rx_poll_complete(struct mt76_dev *dev, enum mt76_rxq_id q,
+  			   struct napi_struct *napi)
+  {
+@@ -40,16 +26,16 @@ index eb22604c..af2e47af 100644
+  	struct sk_buff_head frames;
+  	struct sk_buff *skb;
+  
+-@@ -1604,7 +1607,8 @@ void mt76_rx_poll_complete(struct mt76_dev *dev, enum mt76_rxq_id q,
++@@ -1852,7 +1855,8 @@ void mt76_rx_poll_complete(struct mt76_dev *dev, enum mt76_rxq_id q,
+  
+  	while ((skb = __skb_dequeue(&dev->rx_skb[q])) != NULL) {
+  		mt76_check_sta(dev, skb);
+--		if (mtk_wed_device_active(&dev->mmio.wed) ||
++-		if ((mt76_is_mmio(dev) &&
+ +		if (npu_rx_reordered ||
+-+		    mtk_wed_device_active(&dev->mmio.wed) ||
+++		    (mt76_is_mmio(dev) &&
++ 		     mtk_wed_device_active(&dev->mmio.wed) &&
++ 		     mtk_wed_get_rx_capa(&dev->mmio.wed)) ||
+  		    mt76_npu_device_active(dev))
+- 			__skb_queue_tail(&frames, skb);
+- 		else
+ diff --git a/mt7915/Kconfig b/mt7915/Kconfig
+ index c24be822..14c0e9cc 100644
+ --- a/mt7915/Kconfig
+@@ -76,10 +62,10 @@ index 7ea5b05c..d56a8937 100644
+ +
+ +mt7915e-$(CONFIG_MT7915_NPU) += npu.o
+ diff --git a/mt7915/debugfs.c b/mt7915/debugfs.c
+-index 7e561a47..41f46868 100644
++index 246c245f..a7faea67 100644
+ --- a/mt7915/debugfs.c
+ +++ b/mt7915/debugfs.c
+-@@ -1308,6 +1308,7 @@ int mt7915_init_debugfs(struct mt7915_phy *phy)
++@@ -1265,6 +1265,7 @@ int mt7915_init_debugfs(struct mt7915_phy *phy)
+  	struct dentry *dir;
+  
+  	dir = mt76_register_debugfs_fops(phy->mt76, NULL);
+@@ -236,10 +222,10 @@ index 60dc1963..4eb7db85 100644
+  	mt76_dma_cleanup(&dev->mt76);
+  }
+ diff --git a/mt7915/mac.c b/mt7915/mac.c
+-index 06cddffa..5c4de49f 100644
++index 79a00eae..12ff152c 100644
+ --- a/mt7915/mac.c
+ +++ b/mt7915/mac.c
+-@@ -1083,6 +1083,9 @@ void mt7915_queue_rx_skb(struct mt76_dev *mdev, enum mt76_rxq_id q,
++@@ -1110,6 +1110,9 @@ void mt7915_queue_rx_skb(struct mt76_dev *mdev, enum mt76_rxq_id q,
+  		break;
+  	case PKT_TYPE_NORMAL:
+  		if (!mt7915_mac_fill_rx(dev, skb, q, info)) {
+@@ -250,10 +236,10 @@ index 06cddffa..5c4de49f 100644
+  			return;
+  		}
+ diff --git a/mt7915/main.c b/mt7915/main.c
+-index e8e4d050..81575518 100644
++index c04eca06..85d0ecea 100644
+ --- a/mt7915/main.c
+ +++ b/mt7915/main.c
+-@@ -377,7 +377,7 @@ static int mt7915_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
++@@ -412,7 +412,7 @@ static int mt7915_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+  	struct mt76_wcid *wcid = &msta->wcid;
+  	u8 *wcid_keyidx = &wcid->hw_key_idx;
+  	int idx = key->keyidx;
+@@ -262,7 +248,7 @@ index e8e4d050..81575518 100644
+  
+  	if (sta && !wcid->sta) {
+  		if (cmd != SET_KEY)
+-@@ -417,6 +417,29 @@ static int mt7915_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
++@@ -452,6 +452,29 @@ static int mt7915_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+  
+  	mutex_lock(&dev->mt76.mutex);
+  
+@@ -292,16 +278,16 @@ index e8e4d050..81575518 100644
+  	if (cmd == SET_KEY && !sta && !mvif->mt76.cipher) {
+  		mvif->mt76.cipher = mt76_connac_mcu_get_cipher(key->cipher);
+  		mt7915_mcu_add_bss_info(phy, vif, true);
+-@@ -766,7 +789,7 @@ int mt7915_mac_sta_add(struct mt76_dev *mdev, struct ieee80211_vif *vif,
++@@ -820,7 +843,7 @@ int mt7915_mac_sta_add(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+  	struct mt7915_sta *msta = (struct mt7915_sta *)sta->drv_priv;
+  	struct mt7915_vif *mvif = (struct mt7915_vif *)vif->drv_priv;
+  	bool ext_phy = mvif->phy != &dev->phy;
+--	int idx;
+-+	int idx, err;
++-	int idx = -1;
+++	int idx = -1, err;
+  
+- 	if (mtk_wed_device_active(&dev->mt76.mmio.wed) &&
+- 	    !is_mt7915(&dev->mt76) &&
+-@@ -779,6 +802,12 @@ int mt7915_mac_sta_add(struct mt76_dev *mdev, struct ieee80211_vif *vif,
++ 	if (mt7915_wed_wds_active(dev) &&
++ 	    test_bit(MT_WCID_FLAG_4ADDR, &msta->wcid.flags))
++@@ -830,6 +853,12 @@ int mt7915_mac_sta_add(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+  	if (idx < 0)
+  		return -ENOSPC;
+  
+@@ -314,20 +300,7 @@ index e8e4d050..81575518 100644
+  	INIT_LIST_HEAD(&msta->rc_list);
+  	INIT_LIST_HEAD(&msta->wcid.poll_list);
+  	msta->vif = mvif;
+-@@ -909,6 +938,12 @@ void mt7915_mac_sta_remove(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+- {
+- 	struct mt7915_dev *dev = container_of(mdev, struct mt7915_dev, mt76);
+- 	struct mt7915_sta *msta = (struct mt7915_sta *)sta->drv_priv;
+-+	int err;
+-+
+-+	err = mt7915_npu_sta_clear(dev, msta->vif->phy->mt76->band_idx,
+-+				   msta->wcid.idx);
+-+	if (err)
+-+		dev_warn(mdev->dev, "NPU station cleanup failed: %d\n", err);
+- 
+- 	mt7915_mac_wtbl_update(dev, msta->wcid.idx,
+- 			       MT_WTBL_UPDATE_ADM_COUNT_CLEAR);
+-@@ -988,10 +1023,23 @@ mt7915_ampdu_action(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
++@@ -1141,10 +1170,23 @@ mt7915_ampdu_action(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+  		mt76_rx_aggr_start(&dev->mt76, &msta->wcid, tid, ssn,
+  				   params->buf_size);
+  		ret = mt7915_mcu_add_rx_ba(dev, params, true);
+@@ -352,7 +325,20 @@ index e8e4d050..81575518 100644
+  		break;
+  	case IEEE80211_AMPDU_TX_OPERATIONAL:
+  		mtxq->aggr = true;
+-@@ -1853,6 +1901,29 @@ mt7915_reconfig_complete(struct ieee80211_hw *hw,
++@@ -1429,6 +1471,12 @@ static void mt7915_sta_rc_update(struct ieee80211_hw *hw,
++ 	struct mt7915_phy *phy = mt7915_hw_phy(hw);
++ 	struct mt7915_dev *dev = phy->dev;
++ 	struct mt7915_sta *msta = (struct mt7915_sta *)sta->drv_priv;
+++	int err;
+++
+++	err = mt7915_npu_sta_clear(dev, msta->vif->phy->mt76->band_idx,
+++				   msta->wcid.idx);
+++	if (err)
+++		dev_warn(mdev->dev, "NPU station cleanup failed: %d\n", err);
++ 
++ 	if (!msta->wcid.sta)
++ 		return;
++@@ -2141,6 +2189,29 @@ mt7915_reconfig_complete(struct ieee80211_hw *hw,
+  				     MT7915_WATCHDOG_TIME);
+  }
+  
+@@ -382,7 +368,7 @@ index e8e4d050..81575518 100644
+  const struct ieee80211_ops mt7915_ops = {
+  	.add_chanctx = ieee80211_emulate_add_chanctx,
+  	.remove_chanctx = ieee80211_emulate_remove_chanctx,
+-@@ -1869,7 +1940,7 @@ const struct ieee80211_ops mt7915_ops = {
++@@ -2157,7 +2228,7 @@ const struct ieee80211_ops mt7915_ops = {
+  	.bss_info_changed = mt7915_bss_info_changed,
+  	.start_ap = mt7915_start_ap,
+  	.stop_ap = mt7915_stop_ap,
+@@ -392,10 +378,10 @@ index e8e4d050..81575518 100644
+  	.link_sta_rc_update = mt7915_sta_rc_update,
+  	.set_key = mt7915_set_key,
+ diff --git a/mt7915/mt7915.h b/mt7915/mt7915.h
+-index 7ee9bed8..936f1be1 100644
++index 68cdeb9c..507c5e53 100644
+ --- a/mt7915/mt7915.h
+ +++ b/mt7915/mt7915.h
+-@@ -146,6 +146,7 @@ enum vow_drr_ctrl_id {
++@@ -146,6 +146,7 @@ DECLARE_EWMA(avg_signal, 10, 8)
+  
+  struct mt7915_sta {
+  	struct mt76_wcid wcid; /* must be first */
+@@ -403,7 +389,7 @@ index 7ee9bed8..936f1be1 100644
+  
+  	struct mt7915_vif *vif;
+  
+-@@ -261,6 +262,8 @@ struct mt7915_dev {
++@@ -271,6 +272,8 @@ struct mt7915_dev {
+  		struct mt76_phy mphy;
+  	};
+  
+@@ -412,7 +398,7 @@ index 7ee9bed8..936f1be1 100644
+  	struct mt7915_hif *hif2;
+  	struct mt7915_reg_desc reg;
+  	u8 q_id[MT7915_MAX_QUEUE];
+-@@ -580,8 +583,77 @@ int mt7915_mcu_fw_dbg_ctrl(struct mt7915_dev *dev, u32 module, u8 level);
++@@ -611,8 +614,77 @@ int mt7915_mcu_fw_debug_set(struct mt7915_dev *dev, u8 type, bool load);
+  void mt7915_mcu_rx_event(struct mt7915_dev *dev, struct sk_buff *skb);
+  void mt7915_mcu_exit(struct mt7915_dev *dev);
+  
+@@ -1281,10 +1267,10 @@ index 8007e620..3741160c 100644
+  
+  	return ret;
+ diff --git a/npu.c b/npu.c
+-index dd954df9..da3515a0 100644
++index bacc11a0..da38dcc7 100644
+ --- a/npu.c
+ +++ b/npu.c
+-@@ -443,6 +443,9 @@ int mt76_npu_init(struct mt76_dev *dev, phys_addr_t phy_addr, int type)
++@@ -480,6 +480,9 @@ int mt76_npu_init(struct mt76_dev *dev, phys_addr_t phy_addr, int type)
+  	struct airoha_npu *npu;
+  	int err = 0;
+  
+@@ -1294,6 +1280,3 @@ index dd954df9..da3515a0 100644
+  	mutex_lock(&dev->mutex);
+  
+  	npu = airoha_npu_get(dev->dev);
+--- 
+-2.56.1
+-
+diff --git a/package/kernel/mt76/patches/110-mt7603-recover-repeated-beacon-stall.patch b/package/kernel/mt76/patches/110-mt7603-recover-repeated-beacon-stall.patch
+index 17a0c3661d..3e4ebe0aaf 100644
+--- a/package/kernel/mt76/patches/110-mt7603-recover-repeated-beacon-stall.patch
++++ b/package/kernel/mt76/patches/110-mt7603-recover-repeated-beacon-stall.patch
+@@ -5,16 +5,18 @@ The light reset cannot always drain a leaked beacon token.  If the beacon
+ stall recurs, use the existing full PSE reset path while DMA is stopped.
+ 
+ Signed-off-by: Cristian Papa <pcristian292@gmail.com>
++diff --git a/mt7603/mac.c b/mt7603/mac.c
++index a1a2aa5b..bb8f417a 100644
+ --- a/mt7603/mac.c
+ +++ b/mt7603/mac.c
+-@@ -1455,7 +1455,9 @@ static void mt7603_mac_work(struct work
+- 	}
++@@ -1489,7 +1489,9 @@ static void mt7603_mac_watchdog_reset(struct mt7603_dev *dev)
+  
+- 	if (dev->reset_cause[RESET_CAUSE_RESET_FAILED] ||
++ 	if (dev->failed_pse_reset_attempts ||
++ 	    dev->cur_reset_cause == RESET_CAUSE_BCAST_TXS_TIMEOUT ||
+ -	    dev->cur_reset_cause == RESET_CAUSE_RX_PSE_BUSY)
+ +	    dev->cur_reset_cause == RESET_CAUSE_RX_PSE_BUSY ||
+ +	    (dev->cur_reset_cause == RESET_CAUSE_BEACON_STUCK &&
+ +	     dev->reset_cause[RESET_CAUSE_BEACON_STUCK] >= 2))
+  		mt7603_pse_reset(dev);
+  
+- 	if (!dev->reset_cause[RESET_CAUSE_RESET_FAILED]) {
++ 	if (!dev->failed_pse_reset_attempts) {
+diff --git a/package/kernel/mt76/patches/161-mt76-let-a-driver-hold-a-station-s-tx-queues.patch b/package/kernel/mt76/patches/161-mt76-let-a-driver-hold-a-station-s-tx-queues.patch
+index 46eefdf52b..1f74dc51e6 100644
+--- a/package/kernel/mt76/patches/161-mt76-let-a-driver-hold-a-station-s-tx-queues.patch
++++ b/package/kernel/mt76/patches/161-mt76-let-a-driver-hold-a-station-s-tx-queues.patch
+@@ -17,27 +17,11 @@ No functional change for drivers that do not set the flag.
+ 
+ Assisted-by: LLM
+ ---
+- mt76.h | 1 +
+- tx.c   | 7 +++++++
+- 2 files changed, 8 insertions(+)
+-
+-diff --git a/mt76.h b/mt76.h
+-index 1d8da72..b5c5c1c 100644
+---- a/mt76.h
+-+++ b/mt76.h
+-@@ -370,6 +370,7 @@ enum mt76_wcid_flags {
+- 	MT_WCID_FLAG_4ADDR,
+- 	MT_WCID_FLAG_HDR_TRANS,
+- 	MT_WCID_FLAG_TDLS_PEER,
+-+	MT_WCID_FLAG_TX_HOLD,
+- };
+- 
+- #define MT76_N_WCIDS 1088
+ diff --git a/tx.c b/tx.c
+-index 963fcaf..5d42004 100644
++index ed073b98..ecba382b 100644
+ --- a/tx.c
+ +++ b/tx.c
+-@@ -538,6 +538,10 @@ mt76_txq_send_burst(struct mt76_phy *phy, struct mt76_queue *q,
++@@ -632,6 +632,10 @@ mt76_txq_send_burst(struct mt76_phy *phy, struct mt76_queue *q,
+  		if (stop || mt76_txq_stopped(q))
+  			break;
+  
+@@ -48,9 +32,9 @@ index 963fcaf..5d42004 100644
+  		skb = mt76_txq_dequeue(phy, mtxq);
+  		if (!skb)
+  			break;
+-@@ -622,6 +626,9 @@ mt76_txq_schedule_list(struct mt76_phy *phy, enum mt76_txq_id qid)
+- 		if (atomic_read(&mt76_wcid_primary(wcid)->non_aql_packets) >=
+- 		    MT_MAX_NON_AQL_PKT)
++@@ -691,6 +695,9 @@ mt76_txq_schedule_list(struct mt76_phy *phy, enum mt76_txq_id qid)
++ 
++ 		if (mt76_wcid_tx_held(wcid))
+  			continue;
+ +		/* The driver schedules the queues again when it lifts the hold. */
+ +		if (test_bit(MT_WCID_FLAG_TX_HOLD, &wcid->flags))
+@@ -58,6 +42,3 @@ index 963fcaf..5d42004 100644
+  		if (dev->queue_ops->tx_cleanup &&
+  		    q->queued + 2 * MT_TXQ_FREE_THR >= q->ndesc) {
+  			dev->queue_ops->tx_cleanup(dev, q, false);
+--- 
+-2.47.3
+-
+diff --git a/package/kernel/mt76/patches/170-mt76-airoha-wed.patch b/package/kernel/mt76/patches/170-mt76-airoha-wed.patch
+index 036bf77929..3f61c15216 100644
+--- a/package/kernel/mt76/patches/170-mt76-airoha-wed.patch
++++ b/package/kernel/mt76/patches/170-mt76-airoha-wed.patch
+@@ -9,19 +9,19 @@ hardware.
+ Signed-off-by: Matheus Sampaio Queiroga <srherobrine20@gmail.com>
+ ---
+ diff --git a/dma.c b/dma.c
+-index d202d707..1c8a7886 100644
++index f93e676c..552bd4f9 100644
+ --- a/dma.c
+ +++ b/dma.c
+-@@ -547,7 +547,7 @@ mt76_dma_get_buf(struct mt76_dev *dev, struct mt76_queue *q, int idx,
++@@ -549,7 +549,7 @@ mt76_dma_get_buf(struct mt76_dev *dev, struct mt76_queue *q, int idx,
+  		t->ptr = NULL;
+-
++ 
+  		mt76_put_rxwi(dev, t);
+ -#ifdef CONFIG_NET_MEDIATEK_SOC_WED
+ +#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) || IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+  		/* the WO MCU owns the RX path only on WED v2, on newer
+  		 * versions this buf1 bit carries no drop information
+  		 */
+-@@ -613,7 +613,7 @@ mt76_dma_dequeue(struct mt76_dev *dev, struct mt76_queue *q, bool flush,
++@@ -615,7 +615,7 @@ mt76_dma_dequeue(struct mt76_dev *dev, struct mt76_queue *q, bool flush,
+  			q->desc[idx].ctrl |= cpu_to_le32(MT_DMA_CTL_DMA_DONE);
+  		else if (!(q->desc[idx].ctrl & cpu_to_le32(MT_DMA_CTL_DMA_DONE)))
+  			return NULL;
+@@ -30,9 +30,9 @@ index d202d707..1c8a7886 100644
+  		/* on WED v3 the M_DONE bit signals that WED is done reading
+  		 * the txfree descriptor; WED v2 does not set it
+  		 */
+-@@ -1024,7 +1024,8 @@ mt76_dma_rx_process(struct mt76_dev *dev, struct mt76_queue *q, int budget)
++@@ -1027,7 +1027,8 @@ mt76_dma_rx_process(struct mt76_dev *dev, struct mt76_queue *q, int budget)
+  	bool more;
+-
++ 
+  	if ((q->flags & MT_QFLAG_WED_RRO_EN) ||
+ -	    (IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) &&
+ +	    ((IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) ||
+@@ -52,7 +52,7 @@ index 7694764f..e5ff22eb 100644
+ +#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) || IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+  	if (q->flags & MT_QFLAG_WED) {
+  		*val = mtk_wed_device_reg_read(q->wed, q->wed_regs + offset);
+-
++ 
+ @@ -79,7 +79,7 @@ mt76_dma_handle_read(struct mt76_queue *q, u32 offset, u32 *val)
+  static inline bool
+  mt76_dma_handle_write(struct mt76_queue *q, u32 offset, u32 val)
+@@ -61,22 +61,22 @@ index 7694764f..e5ff22eb 100644
+ +#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) || IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+  	if (q->flags & MT_QFLAG_WED) {
+  		mtk_wed_device_reg_write(q->wed, q->wed_regs + offset, val);
+-
++ 
+ diff --git a/mt76.h b/mt76.h
+-index d9a26ab8..14bb5ec7 100644
++index 8459ffb2..84ad7cc0 100644
+ --- a/mt76.h
+ +++ b/mt76.h
+-@@ -1261,7 +1261,7 @@ void mt76_wed_dma_reset(struct mt76_dev *dev);
++@@ -1365,7 +1365,7 @@ void mt76_wed_dma_reset(struct mt76_dev *dev);
+  int mt76_wed_net_setup_tc(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+  			  struct net_device *netdev, enum tc_setup_type type,
+  			  void *type_data);
+ -#ifdef CONFIG_NET_MEDIATEK_SOC_WED
+ +#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) || IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+  u32 mt76_wed_init_rx_buf(struct mtk_wed_device *wed, int size);
+- int mt76_wed_offload_enable(struct mtk_wed_device *wed);
+- int mt76_wed_dma_setup(struct mt76_dev *dev, struct mt76_queue *q, bool reset);
+-@@ -1307,7 +1307,7 @@ static inline int mt76_wed_dma_setup(struct mt76_dev *dev, struct mt76_queue *q,
+-
++ int mt76_wed_flow_prio(struct mtk_wed_device *wed, u16 idx,
++ 		       const struct cfg80211_flow_info *info, int dscp,
++@@ -1414,7 +1414,7 @@ static inline int mt76_wed_dma_setup(struct mt76_dev *dev, struct mt76_queue *q,
++ 
+  static inline struct mt76_dev *mt76_wed_to_dev(struct mtk_wed_device *wed)
+  {
+ -#ifdef CONFIG_NET_MEDIATEK_SOC_WED
+@@ -84,8 +84,8 @@ index d9a26ab8..14bb5ec7 100644
+  	if (wed->wlan.hif2)
+  		return container_of(wed, struct mt76_dev, mmio.wed_hif2);
+  #endif /* CONFIG_NET_MEDIATEK_SOC_WED */
+-@@ -2115,6 +2115,11 @@ mt76_token_get(struct mt76_dev *dev, struct mt76_txwi_cache **ptxwi)
+-
++@@ -2322,6 +2322,11 @@ mt76_token_get(struct mt76_dev *dev, struct mt76_txwi_cache **ptxwi)
++ 
+  	spin_lock_bh(&dev->token_lock);
+  	token = idr_alloc(&dev->token, *ptxwi, 0, dev->token_size, GFP_ATOMIC);
+ +#if IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+@@ -94,10 +94,10 @@ index d9a26ab8..14bb5ec7 100644
+ +		dev->wed_token_count++;
+ +#endif
+  	spin_unlock_bh(&dev->token_lock);
+-
++ 
+  	return token;
+-@@ -2127,6 +2132,12 @@ mt76_token_put(struct mt76_dev *dev, int token)
+-
++@@ -2334,6 +2339,12 @@ mt76_token_put(struct mt76_dev *dev, int token)
++ 
+  	spin_lock_bh(&dev->token_lock);
+  	txwi = idr_remove(&dev->token, token);
+ +#if IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+@@ -107,7 +107,7 @@ index d9a26ab8..14bb5ec7 100644
+ +		wake_up(&dev->tx_wait);
+ +#endif
+  	spin_unlock_bh(&dev->token_lock);
+-
++ 
+  	return txwi;
+ diff --git a/mt7615/Makefile b/mt7615/Makefile
+ index 8b8eff3f..17cefa93 100644
+@@ -116,11 +116,11 @@ index 8b8eff3f..17cefa93 100644
+ @@ -13,7 +13,7 @@ mt7615-common-y := main.o init.o mcu.o eeprom.o mac.o \
+  		   debugfs.o trace.o
+  mt7615-common-$(CONFIG_NL80211_TESTMODE) += testmode.o
+-
++ 
+ -mt7615e-y := pci.o pci_init.o dma.o pci_mac.o mmio.o
+ +mt7615e-y := pci.o pci_init.o dma.o pci_mac.o mmio.o wed.o
+  mt7615e-$(CONFIG_MT7622_WMAC) += soc.o
+-
++ 
+  mt7663-usb-sdio-common-y := usb_sdio.o
+ diff --git a/mt7615/dma.c b/mt7615/dma.c
+ index 59d2b3e8..42f08cb0 100644
+@@ -133,12 +133,12 @@ index 59d2b3e8..42f08cb0 100644
+ +	struct mtk_wed_device *wed = &dev->mt76.mmio.wed;
+ +	int size = MT7615_TX_RING_SIZE;
+  	int ret;
+-
++ 
+  	ret = mt76_init_mcu_queue(&dev->mt76, MT_MCUQ_FWDL, MT7615_TXQ_FWDL,
+ @@ -54,8 +56,11 @@ mt7615_init_tx_queues(struct mt7615_dev *dev)
+  	if (!is_mt7615(&dev->mt76))
+  		return mt7622_init_tx_queues_multi(dev);
+-
++ 
+ -	ret = mt76_connac_init_tx_queues(&dev->mphy, 0, MT7615_TX_RING_SIZE,
+ -					 MT_TX_RING_BASE, NULL, 0);
+ +	if (mtk_wed_device_active(wed))
+@@ -148,9 +148,9 @@ index 59d2b3e8..42f08cb0 100644
+ +					 MT_TX_RING_BASE, wed, MT_WED_Q_TX(0));
+  	if (ret)
+  		return ret;
+-
++ 
+ @@ -200,6 +205,10 @@ static void mt7663_dma_sched_init(struct mt7615_dev *dev)
+-
++ 
+  void mt7615_dma_start(struct mt7615_dev *dev)
+  {
+ +	if (mtk_wed_device_active(&dev->mt76.mmio.wed))
+@@ -163,7 +163,7 @@ index 59d2b3e8..42f08cb0 100644
+ @@ -261,6 +270,11 @@ int mt7615_dma_init(struct mt7615_dev *dev)
+  	if (ret)
+  		return ret;
+-
++ 
+ +	if (mtk_wed_device_active(&dev->mt76.mmio.wed)) {
+ +		dev->mt76.q_rx[MT_RXQ_MCU].flags = MT_WED_Q_TXFREE;
+ +		dev->mt76.q_rx[MT_RXQ_MCU].wed = &dev->mt76.mmio.wed;
+@@ -173,7 +173,7 @@ index 59d2b3e8..42f08cb0 100644
+  	ret = mt76_queue_alloc(dev, &dev->mt76.q_rx[MT_RXQ_MCU], 1,
+  			       MT7615_RX_MCU_RING_SIZE, MT_RX_BUF_SIZE,
+ @@ -307,6 +321,9 @@ int mt7615_dma_init(struct mt7615_dev *dev)
+-
++ 
+  void mt7615_dma_cleanup(struct mt7615_dev *dev)
+  {
+ +	if (mtk_wed_device_active(&dev->mt76.mmio.wed))
+@@ -183,10 +183,10 @@ index 59d2b3e8..42f08cb0 100644
+  		   MT_WPDMA_GLO_CFG_TX_DMA_EN |
+  		   MT_WPDMA_GLO_CFG_RX_DMA_EN);
+ diff --git a/mt7615/mac.c b/mt7615/mac.c
+-index 76fbb780..e1be2270 100644
++index c46f6648..4a1d8bbd 100644
+ --- a/mt7615/mac.c
+ +++ b/mt7615/mac.c
+-@@ -2106,6 +2106,8 @@ void mt7615_tx_token_put(struct mt7615_dev *dev)
++@@ -2145,6 +2145,8 @@ void mt7615_tx_token_put(struct mt7615_dev *dev)
+  		mt7615_txwi_free(dev, txwi);
+  	spin_unlock_bh(&dev->mt76.token_lock);
+  	idr_destroy(&dev->mt76.token);
+@@ -194,14 +194,14 @@ index 76fbb780..e1be2270 100644
+ +	wake_up(&dev->mt76.tx_wait);
+  }
+  EXPORT_SYMBOL_GPL(mt7615_tx_token_put);
+-
++ 
+ diff --git a/mt7615/main.c b/mt7615/main.c
+-index 175e847f..db5f5d6c 100644
++index f526e860..4ab6bab9 100644
+ --- a/mt7615/main.c
+ +++ b/mt7615/main.c
+-@@ -704,8 +704,8 @@ void mt7615_mac_sta_remove(struct mt76_dev *mdev, struct ieee80211_vif *vif,
++@@ -735,8 +735,8 @@ void mt7615_mac_sta_remove(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+  EXPORT_SYMBOL_GPL(mt7615_mac_sta_remove);
+-
++ 
+  static void mt7615_sta_rate_tbl_update(struct ieee80211_hw *hw,
+ -				       struct ieee80211_vif *vif,
+ -				       struct ieee80211_sta *sta)
+@@ -210,10 +210,10 @@ index 175e847f..db5f5d6c 100644
+  {
+  	struct mt7615_dev *dev = mt7615_hw_dev(hw);
+  	struct mt7615_phy *phy = mt7615_hw_phy(hw);
+-@@ -1318,6 +1318,34 @@ static void mt7615_set_rekey_data(struct ieee80211_hw *hw,
++@@ -1364,6 +1364,34 @@ static void mt7615_set_rekey_data(struct ieee80211_hw *hw,
+  }
+  #endif /* CONFIG_PM */
+-
++ 
+ +#if IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+ +static int mt7615_net_fill_forward_path(struct ieee80211_hw *hw,
+ +					struct ieee80211_vif *vif,
+@@ -245,7 +245,7 @@ index 175e847f..db5f5d6c 100644
+  const struct ieee80211_ops mt7615_ops = {
+  	.add_chanctx = ieee80211_emulate_add_chanctx,
+  	.remove_chanctx = ieee80211_emulate_remove_chanctx,
+-@@ -1369,6 +1397,10 @@ const struct ieee80211_ops mt7615_ops = {
++@@ -1415,6 +1443,10 @@ const struct ieee80211_ops mt7615_ops = {
+  	.set_rekey_data = mt7615_set_rekey_data,
+  #endif /* CONFIG_PM */
+  	.set_sar_specs = mt7615_set_sar_specs,
+@@ -255,7 +255,7 @@ index 175e847f..db5f5d6c 100644
+ +#endif
+  };
+  EXPORT_SYMBOL_GPL(mt7615_ops);
+-
++ 
+ diff --git a/mt7615/mmio.c b/mt7615/mmio.c
+ index da7edd48..e42fc3c5 100644
+ --- a/mt7615/mmio.c
+@@ -263,25 +263,25 @@ index da7edd48..e42fc3c5 100644
+ @@ -73,7 +73,10 @@ static irqreturn_t mt7615_irq_handler(int irq, void *dev_instance)
+  {
+  	struct mt7615_dev *dev = dev_instance;
+-
++ 
+ -	mt76_wr(dev, MT_INT_MASK_CSR, 0);
+ +	if (mtk_wed_device_active(&dev->mt76.mmio.wed))
+ +		mtk_wed_device_irq_set_mask(&dev->mt76.mmio.wed, 0);
+ +	else
+ +		mt76_wr(dev, MT_INT_MASK_CSR, 0);
+-
++ 
+  	if (!test_bit(MT76_STATE_INITIALIZED, &dev->mphy.state))
+  		return IRQ_NONE;
+ @@ -89,11 +92,19 @@ static void mt7615_irq_tasklet(struct tasklet_struct *t)
+  	u32 intr, mask = 0, tx_mcu_mask = mt7615_tx_mcu_int_mask(dev);
+  	u32 mcu_int;
+-
++ 
+ -	mt76_wr(dev, MT_INT_MASK_CSR, 0);
+ +	if (mtk_wed_device_active(&dev->mt76.mmio.wed))
+ +		mtk_wed_device_irq_set_mask(&dev->mt76.mmio.wed, 0);
+ +	else
+ +		mt76_wr(dev, MT_INT_MASK_CSR, 0);
+-
++ 
+ -	intr = mt76_rr(dev, MT_INT_SOURCE_CSR);
+ -	intr &= dev->mt76.mmio.irqmask;
+ -	mt76_wr(dev, MT_INT_SOURCE_CSR, intr);
+@@ -293,13 +293,13 @@ index da7edd48..e42fc3c5 100644
+ +		intr &= dev->mt76.mmio.irqmask;
+ +		mt76_wr(dev, MT_INT_SOURCE_CSR, intr);
+ +	}
+-
++ 
+  	trace_dev_irq(&dev->mt76, intr, dev->mt76.mmio.irqmask);
+-
++ 
+ @@ -221,8 +232,16 @@ int mt7615_mmio_probe(struct device *pdev, void __iomem *mem_base,
+  	bus_ops->rmw = mt7615_rmw;
+  	dev->mt76.bus = bus_ops;
+-
++ 
+ -	mt76_wr(dev, MT_INT_MASK_CSR, 0);
+ +	if (mtk_wed_device_active(&dev->mt76.mmio.wed))
+ +		mtk_wed_device_irq_set_mask(&dev->mt76.mmio.wed, 0);
+@@ -309,7 +309,7 @@ index da7edd48..e42fc3c5 100644
+ +	ret = mt7615_wed_init(dev, pdev, &irq);
+ +	if (ret)
+ +		goto err_free_dev;
+-
++ 
+ +	dev->irq = irq;
+  	ret = devm_request_irq(mdev->dev, irq, mt7615_irq_handler,
+  			       IRQF_SHARED, KBUILD_MODNAME, dev);
+@@ -321,21 +321,21 @@ index da7edd48..e42fc3c5 100644
+ +	if (mtk_wed_device_active(&dev->mt76.mmio.wed))
+ +		mtk_wed_device_detach(&dev->mt76.mmio.wed);
+  	mt76_free_device(&dev->mt76);
+-
++ 
+  	return ret;
+ diff --git a/mt7615/mt7615.h b/mt7615/mt7615.h
+-index fac05d1b..fa4e0db5 100644
++index 2485336d..bbaebc72 100644
+ --- a/mt7615/mt7615.h
+ +++ b/mt7615/mt7615.h
+-@@ -245,6 +245,7 @@ struct mt7615_dev {
++@@ -246,6 +246,7 @@ struct mt7615_dev {
+  	};
+-
++ 
+  	const struct mt76_bus_ops *bus_ops;
+ +	int irq;
+  	struct mt7615_phy phy;
+  	u64 omac_mask;
+-
+-@@ -390,6 +391,7 @@ int mt7615_eeprom_get_power_delta_index(struct mt7615_dev *dev,
++ 
++@@ -391,6 +392,7 @@ int mt7615_eeprom_get_power_delta_index(struct mt7615_dev *dev,
+  					enum nl80211_band band);
+  int mt7615_wait_pdma_busy(struct mt7615_dev *dev);
+  int mt7615_dma_init(struct mt7615_dev *dev);
+@@ -350,18 +350,18 @@ index f5018bfa..989f350a 100644
+ @@ -63,8 +63,9 @@ static void mt7615_pci_remove(struct pci_dev *pdev)
+  	struct mt76_dev *mdev = pci_get_drvdata(pdev);
+  	struct mt7615_dev *dev = container_of(mdev, struct mt7615_dev, mt76);
+-
++ 
+ +	mt76_set_irq_mask(mdev, MT_INT_MASK_CSR, ~0, 0);
+ +	devm_free_irq(&pdev->dev, dev->irq, dev);
+  	mt7615_unregister_device(dev);
+ -	devm_free_irq(&pdev->dev, pdev->irq, dev);
+  	pci_free_irq_vectors(pdev);
+  }
+-
++ 
+ @@ -76,6 +77,10 @@ static int mt7615_pci_suspend(struct pci_dev *pdev, pm_message_t state)
+  	bool hif_suspend;
+  	int i, err;
+-
++ 
+ +	/* WED keeps DMA mappings until detach; do not power down its PCI bus. */
+ +	if (mtk_wed_device_active(&mdev->mmio.wed))
+ +		return -EBUSY;
+@@ -370,7 +370,7 @@ index f5018bfa..989f350a 100644
+  	if (err < 0)
+  		return err;
+ diff --git a/mt7615/pci_init.c b/mt7615/pci_init.c
+-index 7d858072..17d8bc77 100644
++index 15f7269f..41b00e12 100644
+ --- a/mt7615/pci_init.c
+ +++ b/mt7615/pci_init.c
+ @@ -124,6 +124,8 @@ void mt7615_unregister_device(struct mt7615_dev *dev)
+@@ -379,9 +379,9 @@ index 7d858072..17d8bc77 100644
+  	tasklet_disable(&dev->mt76.irq_tasklet);
+ +	if (mtk_wed_device_active(&dev->mt76.mmio.wed))
+ +		mtk_wed_device_detach(&dev->mt76.mmio.wed);
+-
+- 	mt76_free_device(&dev->mt76);
+- }
++ 
++ 	cancel_delayed_work_sync(&dev->coredump.work);
++ 	skb_queue_purge(&dev->coredump.msg_list);
+ diff --git a/mt7615/pci_mac.c b/mt7615/pci_mac.c
+ index 0aca590f..08c47052 100644
+ --- a/mt7615/pci_mac.c
+@@ -389,7 +389,7 @@ index 0aca590f..08c47052 100644
+ @@ -116,6 +116,11 @@ void mt7615_dma_reset(struct mt7615_dev *dev)
+  {
+  	int i;
+-
++ 
+ +	if (mtk_wed_device_active(&dev->mt76.mmio.wed)) {
+ +		mtk_wed_device_dma_reset(&dev->mt76.mmio.wed);
+ +		mt76_wed_dma_reset(&dev->mt76);
+@@ -476,46 +476,46 @@ index 00000000..21d93c93
+ +	return 0;
+ +}
+ diff --git a/mt76_connac_mac.c b/mt76_connac_mac.c
+-index 8481eac8..0f4bb1f1 100644
++index 488c7b56..f0c6b057 100644
+ --- a/mt76_connac_mac.c
+ +++ b/mt76_connac_mac.c
+-@@ -202,7 +202,7 @@ static void
++@@ -201,7 +201,7 @@ static void
+  mt76_connac_txp_skb_unmap_fw(struct mt76_dev *mdev,
+  			     struct mt76_connac_fw_txp *txp)
+  {
+ -	struct device *dev = is_connac_v1(mdev) ? mdev->dev : mdev->dma_dev;
+ +	struct device *dev = mdev->dma_dev;
+  	int i;
+-
++ 
+  	for (i = 0; i < txp->nbuf; i++)
+ diff --git a/mt76_connac_mcu.c b/mt76_connac_mcu.c
+-index 3e134f71..dbfd4853 100644
++index d89c8c79..7e07935d 100644
+ --- a/mt76_connac_mcu.c
+ +++ b/mt76_connac_mcu.c
+-@@ -1326,7 +1326,8 @@ int mt76_connac_mcu_sta_wed_update(struct mt76_dev *dev, struct sk_buff *skb)
++@@ -1360,7 +1360,8 @@ int mt76_connac_mcu_sta_wed_update(struct mt76_dev *dev, struct sk_buff *skb)
+  	if (!mt76_is_mmio(dev))
+  		return 0;
+-
++ 
+ -	if (!mtk_wed_device_active(&dev->mmio.wed))
+ +	if (!mtk_wed_device_active(&dev->mmio.wed) ||
+ +	    !mtk_wed_get_rx_capa(&dev->mmio.wed))
+  		return 0;
+-
++ 
+  	return mtk_wed_device_update_msg(&dev->mmio.wed, WED_WO_STA_REC,
+ diff --git a/mt7915/main.c b/mt7915/main.c
+-index d70a9c9e..e8e4d050 100644
++index 85d0ecea..bc99c9e8 100644
+ --- a/mt7915/main.c
+ +++ b/mt7915/main.c
+-@@ -1804,7 +1804,7 @@ out:
++@@ -2136,7 +2136,7 @@ out:
+  	return ret;
+  }
+-
++ 
+ -#ifdef CONFIG_NET_MEDIATEK_SOC_WED
+ +#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) || IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+  static int
+  mt7915_net_fill_forward_path(struct ieee80211_hw *hw,
+  			     struct ieee80211_vif *vif,
+-@@ -1829,7 +1829,8 @@ mt7915_net_fill_forward_path(struct ieee80211_hw *hw,
++@@ -2166,7 +2166,8 @@ mt7915_net_fill_forward_path(struct ieee80211_hw *hw,
+  	path->mtk_wdma.wdma_idx = wed->wdma_idx;
+  	path->mtk_wdma.bss = mvif->mt76.idx;
+  	path->mtk_wdma.queue = phy->mt76->band_idx;
+@@ -525,7 +525,7 @@ index d70a9c9e..e8e4d050 100644
+  	    is_mt7915(&dev->mt76))
+  		path->mtk_wdma.wcid = msta->wcid.idx;
+  	else
+-@@ -1907,7 +1908,7 @@ const struct ieee80211_ops mt7915_ops = {
++@@ -2266,7 +2267,7 @@ const struct ieee80211_ops mt7915_ops = {
+  	.sta_add_debugfs = mt7915_sta_add_debugfs,
+  #endif
+  	.set_radar_background = mt7915_set_radar_background,
+@@ -535,11 +535,11 @@ index d70a9c9e..e8e4d050 100644
+  	.net_setup_tc = mt76_wed_net_setup_tc,
+  #endif
+ diff --git a/mt7915/mcu.c b/mt7915/mcu.c
+-index 1d845cfe..082e1953 100644
++index 68923b00..8ca4dd6c 100644
+ --- a/mt7915/mcu.c
+ +++ b/mt7915/mcu.c
+-@@ -1809,7 +1809,7 @@ out:
+-
++@@ -2149,7 +2149,7 @@ out:
++ 
+  int mt7915_mcu_wed_enable_rx_stats(struct mt7915_dev *dev)
+  {
+ -#ifdef CONFIG_NET_MEDIATEK_SOC_WED
+@@ -547,39 +547,39 @@ index 1d845cfe..082e1953 100644
+  	struct mtk_wed_device *wed = &dev->mt76.mmio.wed;
+  	struct {
+  		__le32 args[2];
+-@@ -1818,6 +1818,9 @@ int mt7915_mcu_wed_enable_rx_stats(struct mt7915_dev *dev)
++@@ -2158,6 +2158,9 @@ int mt7915_mcu_wed_enable_rx_stats(struct mt7915_dev *dev)
+  		.args[1] = cpu_to_le32(6),
+  	};
+-
++ 
+ +	if (!mtk_wed_get_rx_capa(wed))
+ +		return 0;
+ +
+  	return mtk_wed_device_update_msg(wed, MTK_WED_WO_CMD_RXCNT_CTRL,
+  					 &req, sizeof(req));
+  #else
+-@@ -2448,7 +2451,7 @@ int mt7915_mcu_init_firmware(struct mt7915_dev *dev)
+-
+- 	mt76_connac_mcu_del_wtbl_all(&dev->mt76);
+-
+--#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED)
++@@ -2880,7 +2883,7 @@ static int mt7915_mcu_set_mwds(struct mt7915_dev *dev, bool enabled)
++ 
++ static int mt7915_mcu_set_wed_version(struct mt7915_dev *dev)
++ {
++-#ifdef CONFIG_NET_MEDIATEK_SOC_WED
+ +#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) || IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+- 	if (mtk_wed_device_active(&dev->mt76.mmio.wed)) {
+- 		if (is_mt7915(&dev->mt76) ||
+- 		    !mtk_wed_get_rx_capa(&dev->mt76.mmio.wed))
++ 	struct mtk_wed_device *wed = &dev->mt76.mmio.wed;
++ 
++ 	if (!mtk_wed_device_active(wed) || is_mt7915(&dev->mt76) ||
+ diff --git a/mt7915/mmio.c b/mt7915/mmio.c
+-index 28377c96..383859be 100644
++index 3c3dcb00..ca1b8d8e 100644
+ --- a/mt7915/mmio.c
+ +++ b/mt7915/mmio.c
+ @@ -577,7 +577,7 @@ static u32 mt7915_rmw(struct mt76_dev *mdev, u32 offset, u32 mask, u32 val)
+  	return val;
+  }
+-
++ 
+ -#ifdef CONFIG_NET_MEDIATEK_SOC_WED
+ +#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) || IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+  static void mt7915_mmio_wed_update_rx_stats(struct mtk_wed_device *wed,
+  					    struct mtk_wed_wo_rx_stats *stats)
+  {
+-@@ -633,7 +633,7 @@ out:
++@@ -645,7 +645,7 @@ out:
+  int mt7915_mmio_wed_init(struct mt7915_dev *dev, void *pdev_ptr,
+  			 bool pci, int *irq)
+  {
+@@ -587,53 +587,53 @@ index 28377c96..383859be 100644
+ +#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) || IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+  	struct mtk_wed_device *wed = &dev->mt76.mmio.wed;
+  	int ret;
+-
++ 
+ diff --git a/tx.c b/tx.c
+-index fc0b2297..be577d11 100644
++index ecba382b..9ecd5abe 100644
+ --- a/tx.c
+ +++ b/tx.c
+-@@ -974,7 +974,7 @@ int mt76_token_consume(struct mt76_dev *dev, struct mt76_txwi_cache **ptxwi)
++@@ -1179,7 +1179,7 @@ int mt76_token_consume(struct mt76_dev *dev, struct mt76_txwi_cache **ptxwi)
+  		}
+  	}
+-
++ 
+ -#ifdef CONFIG_NET_MEDIATEK_SOC_WED
+ +#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) || IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+  	if (mtk_wed_device_active(&dev->mmio.wed) &&
+  	    token >= dev->mmio.wed.wlan.token_start)
+  		dev->wed_token_count++;
+-@@ -1024,7 +1024,7 @@ mt76_token_release(struct mt76_dev *dev, int token, bool *wake)
++@@ -1229,7 +1229,7 @@ mt76_token_release(struct mt76_dev *dev, int token, bool *wake)
+  				wake_up(&dev->tx_wait);
+  		}
+-
++ 
+ -#ifdef CONFIG_NET_MEDIATEK_SOC_WED
+ +#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) || IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+  		if (mtk_wed_device_active(&dev->mmio.wed) &&
+  		    token >= dev->mmio.wed.wlan.token_start &&
+  		    --dev->wed_token_count == 0)
+ diff --git a/wed.c b/wed.c
+-index f210a0c5..23254460 100644
++index ae2c0f74..e68b449d 100644
+ --- a/wed.c
+ +++ b/wed.c
+ @@ -28,7 +28,7 @@ void mt76_wed_release_rx_buf(struct mtk_wed_device *wed)
+  }
+  EXPORT_SYMBOL_GPL(mt76_wed_release_rx_buf);
+-
++ 
+ -#ifdef CONFIG_NET_MEDIATEK_SOC_WED
+ +#if IS_ENABLED(CONFIG_NET_MEDIATEK_SOC_WED) || IS_ENABLED(CONFIG_NET_AIROHA_SOC_WED)
+  u32 mt76_wed_init_rx_buf(struct mtk_wed_device *wed, int size)
+  {
+  	struct mtk_wed_bm_desc *desc = wed->rx_buf_ring.desc;
+-@@ -87,11 +87,21 @@ int mt76_wed_offload_enable(struct mtk_wed_device *wed)
++@@ -105,11 +105,21 @@ int mt76_wed_offload_enable(struct mtk_wed_device *wed)
+  {
+  	struct mt76_dev *dev = mt76_wed_to_dev(wed);
+-
++ 
+ +	int token_size;
+ +
+  	spin_lock_bh(&dev->token_lock);
+ +	token_size = dev->token_size;
+  	dev->token_size = wed->wlan.token_start;
+  	spin_unlock_bh(&dev->token_lock);
+-
++ 
+ -	return !wait_event_timeout(dev->tx_wait, !dev->wed_token_count, HZ);
+ +	if (wait_event_timeout(dev->tx_wait, !dev->wed_token_count, HZ))
+ +		return 0;
+@@ -645,4 +645,4 @@ index f210a0c5..23254460 100644
+ +	return -ETIMEDOUT;
+  }
+  EXPORT_SYMBOL_GPL(mt76_wed_offload_enable);
+-
++ 
+diff --git a/target/linux/airoha/Makefile b/target/linux/airoha/Makefile
+index c0ae721788..6dcdb4d8d4 100644
+--- a/target/linux/airoha/Makefile
++++ b/target/linux/airoha/Makefile
+@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
+ 
+ BOARD:=airoha
+ BOARDNAME:=Airoha
+-SUBTARGETS:=en751221 en751627 en7528 en7580 en7523 an7552 an7581 an7583
++SUBTARGETS:=en751221 en751627 en7528 en7580 en7523 an7552 an7581 an7583 an7589
+ FEATURES:=dt dt-overlay squashfs nand ramdisk gpio
+ 
+ KERNEL_PATCHVER:=6.18
+diff --git a/target/linux/airoha/image/Makefile b/target/linux/airoha/image/Makefile
+index 8c7f2b5e16..904567b1c0 100644
+--- a/target/linux/airoha/image/Makefile
++++ b/target/linux/airoha/image/Makefile
+@@ -5,6 +5,7 @@ DEVICE_VARS += TCBOOT_LOADADDR TCBOOT_ENTRYADDR
+ 
+ loadaddr-$(CONFIG_TARGET_airoha_an7581) := 0x80200000
+ loadaddr-$(CONFIG_TARGET_airoha_an7583) := 0x80200000
++loadaddr-$(CONFIG_TARGET_airoha_an7589) := 0x80200000
+ loadaddr-$(CONFIG_TARGET_airoha_an7552) := 0x80208000
+ loadaddr-$(CONFIG_TARGET_airoha_en7523) := 0x80208000
+ loadaddr-$(CONFIG_TARGET_airoha_en751221) := 0x80020000
+@@ -26,9 +27,9 @@ endef
+ 
+ define Device/FitImage
+   KERNEL_NAME := Image
+-  KERNEL = kernel-bin | gzip | \
++  KERNEL = kernel-bin | libdeflate-gzip | \
+     fit gzip $$(KDIR)/image-$$(DEVICE_DTS).dtb
+-  KERNEL_INITRAMFS = kernel-bin | gzip | \
++  KERNEL_INITRAMFS = kernel-bin | libdeflate-gzip | \
+     fit gzip $$(KDIR)/image-$$(DEVICE_DTS).dtb
+ endef
+ 
+@@ -133,8 +134,8 @@ define Device/Uboot-FitImage
+   PAGESIZE := 2048
+   UBOOTENV_IN_UBI := 1
+   KERNEL_IN_UBI := 1
+-  KERNEL := kernel-bin | gzip
+-  KERNEL_INITRAMFS := kernel-bin | gzip | \
++  KERNEL := kernel-bin | libdeflate-gzip
++  KERNEL_INITRAMFS := kernel-bin | libdeflate-gzip | \
+     fit gzip $$(KDIR)/image-$$(DEVICE_DTS).dtb with-initrd | pad-to 128k
+   IMAGES := sysupgrade.bin
+   IMAGE/sysupgrade.bin := append-kernel | \
+@@ -150,7 +151,7 @@ define Device/ubi_firmware_chainload
+   PAGESIZE := 2048
+   UBOOTENV_IN_UBI := 1
+   KERNEL_IN_UBI := 1
+-  KERNEL := kernel-bin | gzip
++  KERNEL := kernel-bin | libdeflate-gzip
+   KERNEL_INITRAMFS := kernel-bin | lzma | \
+     fit lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb with-initrd | pad-to 128k
+   IMAGES := sysupgrade.bin
+diff --git a/target/linux/airoha/image/an7581.mk b/target/linux/airoha/image/an7581.mk
+index 6d333134fb..e65bbf15ac 100644
+--- a/target/linux/airoha/image/an7581.mk
++++ b/target/linux/airoha/image/an7581.mk
+@@ -95,7 +95,7 @@ define Device/gemtek_w1700k-ubi
+   UBOOTENV_IN_UBI := 1
+   KERNEL_IN_UBI := 1
+   KERNEL_NAME := Image
+-  KERNEL := kernel-bin | gzip
++  KERNEL := kernel-bin | libdeflate-gzip
+   KERNEL_INITRAMFS := kernel-bin | lzma | \
+ 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 128k
+   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
+@@ -124,7 +124,7 @@ define Device/gemtek_xr1710g-ubi
+   UBOOTENV_IN_UBI := 1
+   KERNEL_IN_UBI := 1
+   KERNEL_NAME := Image
+-  KERNEL := kernel-bin | gzip
++  KERNEL := kernel-bin | libdeflate-gzip
+   KERNEL_INITRAMFS := kernel-bin | lzma | \
+ 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 128k
+   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
+@@ -185,7 +185,7 @@ define Device/nokia_xg-040g-md-ubi
+   UBOOTENV_IN_UBI := 1
+   KERNEL_IN_UBI := 1
+   KERNEL_NAME := Image
+-  KERNEL := kernel-bin | gzip
++  KERNEL := kernel-bin | libdeflate-gzip
+   KERNEL_INITRAMFS := kernel-bin | lzma | \
+ 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 128k
+   KERNEL_INITRAMFS_SUFFIX := -recovery.itb
+@@ -218,7 +218,7 @@ define Device/quantum_q1000k-ubi
+   UBOOTENV_IN_UBI := 1
+   KERNEL_IN_UBI := 1
+   KERNEL_NAME := Image
+-  KERNEL := kernel-bin | gzip
++  KERNEL := kernel-bin | libdeflate-gzip
+   KERNEL_INITRAMFS := kernel-bin | lzma | \
+ 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 128k
+   KERNEL_INITRAMFS_SUFFIX := -recovery.itb

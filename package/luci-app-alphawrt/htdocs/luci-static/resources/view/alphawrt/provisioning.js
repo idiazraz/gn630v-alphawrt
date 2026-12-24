@@ -6,6 +6,13 @@
 'require rpc';
 'require alphawrt.omcime as me';
 
+/* LuCI's E() reads a bare string as HTML. What the ISP's OLT set up here
+ * comes from outside this box, so here a string is always text. */
+var E = function(tag, attr, kids) {
+	var text = function(v) { return typeof(v) == 'string' ? [ v ] : v; };
+	return window.E(tag, text(attr), text(kids));
+};
+
 /*
  * Fibre provisioning: what the ISP's OLT set up on this box over OMCI, drawn
  * from the fibre to the ports, then every managed entity with its attributes.

@@ -1,3 +1,4 @@
+#!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 Razman Zaidi
 # Gravity is in RAM: rebuild it once the box can reach the internet after a

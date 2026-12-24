@@ -11,6 +11,7 @@ import { h, icon, rows, card, field, toggle, modal, busy, toast, redraw, fmtTime
 import { call, maybe, uci, upload, sessionId } from '../lib/rpc.js';
 import { awaitReconnect } from '../lib/apply.js';
 import { usage } from '../lib/stats.js';
+import { update } from '../lib/update.js';
 
 const FW = '/tmp/firmware.bin', BACKUP = '/tmp/backup.tar.gz';
 const exec = (command, params) => call('file', 'exec', { command, params });
@@ -27,8 +28,7 @@ function bankLabel(holds) {
 async function restart(title = 'Restart the box?', text = 'Internet and Wi-Fi go away for about a minute.') {
 	if (!await modal(title, h('p', {}, text), [ [ 'Cancel', 'btn-ghost', false ], [ 'Restart', 'btn-warning', true ] ]))
 		return;
-	await call('system', 'reboot').catch(() => {});
-	awaitReconnect(busy('Restarting', 'This page comes back by itself when the box is up again.'));
+	awaitReconnect(busy('Restarting', 'This page comes back by itself when the box is up again.'), call('system', 'reboot'));
 }
 
 /* pick a file with a hidden input; resolves with the File or null */
@@ -61,7 +61,7 @@ export default {
 			h('div', { class: 'grid gap-4 lg:grid-cols-2 items-start' },
 				card('box', 'This box', null, u.el),
 				this.password(),
-				this.firmware(banks),
+				this.firmware(banks, board),
 				banks.a != null && this.banks(banks),
 				this.backup(),
 				card('system', 'Restart', null, h('div', {},
@@ -126,7 +126,10 @@ export default {
 		return true;
 	},
 
-	firmware(banks) {
+	firmware(banks, board) {
+		const news = h('div');
+		update(board.release?.version).then(u => u && news.append(h('p', { class: 'text-sm mb-3' }, h('b', {}, `AlphaWRT ${u.version} is out. `),
+			h('a', { href: u.url, target: '_blank', rel: 'noopener', class: 'link link-primary' }, 'What’s new and download', icon('external', 'inline size-3.5 ml-1')))));
 		const go = async () => {
 			const file = await pickFile('.bin,.itb,.img');
 			if (!file) return;
@@ -135,16 +138,18 @@ export default {
 			try {
 				up = await upload(FW, file);
 				b.text('Checking that it fits this box…');
-				valid = await call('system', 'validate_firmware_image', { path: FW }).catch(() => ({ valid: false }));
-				test = await flash('test').catch(e => ({ code: 1, stderr: e.message }));
+				valid = await maybe('system', 'validate_firmware_image', { path: FW }, { valid: false });
+				test = await flash('test');
 			}
+			/* the check didn't run: that says nothing about the file */
 			catch (e) { b.close(); return toast('bad', e.message); }
 			b.close();
 
 			if (!valid.valid || test.code != 0) {
 				await call('file', 'remove', { path: FW }).catch(() => {});
 				return modal('This firmware can’t be installed', h('div', { class: 'space-y-2 text-sm' },
-					h('p', {}, 'It isn’t an image for this box. Use the …tclinux-factory.bin file made for your model (an older …sysupgrade.bin works too).'),
+					h('p', {}, /download it again/.test(test.stderr) ? 'The file is incomplete or damaged. Download it again, then try once more.'
+						: 'It isn’t an image for this box. Use the …tclinux-factory.bin file made for your model (an older …sysupgrade.bin works too).'),
 					test.stderr && h('pre', { class: 'text-xs whitespace-pre-wrap opacity-70' }, test.stderr)));
 			}
 
@@ -165,13 +170,16 @@ export default {
 			if (aps && aps.input.checked && keep.input.checked && !await this.updateAps())
 				return call('file', 'remove', { path: FW }).catch(() => {});
 
-			const w = busy('Installing the firmware', 'Don’t switch the box off. This page comes back by itself when it’s done.');
-			/* sysupgrade never answers: the box goes down while it runs */
-			flash(keep.input.checked ? 'keep' : 'fresh').catch(() => {});
-			awaitReconnect(w, 90000);
+			awaitReconnect(busy('Installing the firmware', 'Don’t switch the box off. This page comes back by itself when it’s done.'),
+				flash(keep.input.checked ? 'keep' : 'fresh'), 90000);
 		};
-		return card('fibre', 'Firmware update', null, h('div', {},
-			h('p', { class: 'text-sm opacity-80' }, 'Install a newer AlphaWRT from a sysupgrade file you downloaded. Your settings are kept unless you say otherwise.'),
+		/* no sysupgrade on this model yet: its image goes in through the stock firmware */
+		if (board.board_name == 'skyworth,sk-g7220')
+			return card('fibre', 'Firmware update', null, h('div', {}, news,
+				h('p', { class: 'text-sm opacity-80' }, 'This model can’t install an update from here yet. ',
+					h('a', { href: 'https://github.com/idiazraz/alphawrt-sk-g7220#readme', target: '_blank', rel: 'noopener', class: 'link link-primary' }, 'Its guide on GitHub'), ' says how.')));
+		return card('fibre', 'Firmware update', null, h('div', {}, news,
+			h('p', { class: 'text-sm opacity-80' }, 'Install a newer AlphaWRT from the file you downloaded (…tclinux-factory.bin). Your settings are kept unless you say otherwise.'),
 			h('div', { class: 'card-actions justify-end mt-3' }, h('button', { class: 'btn btn-primary btn-sm', onclick: go }, 'Choose firmware file…'))));
 	},
 
@@ -224,9 +232,7 @@ export default {
 					h('pre', { class: 'text-xs max-h-48 overflow-auto' }, list.stdout))),
 				[ [ 'Cancel', 'btn-ghost', false ], [ 'Restore and restart', 'btn-warning', true ] ]);
 			if (!ok) return call('file', 'remove', { path: BACKUP }).catch(() => {});
-			/* restores, then restarts; the call doesn't come back */
-			flash('restore').then(r => r.code && toast('bad', `Restoring failed: ${r.stderr || r.code}`)).catch(() => {});
-			awaitReconnect(busy('Restarting', 'This page comes back by itself when the box is up again.'));
+			awaitReconnect(busy('Restarting', 'This page comes back by itself when the box is up again.'), flash('restore'));
 		};
 		return card('box', 'Backup', null, h('div', {},
 			h('p', { class: 'text-sm opacity-80' }, 'A backup holds all your settings. Keep one before big changes.'),

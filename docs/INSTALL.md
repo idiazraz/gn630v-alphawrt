@@ -2,7 +2,7 @@
 
 > **Do not flash this firmware on the 2.5G GN630V.** This build is for the AX3000 GN630V variant only. The 2.5G variant is untested and may be incompatible. Verify the full model/variant marking on the device label; do not guess from appearance.
 
-Choose the image for the firmware currently running: **factory** is only for the stock web UI; **sysupgrade** is only for a running AlphaWRT system. Never use `sysupgrade` on stock firmware.
+Choose the image for the firmware currently running: **factory** (`*-tclinux-factory.bin`) for the stock web UI, and for updating AlphaWRT 0.7.0 or later; **sysupgrade** (`*-sysupgrade.bin`) only for a running AlphaWRT system. Never use a sysupgrade file on stock firmware.
 
 ## The easy way: stock web UI
 1. Connect a computer to a LAN port and open the stock web UI.
@@ -40,7 +40,9 @@ Use this if you want a complete flash backup first (recommended), or the stock w
 6. Watch the console: `bootflag==0 --> booting from Main Image`, `kernel@1 ... sha1+ OK`, then AlphaWRT. On the first boot `mount_root: switching to ubifs overlay`.
 
 ## Updating
-From AlphaWRT: LuCI → System → Backup / Flash Firmware with `*-squashfs-sysupgrade.bin`, or `sysupgrade`. The running bank is upgraded in place; the other bank is never touched.
+From AlphaWRT 0.7.0 or later: the **System** page (or LuCI → System → Backup / Flash Firmware, or `sysupgrade` over SSH) with either file. An older AlphaWRT needs `*-sysupgrade.bin` once. Your settings are kept. The running bank is upgraded in place; the other bank is never touched.
+
+The box checks the file before it writes anything: the model, the length and the checksum. A download that was cut short or damaged is refused. Mesh access points of the same model get the same file from the main box, check it and install it first.
 
 ## Checking an image before flashing
 ```sh

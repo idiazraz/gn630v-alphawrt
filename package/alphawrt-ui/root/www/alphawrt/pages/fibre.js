@@ -100,8 +100,9 @@ export default {
 		let last = null;
 		/* line errors, events and the ISP's management (TR-069) fold away; the
 		 * fold stays put across refreshes, its contents are redrawn */
-		const fold = more('fibre', 'Line errors, events and ISP management'), detail = h('div', { class: 'space-y-4 lg:col-span-2' });
-		fold.body.append(detail, acs);
+		const fold = more('fibre', 'Line errors, events and ISP management'), detail = h('div', { class: 'lg:col-span-2' }), log = h('div', { class: 'lg:col-span-2' });
+		let logged = null;
+		fold.body.append(detail, log, acs);
 		main.append(h('div', { class: 'flex items-center justify-between gap-4' },
 			h('h1', { class: 'text-2xl font-bold' }, 'Fibre'),
 			h('button', { class: 'btn btn-sm btn-ghost', onclick: () => last && this.report(last, board) }, 'Download report')), body, fold);
@@ -128,7 +129,9 @@ export default {
 				sn ? alert('warn', sn.title, sn.text, h('a', { href: '#/setup', class: 'btn btn-sm btn-warning mt-2' }, 'Open Quick Setup')) : '',
 				this.rxChart(ln), h('div', { class: 'grid gap-4 lg:grid-cols-2 items-start' },
 				h('div', { class: 'space-y-4' }, this.light(st, ln), this.registration(st, pon)), this.internet(mode, port, ln, wan, wanUp)));
-			detail.replaceChildren(this.errors(st, ln), this.events(ln));
+			detail.replaceChildren(this.errors(st, ln));
+			/* only when there is something new: a redraw loses the scroll position and the selection */
+			if (logged != ln.events.join('\n')) { logged = ln.events.join('\n'); log.replaceChildren(this.events(ln)); }
 			if (acs) await acs.refresh();
 		};
 		await tick();
@@ -138,7 +141,8 @@ export default {
 	/* ISP management (TR-069): read-only, so the card says what the ISP sees and what it was refused */
 	acs() {
 		const on = uci.get('cwmp', 'main', 'enabled') != '0', o = k => uci.get('cwmp', 'main', k) || '';
-		const head = h('span'), status = h('div', { class: 'space-y-3' });
+		const head = h('span'), status = h('div', { class: 'space-y-3' }), refused = h('div');
+		let listed = null;
 		const en = toggle('ISP management on', on, 'Lets your ISP’s system read the fibre signal, optics and connected devices, as the stock firmware does. Every change it asks for is refused.');
 		const f = {
 			vlan: field('TR-069 VLAN', { value: o('vlan'), type: 'number', placeholder: 'automatic', hint: 'Leave empty to take it from the stock firmware, the ISP’s OLT or the ISP preset.' }),
@@ -160,11 +164,11 @@ export default {
 					await uci.load('cwmp');
 					toast('ok', 'ISP management saved.');
 					el.refresh();
-				}
+				} else toast('warn', 'The box didn’t confirm the change, so it was undone.');
 			} catch (e) { toast('bad', e.message); }
 			btn.disabled = false;
 		} }, 'Save');
-		const el = card('key', 'ISP management (TR-069)', head, h('div', { class: 'space-y-3' }, status,
+		const el = card('key', 'ISP management (TR-069)', head, h('div', { class: 'space-y-3' }, status, refused,
 			h('details', { class: 'collapse collapse-arrow bg-base-200' },
 				h('summary', { class: 'collapse-title text-sm font-medium' }, 'Settings'),
 				h('div', { class: 'collapse-content space-y-1' }, en,
@@ -187,12 +191,14 @@ export default {
 					[ 'Last request to check in', cr.last_ok ? ago(cr.last_ok.time) : 'none yet' ],
 					[ 'Requests refused', String(ref.length) ]
 				]),
-				ref.length ? h('div', {}, h('p', { class: 'text-sm font-medium mb-1' }, 'What the ISP tried to change (all refused)'),
+				note('Values the ISP sent are never kept, only what it tried to change. The list starts again when the box restarts.'));
+			if (listed == JSON.stringify(ref)) return;
+			listed = JSON.stringify(ref);
+			refused.replaceChildren(ref.length ? h('div', {}, h('p', { class: 'text-sm font-medium mb-1' }, 'What the ISP tried to change (all refused)'),
 					h('ul', { class: 'text-xs space-y-1 max-h-60 overflow-y-auto bg-base-200 rounded-box p-3' }, ref.slice().reverse().map(r =>
 						h('li', {}, h('span', { class: 'opacity-60 tabular-nums' }, new Date(r.time * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })), ' ',
 							h('span', { class: 'font-medium' }, ASKED[r.method] || r.method),
-							r.params?.length ? h('span', { class: 'block font-mono opacity-70 break-all' }, r.params.map(shortName).join(', ')) : '')))) : '',
-				note('Values the ISP sent are never kept, only what it tried to change. The list starts again when the box restarts.'));
+							r.params?.length ? h('span', { class: 'block font-mono opacity-70 break-all' }, r.params.map(shortName).join(', ')) : '')))) : '');
 		};
 		return el;
 	},

@@ -9,6 +9,8 @@
 # History stays in RAM under /tmp/alphawrt. Events are also kept on
 # flash (a few a day; line errors at most one per 15 min), so after a
 # reboot or a power cut the Fibre page still shows what led up to it.
+# Note: this runs every 2 s for as long as the box is on. Read each source
+# once per pass, and use the shell's own read and [ ] instead of a program.
 #
 # LEDs, as the stock firmware does them:
 #   PON       on while the fibre has light; off with no light or when the
@@ -37,26 +39,32 @@ fi
 
 mkdir -p $D ${KEEP%/*}
 touch $KEEP
-# after a reboot, start from the events before it
-[ -s $EVENTS ] || cp $KEEP $EVENTS
+# After a reboot, start from the events before it and take the driver's lines
+# since the boot; a restarted monitor takes only the ones after $kt (uptime).
+kt=$(cut -d' ' -f1 /proc/uptime)
+[ -s $EVENTS ] || { cp $KEEP $EVENTS; kt=0; }
 
+# ev <text>: an event, now or at epoch $at. Straight onto the flash: when the
+# Internet drops, people pull the plug within seconds.
 ev() {
-	echo "$(date '+%F %T') $*" | tee -a $KEEP >> $EVENTS
-	trim
-}
-
-trim() {
 	local f
+	echo "$(date ${at:+-d @$at} '+%F %T') $*" | tee -a $KEEP >> $EVENTS
 	for f in $EVENTS $KEEP; do
-		[ $(wc -l < $f) -gt 300 ] && { tail -n 200 $f > $f.t; mv $f.t $f; }
+		[ $(wc -l < $f) -gt 300 ] && { tail -n 200 $f > $f.t; fsync $f.t; mv $f.t $f; }
 	done
+	fsync $KEEP
 }
 
 cnt() { /usr/libexec/alphawrt-counters | sed -n "s/^$1=//p"; }
 # a history column: "-" where this kernel has no such counter
 col() { local v=$(cnt $1); echo "${v:--}"; }
 
-dbm() { [ "${1:-0}" -gt 0 ] && awk -v p=$1 'BEGIN { printf "%.1f dBm", 10 * log(p / 1e6) / log(10) }' || echo "no light"; }
+dbm() { awk -v p=$1 'BEGIN { printf "%.1f dBm", 10 * log(p / 1e6) / log(10) }'; }
+# Note: the BOSA reads about -40 dBm (100 nW) with no fibre at all
+light() { [ $rx -ge 316 ] && echo "light $(dbm $rx)" || echo "no light"; }
+
+# nw <dBm x 10>: the first whole nW value at or above it
+nw() { awk -v l=$1 'BEGIN { x = 1e6 * 10 ^ (l / 100); print int(x) + (x > int(x)) }'; }
 
 name() {
 	case "$1" in
@@ -67,12 +75,13 @@ name() {
 }
 
 # the first of these LED names that exists: the color/function names
-# (green:status-6) from AlphaWRT 0.6 on, the old labels (green:pon) before
+# (green:status-6) from AlphaWRT 0.6 on, the old labels (green:pon) before.
+# SK-G7220: xponLos; its green one (xponStatus) follows pon0, see 01_leds
 ledname() {
 	for n; do [ -d /sys/class/leds/$n ] && { echo $n; return; }; done
 }
 LED_PON=$(ledname green:status-6 green:pon)
-LED_LOS=$(ledname red:alarm-10 red:los)
+LED_LOS=$(ledname red:alarm-10 red:los xponLos)
 LED_NET=$(ledname green:wan-online-1 green:internet)
 
 # led <name> off|on|<on_ms>|dev:<netdev>: set an LED, only when it changes.
@@ -103,9 +112,11 @@ led() {
 	esac
 }
 
+ifst() { ubus call network.interface.$1 status 2>/dev/null; }
+
 ping_gw() {
 	local gw out
-	gw=$(ifstatus wan 2>/dev/null | jsonfilter -e '@.route[@.target="0.0.0.0"].nexthop' 2>/dev/null)
+	gw=$(ifst wan | jsonfilter -e '@.route[@.target="0.0.0.0"].nexthop' 2>/dev/null)
 	[ -n "$gw" ] || { echo "- -"; return; }
 	out=$(ping -c 3 -W 1 -q "$gw" 2>/dev/null)
 	echo "$(echo "$out" | sed -n 's|.*= [0-9.]*/\([0-9.]*\)/.*|\1|p' | cut -d. -f1) $(echo "$out" | sed -n 's/.* \([0-9]*\)% packet loss.*/\1/p')" |
@@ -134,26 +145,25 @@ anig() {
 	echo "$sf $sd $lo $hi"
 }
 
-# xpon driver lines newer than kernel time $kt, as "<epoch> <kind> <arg>":
-# PLOAM state changes (also the short ones between two polls),
-# Deactivate_ONU-ID, ranging (EqD), OMCI MIB resets and dying gasp;
-# the OMCI agent logs as "xpon pon0:", the rest as "airoha-xpon ...";
-# the upstream xpon class logs "xpon0: GPON state -> O5", "OMCI MIB reset",
-# "GPON Deactivate_ONU-ID (msg_onu=N my_onu=N ...)" and, with the kernel
-# patches, "GPON O5 EqD adjustment: ... delta=N" and "dying-gasp interrupt"
-# Note: from kernel-patches/0016 the new stack logs "GPON state -> On" at debug
-# level only; O5 comes as "GPON O5 operational (ONU-ID=N)", and the other
-# states come from the poll and the Deactivate_ONU-ID line.
+# Fibre driver lines newer than kernel time $kt, as "<epoch> <uptime> <kind>
+# <arg>". The upstream driver (xpon.agent) logs "airoha-eth ...: xpon0: <text>",
+# and since kernel-patches/0016 only O5, Deactivate_ONU-ID, EqD changes in O5,
+# its own PON restarts and the dying gasp; the poll below sees the rest. The
+# older one (omci.agent) logs "airoha-xpon ...: <text>" and "xpon pon0: <text>"
+# with every PLOAM state, also the short ones between two polls, each ranging
+# (EqD) and the OMCI MIB resets.
+# The last "Remote message:" of the ISP's login server comes last, as "said".
 # OFMT: awk's default rounds the kernel time, and a time rounded down lets
 # the same line through again on every poll
 kernel() {
-	logread -t -e 'airoha-xpon\|OMCI MIB reset\|GPON state -> \|Deactivate_ONU-ID\|EqD adjustment\|dying-gasp' 2>/dev/null | awk -v last=$kt -v OFMT=%.6f '
+	logread -t -e 'xpon\|Remote message:' 2>/dev/null | awk -v last=$kt -v OFMT=%.6f '
+		/Remote message:/ { sub(/.*Remote message: /, ""); r = $0; next }
 		{ u = substr($0, index($0, "kernel: [") + 9) + 0 }
 		u <= last { next }
 		{ t = int(substr($6, 2)) }
 		/GPON state -> / && match($0, /\([0-7]\), /) { print t, u, "state", substr($0, RSTART + 1, 1) }
 		/GPON state -> O[1-7]$/ { print t, u, "state", substr($0, length($0), 1) }
-		/GPON O5 operational \(ONU-ID=/ { print t, u, "state", 5 }
+		/PON O5 operational \(ONU-ID=/ { print t, u, "state", 5 }
 		/Deactivate_ONU-ID from the OLT/ { print t, u, "deactivate" }
 		/GPON Deactivate_ONU-ID \(msg_onu=/ && match($0, /msg_onu=[0-9]+ my_onu=[0-9]+/) {
 			split(substr($0, RSTART, RLENGTH), a, /[= ]/)
@@ -162,7 +172,8 @@ kernel() {
 		/GPON O5 EqD adjustment/ && match($0, /delta=-?[0-9]+/) { print t, u, "reranged", substr($0, RSTART + 6, RLENGTH - 6) }
 		/OMCI MIB reset/ { print t, u, "mib" }
 		/dying-gasp interrupt/ { print t, u, "gasp" }
-		/restarting the PON/ && match($0, /for [0-9]+ s/) { print t, u, "regwd", substr($0, RSTART + 4, RLENGTH - 6) }'
+		/restarting the PON/ && match($0, /for [0-9]+ s/) { print t, u, "regwd", substr($0, RSTART + 4, RLENGTH - 6) }
+		END { if (r != "") print 0, 0, "said", r }'
 }
 
 # pado <epoch>: PPPoE discovery timeouts (no PADO: nobody answered) since then
@@ -170,28 +181,25 @@ pado() {
 	logread -t -e 'Timeout waiting for PADO' 2>/dev/null | awk -v s=$1 'int(substr($6, 2)) > s { n++ } END { print n + 0 }'
 }
 
-# One full fibre restart that keeps the configuration: the xpon driver
-# folds OMCI config changes within 250 ms into one restart, so the forced
-# OLT profile goes to another value and straight back.
+# One full fibre restart that keeps the configuration. The older driver has no
+# call for it, but folds OMCI config changes within 250 ms into one restart:
+# the forced OLT profile goes to another value and straight back.
 restart_pon() {
 	local f o
 	if [ $AG = xpon.agent ]; then
-		f=$(ubus call xpon.agent config_get '{"device":0,"key":"olt-profile-force"}' 2>/dev/null | jsonfilter -e @.config.profile_name)
-	else
-		f=$(ubus call omci.agent status '{"device":0}' 2>/dev/null | jsonfilter -e @.status.olt_profile_forced_name)
+		ubus call $AG re_register '{"device":0}' >/dev/null 2>&1
+		return
 	fi
+	f=$(ubus call $AG status '{"device":0}' 2>/dev/null | jsonfilter -e @.status.olt_profile_forced_name)
 	[ -n "$f" ] || return
 	o=$([ "$f" = generic ] && echo unspecified || echo generic)
 	ubus call $AG config_set "{\"device\":0,\"key\":\"olt-profile-force\",\"value\":\"$o\"}" >/dev/null 2>&1
 	ubus call $AG config_set "{\"device\":0,\"key\":\"olt-profile-force\",\"value\":\"$f\"}" >/dev/null 2>&1
 }
 
-# a fresh boot reports the boot's own driver lines too; a restarted
-# monitor only new ones
-[ -s $EVENTS ] && kt=$(cut -d' ' -f1 /proc/uptime) || kt=0
-state=x wan=x errs= weak= sdf=0 o5at=0 n=0 kick= kicks=0
+state=x wan=x errs= weak= sdf=0 o5at=0 n=0 kick= kicks=0 dark=1
 set -- $(anig)
-sf=$1 sd=$2 lo=$3 hi=$4
+sf=$1 sd=$2 lo=$3 hi=$4 lonw=$(nw $3)
 echo "$sf $sd $lo $hi" > $THR
 ev "monitor started"
 # stop with the sleep killed and reaped: procd removes the cgroup as soon
@@ -217,16 +225,21 @@ while :; do
 	rxread=$rx
 	st=${st:-0} rx=${rx:-0} tx=${tx:-0} bias=${bias:-0} temp=${temp:-0}
 
+	r= told=
 	while read -r t u k a; do
 		[ -n "$u" ] || continue
+		[ $k = said ] && { r=$a; continue; }
 		kt=$u m=
 		case $k in
 		state)
-			m="fibre: $(name $a), light $(dbm $rx)"
+			m="fibre: $(name $a), $(light)"
+			state=$a told=1
 			[ $a = 5 ] && o5at=$t
 			;;
 		deactivate)
-			m="the ISP's OLT dropped the registration (Deactivate_ONU-ID); registering again" ;;
+			m="the ISP's OLT dropped the registration (Deactivate_ONU-ID); registering again"
+			state=2 told=1
+			;;
 		eqd)
 			# a changed delay between two rangings = a different fibre path
 			[ -n "$eqd" ] && [ $((a - eqd)) -gt 64 -o $((eqd - a)) -gt 64 ] &&
@@ -245,19 +258,25 @@ while :; do
 		regwd)
 			m="fibre: light but no registration for $a s; restarted the fibre link (as a reboot would)" ;;
 		esac
-		[ -n "$m" ] && echo "$(date -d @$t '+%F %T') $m" | tee -a $KEEP >> $EVENTS
+		[ -n "$m" ] && { at=$t; ev "$m"; at=; }
 	done <<-EOF
 	$(kernel)
 	EOF
-	trim
-	state=$st
+	# A lost signal and O7 show only in the poll. The log lines are newer than
+	# the poll, so they go first; 0 is a failed read and tells nothing.
+	if [ -z "$told" ] && [ $st != 0 ]; then
+		[ "$st" != "$state" ] && case "$AG $state $st" in
+		"xpon.agent "*" 7") ev "fibre: $(name 7), $(light)" ;;
+		"xpon.agent 5 "*) ev "fibre: registration lost (O$st), $(light)" ;;
+		esac
+		state=$st
+	fi
 
 	# below the OLT's (or the box's own -28 dBm) lower light threshold.
-	# Note: the BOSA reads about -40 dBm (100 nW) with no fibre at all, and a
-	# failed read gives nothing: neither is weak light, and counting them
-	# made the flag flap and log "light is weak" every few seconds.
+	# Note: no fibre at all and a failed read are not weak light; counting
+	# them made the flag flap and log "light is weak" every few seconds.
 	if [ -n "$rxread" ]; then
-		w=$(awk -v p=$rx -v lo=$lo 'BEGIN { print (p >= 316 && 100 * log(p / 1e6) / log(10) < lo) ? 1 : 0 }')
+		w=0; [ $rx -ge 316 ] && [ $rx -lt $lonw ] && w=1
 		[ "$w" != "$weak" ] && { [ -n "$weak" ] && [ "$w" = 1 ] && ev "light is weak: $(dbm $rx)"; weak=$w; }
 	fi
 
@@ -265,7 +284,8 @@ while :; do
 	# burst isn't line damage, so the first 30 s of O5 only move the base.
 	# After that, report at most once per 15 min, so steady errors can't
 	# push the other events out of the log.
-	e="$(cnt hec_uncorrectable) $(cnt bip_errors) $(cnt lof) $(cnt rx_crc_errors)"
+	e=$(/usr/libexec/alphawrt-counters | awk -F= '{ c[$1] = $2 }
+		END { print c["hec_uncorrectable"], c["bip_errors"], c["lof"], c["rx_crc_errors"] }')
 	now=$(date +%s)
 	if [ -z "$errs" ] || [ "$st" != 5 ] || [ $((now - o5at)) -lt 30 ]; then
 		errs=$e errat=$now
@@ -274,16 +294,17 @@ while :; do
 		errs=$e errat=$now
 	fi
 
-	w=$(ifstatus wan 2>/dev/null | jsonfilter -e @.up 2>/dev/null)
-	w=${w:-false}
+	up= l3= codes=
+	eval "$(ifst wan | jsonfilter -e 'up=@.up' -e 'l3=@.l3_device' -e 'codes=@.errors[*].code' 2>/dev/null)"
+	[ "$up" = 1 ] && w=true || w=false
 	[ "$w" != "$wan" ] && { [ "$wan" != x ] && ev "internet: $([ "$w" = true ] && echo up || echo down)"; wan=$w; }
 	# why the login fails (netifd error codes, e.g. AUTH_FAILED);
 	# USER_REQUEST is our own ifdown or mode switch, not a failure
-	e=$(ifstatus wan 2>/dev/null | jsonfilter -e '@.errors[*].code' 2>/dev/null | grep -v '^USER_REQUEST$' | tr '\n' ' ')
+	e=
+	for c in $codes; do [ "$c" = USER_REQUEST ] || e="$e$c "; done
 	[ "$e" != "$werr" ] && { [ -n "$e" ] && ev "internet login failed: $e"; werr=$e; }
 	# and what the ISP's server said while the login fails, e.g. "You are
 	# already logged in" (it also greets a successful login: not a reason)
-	r=$(logread -e "Remote message:" 2>/dev/null | tail -n 1 | sed 's/.*Remote message: //')
 	[ "$w" != true ] && [ -n "$r" ] && [ "$r" != "$rmsg" ] && ev "ISP says: $r"
 	rmsg=$r
 
@@ -298,12 +319,15 @@ while :; do
 		restart_pon
 	fi
 
-	# below -28 dBm (the 28 dB loss TM accepts this box at) counts as no light
-	dark=$(awk -v p=$rx 'BEGIN { print (p < 1585) ? 1 : 0 }')
+	# below -28 dBm (the 28 dB loss TM accepts this box at) counts as no light;
+	# with no answer from the agent the LEDs stay as they are
+	[ -z "$rxread" ] || { [ $rx -lt 1585 ] && dark=1 || dark=0; }
 	# upstream stall: bytes queued on pon0 (BQL in flight) while its
 	# transmit counter stands still for 30 s, with the fibre registered
-	q=$(cat /sys/class/net/pon0/queues/tx-*/byte_queue_limits/inflight 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
-	t=$(cat /sys/class/net/pon0/statistics/tx_packets 2>/dev/null)
+	q=0 t=
+	{ for f in /sys/class/net/pon0/queues/tx-*/byte_queue_limits/inflight; do
+		read -r v < $f && q=$((q + v))
+	done; read -r t < /sys/class/net/pon0/statistics/tx_packets; } 2>/dev/null
 	if [ "$st" = 5 ] && [ "$q" -gt 0 ] && [ "$t" = "$ptx" ]; then
 		stall=$((stall + 1))
 		[ $stall = 15 ] && ev "upstream stall: $q bytes stuck on pon0, nothing sent for 30 s"
@@ -322,17 +346,17 @@ while :; do
 	if [ "$mode" = router ] || [ "$mode" = ap ]; then
 		led "$LED_PON" off
 		led "$LED_LOS" off
-	elif [ $dark = 1 ] || [ "$st" = 7 ]; then
+	elif [ $dark = 1 ] || [ "$state" = 7 ]; then
 		led "$LED_PON" off
 		led "$LED_LOS" 500
 	else
 		led "$LED_PON" on
 		led "$LED_LOS" off
 	fi
-	l3=$([ "$w" = true ] && [ "$mode" != bridge ] && ifstatus wan | jsonfilter -e @.l3_device)
+	[ "$w" = true ] && [ "$mode" != bridge ] || l3=
 	# without the WAN, the USB tethering WAN (a phone) if it is up
-	[ -n "$l3" ] || [ "$mode" = bridge ] || [ "$(ifstatus usbwan 2>/dev/null | jsonfilter -e @.up)" != true ] ||
-		l3=$(ifstatus usbwan | jsonfilter -e @.l3_device)
+	[ -n "$l3" ] || [ "$mode" = bridge ] || [ "$(ifst usbwan | jsonfilter -e @.up)" != true ] ||
+		l3=$(ifst usbwan | jsonfilter -e @.l3_device)
 	[ -n "$l3" ] && led "$LED_NET" dev:$l3 || led "$LED_NET" off
 
 	if [ $((n % 30)) = 0 ]; then
@@ -344,7 +368,7 @@ while :; do
 		# downstream bit error rate since the last sample (BIP over the
 		# 311040 bits of each 125 us frame) against the OLT's SD and SF
 		set -- $(anig)
-		sf=$1 sd=$2 lo=$3 hi=$4
+		sf=$1 sd=$2 lo=$3 hi=$4 lonw=$(nw $3)
 		echo "$sf $sd $lo $hi" > $THR
 		set -- $(awk -v b=$b -v pb=$pb -v f=$f -v pf=$pf -v sf=$sf -v sd=$sd 'BEGIN {
 			d = f - pf; if (d < 0) d += 4294967296; e = b - pb; if (e < 0) e += 4294967296

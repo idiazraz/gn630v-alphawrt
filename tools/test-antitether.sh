@@ -67,5 +67,15 @@ if $R nft list set inet alphawrt_antitether sharers | grep -q "$mac"; then echo 
 n=$($R nft list counter inet alphawrt_antitether dropped | awk '/packets/ {print $2}')
 [ "$n" -ge 3 ] && echo "ok   dropped counter: $n" || { echo "FAIL dropped counter: $n"; fail=1; }
 
+# clear empties the list, also in AP mode, where the table is in the bridge family
+at() { $R sh -c 'uci() { [ "$3" = alphawrt.setup.mode ] && echo '$1'; }; at=$1; set -- $2; . "$at"' - "$AT" $2; }
+DEVS=br-lan UPLINK=w1 at ap render | $R nft -f - || { echo "FAIL AP mode table didn't load"; fail=1; }
+$R nft add element bridge alphawrt_antitether sharers "{ 02:00:00:00:00:01 }"
+at ap clear
+$R nft list set bridge alphawrt_antitether sharers | grep -q 02:00:00:00:00:01 && { echo "FAIL clear in AP mode"; fail=1; } || echo "ok   clear in AP mode"
+$R nft list set inet alphawrt_antitether sharers | grep -q "$mac" || { echo "FAIL AP mode cleared the router table"; fail=1; }
+at combo clear
+$R nft list set inet alphawrt_antitether sharers | grep -q "$mac" && { echo "FAIL clear"; fail=1; } || echo "ok   clear"
+
 [ $fail = 0 ] && echo PASS || echo FAILED
 exit $fail

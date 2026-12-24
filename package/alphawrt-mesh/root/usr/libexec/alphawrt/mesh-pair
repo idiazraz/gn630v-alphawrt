@@ -12,7 +12,9 @@
  *             a multi-AP box the backhaul credentials.
  *   other     a fresh box switches to AP mode. With a cable to the network it
  *             joins over the cable; with none after 20 s it runs WPS on 5 GHz
- *             (bhsta, multi-AP) and keeps the credentials it gets.
+ *             (bhsta, multi-AP) and keeps the credentials it gets. It also
+ *             takes a new key for firmware offers from a main box whose window
+ *             is open (the old one stays until then).
  * Limit: only the main box runs WPS (two at once is a WPS "overlap" and fails),
  * so a box pairs over the air within reach of the main box; afterwards it
  * takes the strongest backhaul, an AP's included.
@@ -49,6 +51,7 @@ if (role == 'main') {
 	exit(0);
 }
 
+writefile(mesh.REKEY, `${t0 + mesh.WINDOW}`);
 if (c.get('alphawrt', 'setup', 'mode') != 'ap') {
 	mesh.apmode(c, ubus.call('system', 'board'));
 	system('reload_config');

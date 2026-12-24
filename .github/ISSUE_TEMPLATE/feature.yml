@@ -4,7 +4,7 @@ labels: [enhancement]
 body:
   - type: textarea
     id: problem
-    attributes: { label: Problem, description: What are you trying to do that is hard today? }
+    attributes: { label: Problem, description: 'What are you trying to do that is hard today?' }
     validations: { required: true }
   - type: textarea
     id: idea

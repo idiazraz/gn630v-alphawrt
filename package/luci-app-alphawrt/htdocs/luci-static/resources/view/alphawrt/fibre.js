@@ -8,6 +8,13 @@
 'require network';
 'require alphawrt.line as line';
 
+/* LuCI's E() reads a bare string as HTML. What the ISP sent (login refusals, logs)
+ * comes from outside this box, so here a string is always text. */
+var E = function(tag, attr, kids) {
+	var text = function(v) { return typeof(v) == 'string' ? [ v ] : v; };
+	return window.E(tag, text(attr), text(kids));
+};
+
 /*
  * Fibre diagnostics: verdict, light and laser (with a 24 h chart), line
  * error counters explained with the bit error rate against the ISP's

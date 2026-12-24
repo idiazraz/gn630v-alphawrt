@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Package tests: the mesh between two OpenWrt containers (what the main box
+# refuses, signed firmware offers), the hotspot block on a real kernel, the
+# TR-069 client against a mock provider server, the fibre monitor on a
+# scripted line, and what an update makes of a box's DNS and time settings.
+# Runs on pushes to any branch, so a fix can be tested before it reaches main
+# and starts a firmware build.
+name: packages
+
+on:
+  push:
+    paths:
+      - 'package/alphawrt-mesh/**'
+      - 'package/alphawrt-antitether/**'
+      - 'package/alphawrt-cwmp/**'
+      - 'package/luci-app-alphawrt/root/usr/sbin/alphawrt-linemon'
+      - 'package/luci-app-alphawrt/root/usr/libexec/alphawrt-counters'
+      - 'package/luci-app-alphawrt/root/etc/uci-defaults/**'
+      - 'package/alphawrt-voice/root/etc/uci-defaults/**'
+      - 'tools/test-mesh.sh'
+      - 'tools/test-antitether.sh'
+      - 'tools/test-linemon.py'
+      - 'tools/test-updates.sh'
+      - 'patches/0024-*.patch'
+      - '.github/workflows/packages.yml'
+  pull_request:
+    paths:
+      - 'package/alphawrt-mesh/**'
+      - 'package/alphawrt-antitether/**'
+      - 'package/alphawrt-cwmp/**'
+      - 'package/luci-app-alphawrt/root/usr/sbin/alphawrt-linemon'
+      - 'package/luci-app-alphawrt/root/usr/libexec/alphawrt-counters'
+      - 'package/luci-app-alphawrt/root/etc/uci-defaults/**'
+      - 'package/alphawrt-voice/root/etc/uci-defaults/**'
+      - 'tools/test-mesh.sh'
+      - 'tools/test-antitether.sh'
+      - 'tools/test-linemon.py'
+      - 'tools/test-updates.sh'
+      - 'patches/0024-*.patch'
+      - '.github/workflows/packages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mesh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [sync, net, join]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sh tools/test-mesh.sh ${{ matrix.part }}
+
+  antitether:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y nftables iputils-ping
+      - run: sudo sh tools/test-antitether.sh
+
+  cwmp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          docker run --rm -v "$PWD/package/alphawrt-cwmp:/c:ro" openwrt/rootfs:x86-64 sh -c '
+            mkdir -p /var/lock && apk update && apk add python3 curl ucode-mod-math ucode-mod-socket &&
+            UCODE=/usr/bin/ucode UCODE_LIB=/usr/lib/ucode sh /c/test/run.sh'
+
+  linemon:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 tools/test-linemon.py
+
+  updates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker run --rm -v "$PWD:/w:ro" openwrt/rootfs:x86-64 sh /w/tools/test-updates.sh

@@ -10,14 +10,19 @@
  */
 
 import { readfile, writefile, lsdir, open, popen } from 'fs';
+import { sha256 } from 'digest';
 
 const RATES = '/tmp/alphawrt-mesh-rates.json';
-export const DIR = '/tmp/alphawrt-mesh', PAIR = DIR + '/pair-until', WINDOW = 120;
+export const DIR = '/tmp/alphawrt-mesh', PAIR = DIR + '/pair-until', REKEY = DIR + '/rekey-until', WINDOW = 120;
 export const LED = '/usr/libexec/alphawrt/mesh-led';
 /* the link speed test's iperf3 port on the main box (not 5201, which a user's own iperf3 may hold) */
 export const SPEED_PORT = 5202;
-export const MAC = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
-export const IPV4 = /^([0-9]{1,3}\.){3}[0-9]{1,3}$/;
+/* Note: always /…$/s on input. Without the s flag ucode's $ also matches before
+ * a newline, so "<a MAC>\n<a shell command>" would pass as a MAC. OpenWrt
+ * 25.12's ucode reads the flag the other way round: no mesh there. */
+if (match("a\nb", /^a$/s)) die('alphawrt-mesh needs a newer ucode: in this one, line breaks get past its checks');
+export const MAC = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/s;
+export const IPV4 = /^([0-9]{1,3}\.){3}[0-9]{1,3}$/s;
 
 function now() {
 	let c = clock(true);
@@ -59,7 +64,7 @@ export function root(dev) {
  * all traffic (PLAN.md, offload tests).
  * Note: same reader as the Simple UI's alphawrt.traffic; keep them alike. */
 export function stats(dev) {
-	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/)) return { rx: 0, tx: 0 };
+	if (!match(dev || '', /^[A-Za-z0-9_.-]+$/s)) return { rx: 0, tx: 0 };
 	/* Wi-Fi: the netdev counters miss offloaded frames too (they read 0 on
 	 * the GN630V); the radio's per-station byte counts don't */
 	if (readfile(`/sys/class/net/${dev}/phy80211/name`)) {
@@ -118,9 +123,55 @@ export function fdb(br) {
 	return out;
 }
 
-/* a Wi-Fi client port; the backhaul (bh0, its 4addr stations bh0.staN, the
- * AP's link bhsta) counts as a cable between boxes */
-export const wifi_port = p => !!match(p || '', /^(phy|wlan|ra|rai|rax|apcli)/);
+/* who really sent a request to this web server: { mac, port } on br-lan, or null
+ * when that can't be told. What a box says in its report proves nothing, and
+ * neither does the ARP table: a sender can put another box's MAC next to its own
+ * address there. So the bridge notes the MAC and the port of every packet to the
+ * web server's address (self) for a minute; the first request after a boot only
+ * turns that on. Two senders on one connection: somebody took it over.
+ * routed: a box on a cable that routes (another access point, a home server)
+ * may have passed it on for a Wi-Fi device, with its own MAC. Access points
+ * send with a TTL of 255 (mesh-ap), the highest there is, and every router on
+ * the way takes one off. Those up to 0.7.0 send with 64: they look routed too.
+ * Limit: 1000 connections a minute from a LAN device fill the lists, and nobody
+ * new gets in while that lasts. */
+export function sender(addr, sport, self) {
+	let p = popen('nft -j list table bridge alphawrt_mesh 2>/dev/null'), out = p.read('all'), set = {};
+	p.close();
+	for (let x in out ? json(out).nftables : []) if (x.set) set[x.set.name] = x.set.elem || [];
+	if (index(set.to || [], self) < 0) {
+		let rules = set.to ? `add element bridge alphawrt_mesh to { ${self} }` : `table bridge alphawrt_mesh {
+	set to { type ipv4_addr; elements = { ${self} }; }
+	set from { type ipv4_addr . inet_service . ether_addr . ifname; size 1024; flags dynamic,timeout; timeout 1m; }
+	set routed { type ipv4_addr . inet_service; size 1024; flags dynamic,timeout; timeout 1m; }
+	chain input { type filter hook input priority filter; policy accept;
+		ip daddr @to tcp dport { 80, 443 } update @from { ip saddr . tcp sport . ether saddr . iifname }
+		ip daddr @to tcp dport { 80, 443 } ip ttl != 255 update @routed { ip saddr . tcp sport }
+	}
+}`;
+		if (match(self || '', /^[0-9.]+$/s) && system(`nft -f - <<'EOF'\n${rules}\nEOF\n`) != 0)
+			system('logger -t alphawrt-mesh "no bridge rules on this kernel: new access points cannot join"');
+		return null;
+	}
+	let mine = l => filter(map(l || [], e => e.elem?.val?.concat || []), v => v[0] == addr && v[1] == +sport), hit = mine(set.from);
+	return length(hit) == 1 && length(set.from) < 1024 && length(set.routed) < 1024
+		? { mac: hit[0][2], port: hit[0][3], routed: length(mine(set.routed)) > 0 } : null;
+}
+/* is this device on an access point's Wi-Fi, as that one last reported? A full
+ * list may have left it out: then nobody new gets in.
+ * Limit: one that moves between two APs in step with their reports isn't seen */
+export const AIR_MAX = 512;
+export function on_air(mac) {
+	for (let f in lsdir(DIR) || []) {
+		let a = match(f, /^[0-9a-f]{12}\.json$/s) && json(readfile(`${DIR}/${f}`) || 'null'), air = a?.air || [];
+		if (length(air) >= AIR_MAX || index(air, mac) >= 0 || length(filter(a?.clients || [], x => x.mac == mac))) return true;
+	}
+	return false;
+}
+/* the wireless link between boxes, and the Wi-Fi ports devices use: known by
+ * the kernel's own mark too, for an owner can give an interface any name */
+export const bh_port = p => !!match(p || '', /^bh(0(\.sta[0-9]+)?|sta)$/s);
+export const wifi_port = p => !bh_port(p) && (!!match(p || '', /^(phy|wlan|ra|rai|rax|apcli)/) || !!readfile(`/sys/class/net/${root(p)}/phy80211/name`));
 
 /* The port toward the default gateway on br-lan: { gw, mac, port } or null */
 export function uplink(ubus) {
@@ -151,9 +202,21 @@ export function uplink(ubus) {
 export function box_id() {
 	for (let d in [ 'eth0', 'br-lan' ]) {
 		let m = lc(trim(readfile(`/sys/class/net/${d}/address`) || ''));
-		if (match(m, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) && m != '00:00:00:00:00:00') return m;
+		if (match(m, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/s) && m != '00:00:00:00:00:00') return m;
 	}
 	return '';
+}
+
+/* the access points the owner forgot: a cable alone doesn't let one back in,
+ * it waits on the Mesh page. on: true adds id, false drops it */
+export function forgot(c, id, on) {
+	let l = c.get('alphawrt', 'mesh', 'forgot') || [], is = index(l, id) >= 0;
+	if (on == null || on == is) return is;
+	c.get('alphawrt', 'mesh') || c.set('alphawrt', 'mesh', 'mesh');
+	l = filter(type(l) == 'array' ? l : [ l ], x => x != id);
+	on && push(l, id);
+	length(l) ? c.set('alphawrt', 'mesh', 'forgot', l) : c.delete('alphawrt', 'mesh', 'forgot');
+	return on;
 }
 
 export function rand_hex(n) {
@@ -163,9 +226,17 @@ export function rand_hex(n) {
 	return out;
 }
 
-/* seconds left in this box's pairing window (WPS button or "Add access point") */
-export function pair_left() {
-	let t = +(trim(readfile(PAIR) || '') || 0) - time();
+/* the proof that a firmware offer comes from the main box this access point
+ * joined: key is what it gave then, nonce is the access point's own and new
+ * every round (an old offer can't be played back). All fields have a fixed length. */
+export function fw_sig(key, nonce, fw) {
+	return sha256(key + sha256(`${key}${nonce}${fw.id}${fw.sha256}${fw.go === true ? 1 : 0}`));
+}
+
+/* seconds left in this box's pairing window (WPS button or "Add access point"),
+ * or in REKEY: an access point's, after WPS was held on it, for a new fw_sig key */
+export function pair_left(file) {
+	let t = +(trim(readfile(file ?? PAIR) || '') || 0) - time();
 	return t > 0 ? t : 0;
 }
 
@@ -243,7 +314,7 @@ export function wifi_main(c, main, ft) {
 
 /* the main box's backhaul name and key, made once */
 export function bh_creds(c) {
-	if (!match(c.get('alphawrt', 'mesh', 'bh_key') || '', /^[0-9a-f]{32}$/)) {
+	if (!match(c.get('alphawrt', 'mesh', 'bh_key') || '', /^[0-9a-f]{32}$/s)) {
 		c.get('alphawrt', 'mesh') || c.set('alphawrt', 'mesh', 'mesh');
 		c.set('alphawrt', 'mesh', 'bh_ssid', 'AlphaWRT-mesh-' + rand_hex(2));
 		c.set('alphawrt', 'mesh', 'bh_key', rand_hex(16));
@@ -295,7 +366,7 @@ export function nr_set(ubus, list) {
 		if (own) ubus.call(o, 'rrm_nr_set', { list: filter(list, e => e[0] != own[0] && e[1] == own[1]) });
 	}
 }
-export const nr_ok = e => type(e) == 'array' && length(e) == 3 && match(e[0] || '', MAC) && type(e[1]) == 'string' && length(e[1]) <= 64 && match(e[2] || '', /^[0-9a-f]{2,128}$/);
+export const nr_ok = e => type(e) == 'array' && length(e) == 3 && match(e[0] || '', MAC) && type(e[1]) == 'string' && length(e[1]) <= 64 && match(e[2] || '', /^[0-9a-f]{2,128}$/s);
 
 /* What the WPS button makes of this box: 'main' (it runs the network: set up
  * as router/combo/half-bridge, or fibre or WAN up), 'ap' (AP mode already, or
@@ -318,7 +389,7 @@ export function apmode(c, board) {
 	ensure(c, 'network', 'lan', 'interface', { proto: 'dhcp', hostname: `AlphaWRT-${model}-${mac4}` });
 	ensure(c, 'network', 'apbackup', 'interface', { proto: 'static', device: 'br-lan', ipaddr: '192.168.254.1', netmask: '255.255.255.0' });
 	if (c.get('dhcp', 'lan')) ensure(c, 'dhcp', 'lan', 'dhcp', { ignore: '1', dhcpv6: 'disabled', ra: 'disabled' });
-	let ports = sort(filter(lsdir('/sys/class/net') || [], n => match(n, /^lan[0-9]+$/)));
+	let ports = sort(filter(lsdir('/sys/class/net') || [], n => match(n, /^lan[0-9]+$/s)));
 	c.foreach('network', 'device', s => { if (s.name == 'br-lan' && length(ports)) c.set('network', s['.name'], 'ports', ports); });
 	for (let i in [ 'wan', 'wan6' ]) if (c.get('network', i)) c.set('network', i, 'disabled', '1');
 	c.foreach('wireless', 'wifi-iface', s => { if (s.network == 'guest') c.set('wireless', s['.name'], 'disabled', '1'); });

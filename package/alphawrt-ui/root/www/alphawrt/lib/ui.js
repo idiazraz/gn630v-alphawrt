@@ -190,8 +190,9 @@ export function busy(title, text) {
 export function toast(level, text) {
 	const cls = { ok: 'alert-success', warn: 'alert-warning', bad: 'alert-error' }[level];
 	const el = h('div', { class: 'toast toast-top toast-center z-50' }, h('div', { role: 'status', class: `alert ${cls}` }, icon({ ok: 'ok', warn: 'warn', bad: 'bad' }[level]), text));
+	document.querySelector('.toast')?.remove();   // they all sit in the same spot: the newest one counts
 	document.body.append(el);
-	setTimeout(() => el.remove(), 4000);
+	setTimeout(() => el.remove(), level == 'ok' ? 4000 : 8000);
 }
 
 /* draw the current page again (after a save) */

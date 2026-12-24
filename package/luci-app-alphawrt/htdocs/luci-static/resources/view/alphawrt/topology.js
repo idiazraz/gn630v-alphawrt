@@ -8,6 +8,13 @@
 'require network';
 'require alphawrt.line as line';
 
+/* LuCI's E() reads a bare string as HTML. What the ISP sent (names, login refusals, logs)
+ * comes from outside this box, so here a string is always text. */
+var E = function(tag, attr, kids) {
+	var text = function(v) { return typeof(v) == 'string' ? [ v ] : v; };
+	return window.E(tag, text(attr), text(kids));
+};
+
 /*
  * Fibre topology: the path from the ISP's OLT through the splitter and the
  * fibre to this box and your network, with the services the ISP provisioned
@@ -111,8 +118,8 @@ function drawing(t, s, net, vertical) {
 		var p = P(T[i], C), lx = vertical ? C + R + 14 : T[i], ly = vertical ? T[i] - 4 : C + R + 22,
 		    anchor = vertical ? 'start' : 'middle';
 		out += '<circle cx="%d" cy="%d" r="%d" style="fill:var(--surface, #fff);stroke:%s" stroke-width="3"/>'.format(p[0], p[1], R, LEVEL[n[2]]);
-		out += '<text x="%d" y="%d" text-anchor="%s" font-weight="bold">%s</text>'.format(lx, ly, anchor, n[0]);
-		out += '<text x="%d" y="%d" text-anchor="%s" opacity=".75">%s</text>'.format(lx, ly + 17, anchor, n[1]);
+		out += '<text x="%d" y="%d" text-anchor="%s" font-weight="bold">%h</text>'.format(lx, ly, anchor, n[0]);
+		out += '<text x="%d" y="%d" text-anchor="%s" opacity=".75">%h</text>'.format(lx, ly + 17, anchor, n[1]);
 	});
 
 	/* the light reading on the drop fibre */

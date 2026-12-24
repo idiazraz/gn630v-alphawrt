@@ -78,6 +78,26 @@ r = load({ uci: setup, xpon: { mib } });
 check('preset: olt vlan wins', r.mgmt.vid, 209);
 check('preset: olt url+login win', r.acs.username, 'acsuser');
 
+// 7b. an address that could carry anything else to curl counts as none
+let evil = [ "http://acs/x'$(id>/tmp/cwmp/owned)'", 'http://acs/x"', 'http://acs/`id`', 'http://acs/ x', "http://acs/x\noutput = /tmp/cwmp/owned", 'http://acs/\\', 'file:///etc/shadow', '-o/tmp/x' ];
+for (let e in evil) {
+	r = load({ uci: setup }, hexs(chr(1, length(e)) + e));
+	check(sprintf('bad dhcp url %J: next source', e), r.acs.url, 'http://acs.isp/x');
+	r = load({ uci: { ...setup, cwmp: { main: { '.type': 'cwmp', url: e } } } });
+	check(sprintf('bad url on the page %J: waits', e), r.ok, false);
+	check('  and never used', r.acs.url == e, false);
+}
+for (let e in [ 'http://acs', 'https://acs.example.net:7547/cwmp/a?b=1&c=%20d', 'http://10.0.0.1:80?x', 'http://acs_1.example.net/a|b^c' ]) {
+	r = load({ uci: setup }, hexs(chr(1, length(e)) + e));
+	check('good url kept: ' + e, r.acs.url, e);
+}
+r = load({ uci: setup }, hexs(chr(1, 14) + " http://acs/x\n"));
+check('blanks around an address are cut off', r.acs.url, 'http://acs/x');
+for (let i, want in { '-5': 60, '1': 60, 'x': 3600, '0': 3600, '7200': 7200 }) {
+	r = load({ uci: { ...setup, cwmp: { main: { '.type': 'cwmp', interval: i } } } });
+	check(`interval ${i}`, r.periodic.interval, want);
+}
+
 // 8. cloned ONT model: its TR-069 identity, or none at all when not known
 fs.writefile(getenv('CWMP_ONT_JSON'), sprintf('%J', [
 	{ name: 'Huawei X', vendor_id: 'HWTC', equipment_id: 'HGX', hardware_version: 'H1', software_version_0: 'S1', tr069_id: null },

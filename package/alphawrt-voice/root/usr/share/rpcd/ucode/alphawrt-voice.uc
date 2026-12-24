@@ -26,7 +26,8 @@ function ctrl(command) {
 	if (!s) return null;
 	const msg = sprintf('%J', { command, token: 'ui' });
 	s.send(`${length(msg)}:${msg},`);
-	const r = s.recv(4096);
+	/* rpcd serves every page: never wait longer than this for the phone service */
+	const r = socket.poll(1000, s)?.[0]?.[1] ? s.recv(4096) : null;
 	s.close();
 	if (!r) return null;
 	const m = match(r, /^[0-9]+:(.*),$/s);

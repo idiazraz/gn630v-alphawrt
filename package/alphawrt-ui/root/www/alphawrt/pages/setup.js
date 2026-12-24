@@ -13,7 +13,7 @@
  * apply without the check and names the address to open, as LuCI did.
  */
 import { h, icon, rows, field, toggle, choice, modal, busy, toast } from '../lib/ui.js';
-import { call, maybe, uci, list } from '../lib/rpc.js';
+import { call, maybe, uci, list, noPassword as hasNoPassword, sessionId } from '../lib/rpc.js';
 import { save, awaitReconnect } from '../lib/apply.js';
 import line from '../lib/line.js';
 
@@ -83,6 +83,7 @@ async function prefillFromStock() {
 	draw();
 }
 
+const CONFIGS = [ 'alphawrt', 'dhcp', 'firewall', 'network', 'omci', 'xpon', 'system', 'wireless', 'pihole' ];
 let wanSwitch = {};
 let hbc = null;
 /* LuCI's zone table (luci getTimezones): the browser's zone becomes the box's,
@@ -94,7 +95,7 @@ const browserTz = () => {
 };
 const tzLabel = () => browserTz() ? `Time zone: ${browserTz().zonename} (from this device)` : 'Malaysian time zone (UTC+8)';
 const tzShown = () => !!browserTz() || d.country == 'MY';
-let d, presets, onts, phStatus, phPresets, first, noPassword, lowMem, cur, err, fibre, root;
+let d, presets, onts, phStatus, phPresets, first, noPassword, lowMem, cur, err, fibre, root, session, macs;
 
 const preset = () => presets.find(p => p.id == d.isp);
 /* half-bridge: the router that gets the public address. "" = first device to ask */
@@ -443,7 +444,7 @@ const STEPS = {
 				!noFibre() && !saved() && note('alert-warning', 'warn', [ h('b', {}, 'Have the fibre unplugged until this finishes. '),
 					'Finish saves the fibre identity first, so your provider never sees an unknown box. The identity stays saved even if the other settings are undone.' ]),
 				d.mode == 'ap' ? note('alert-warning', 'warn', [ h('b', {}, 'This page loses the box when you finish. '),
-					'It stops handing out addresses and takes one from your main box instead. Then plug it into the main box, open the main box’s Mesh page and approve it. A computer plugged straight into this box can still open it at 192.168.254.1 (set the computer to 192.168.254.2).' ])
+					'It stops handing out addresses and takes one from your main box instead. Then plug it into the main box: it joins by itself within a minute. If it doesn’t, approve it on the main box’s Mesh page. A computer plugged straight into this box can still open it at 192.168.254.1 (set the computer to 192.168.254.2).' ])
 					: note('alert-info', 'info', `Finish applies everything with a safety net: if this page can’t reach the box afterwards, the old settings come back by themselves within ${SETUP_TIMEOUT} seconds.`),
 				h('p', { class: 'text-xs opacity-70 mt-4' }, 'The stock firmware stays in the other flash bank. System → Firmware banks switches back to it.')
 			];
@@ -476,9 +477,12 @@ async function saveIdentity(ev) {
 
 function pollFibre() {
 	clearInterval(fibre.timer);
+	if (cur != 'fibre' || !saved()) return;
 	const tick = async () => {
 		if (!root?.isConnected || cur != 'fibre') return clearInterval(fibre.timer);
-		const [ st, pon ] = await Promise.all([ maybe('alphawrt.fibre', 'status').then(r => r.status || {}), maybe('alphawrt', 'pon_info') ]);
+		const got = await Promise.all([ maybe('alphawrt.fibre', 'status').then(r => r.status || {}), maybe('alphawrt', 'pon_info') ]).catch(() => null);
+		if (!got) return;   // no answer: keep what is on the screen
+		const [ st, pon ] = got;
 		const rx = line.dbm(st.bosa_rx_power_nw);
 		fibre.stage = st.state == 5 ? 3 : rx != null && rx > -32 ? (st.state >= 2 && st.state <= 4 ? 2 : 1) : 0;
 		fibre.light = rx != null ? `${rx.toFixed(1).replace('-', '−')} dBm` : null;
@@ -652,7 +656,9 @@ function allOps() {
 		if (!w) continue;
 		if (d.mode == 'bridge' && !d.wifi_keep) { ops.push([ 'set', 'wireless', sid, { disabled: '1' } ]); continue; }
 		const ssid = d.same ? d.ssid0 : d[`ssid${r}`], key = d.same ? d.key0 : d[`key${r}`];
-		ops.push([ 'set', 'wireless', sid, { disabled: '0', ...(ssid ? { ssid } : {}), ...(key ? { key, encryption: 'sae-mixed' } : {}) } ]);
+		/* a security type chosen on the Wi-Fi page (WPA2 only for a printer) stays */
+		const encryption = /^(psk2|sae)/.test(w.encryption) ? w.encryption : 'sae-mixed';
+		ops.push([ 'set', 'wireless', sid, { disabled: '0', ...(ssid ? { ssid } : {}), ...(key ? { key, encryption } : {}) } ]);
 		/* the radio too: a fresh config can leave it off */
 		ops.push([ 'unset', 'wireless', w.device, 'disabled' ]);
 	}
@@ -693,11 +699,11 @@ async function finish() {
 		}
 	}
 	const ops = allOps();
-	let ok = await save(ops, { timeout: SETUP_TIMEOUT, what: 'Applying your settings' }).catch(e => { toast('bad', e.message); return null; });
+	let unsure, ok = await save(ops, { timeout: SETUP_TIMEOUT, what: 'Applying your settings' }).catch(e => { if ((unsure = e.unsure)) return false; toast('bad', e.message); return null; });
 	if (ok == null) return;
 	if (!ok) {
-		const again = await modal('The box undid the change', h('div', { class: 'space-y-2 text-sm' },
-			h('p', {}, 'This page couldn’t reach the box after the change, so it went back to the old settings. That’s expected when the new mode moves the port this computer is on.'),
+		const again = await modal(unsure ? 'The box isn’t answering' : 'The box undid the change', h('div', { class: 'space-y-2 text-sm' },
+			h('p', {}, `This page couldn’t reach the box after the change, so it ${unsure ? 'should have gone' : 'went'} back to the old settings. That’s expected when the new mode moves the port this computer is on.`),
 			h('p', {}, 'Apply without the safety net if you’re sure, then open ', h('b', {}, newAddress()), '.')),
 			[ [ 'Keep the old settings', 'btn-ghost', false ], [ 'Apply anyway', 'btn-warning', true ] ]);
 		if (!again) return draw();
@@ -706,23 +712,28 @@ async function finish() {
 	}
 	/* a changed router pick only rewrites the half-bridge DHCP (no port or route change) */
 	if (d.mode == 'halfbridge') await call('alphawrt', 'hb_apply').catch(() => {});
+	let noAds = '';
 	if (phStatus) {
 		const pw = d.pihole_pw || d.root_password || undefined;
-		await call('alphawrt-pihole', 'set', {
+		const r = await call('alphawrt-pihole', 'set', {
 			enabled: d.pihole == '1',
 			preset: d.pihole_preset || 'multi',
 			tif: !!d.pihole_tif,
 			password: pw
-		}).catch(e => console.warn('Pi-hole setup error:', e));
+		}).catch(e => ({ error: e.message }));
+		if (r.error && d.pihole == '1') toast('bad', noAds = 'Ad blocking couldn’t be set up. Switch it on on the Pi-hole page.');
 	}
 	/* the driver picks fibre or the WAN port at boot; Router only always restarts */
 	const want = d.mode == 'router' ? 'ethernet' : 'fibre';
 	if (wanPort() || (wanSwitch.supported && wanSwitch.mode != want)) {
 		const r = await call('alphawrt', 'set_wan_mode', { mode: want }).catch(e => ({ ok: false, message: e.message }));
-		if (!r.ok) return toast('bad', r.message || 'Switching the internet port failed.');
-		await call('system', 'reboot').catch(() => {});
+		if (!r.ok) {
+			/* the settings are in: a second Finish starts from those */
+			await uci.load(...CONFIGS).catch(() => {});
+			return toast('bad', r.message || 'Switching the internet port failed.');
+		}
 		history.replaceState(null, '', '#/home');   // setup is done: come back to Home
-		return awaitReconnect(busy('Restarting the router', 'Setup is done. Internet and Wi-Fi go away for about two minutes. This page comes back by itself.'));
+		return awaitReconnect(busy('Restarting the router', `Setup is done. ${noAds} Internet and Wi-Fi go away for about two minutes. This page comes back by itself.`), call('system', 'reboot'));
 	}
 	cur = 'done';
 	draw();
@@ -791,7 +802,7 @@ function draw() {
 		return root.replaceChildren(h('div', { class: 'text-center py-12' },
 			h('span', { class: 'inline-grid place-items-center size-20 rounded-full bg-base-100 text-success' }, icon('ok', 'size-10')),
 			h('h1', { class: 'text-2xl font-bold mt-6' }, 'All set'),
-			h('p', { class: 'opacity-70 mt-2' }, d.mode == 'ap' ? `Now plug this box into your main box, then approve ${d.ap_host} on the main box’s Mesh page. Its address there: ${newAddress()}.` : d.mode == 'bridge' ? `Plug your router into ${d.port.replace(/^lan/, 'LAN ')}. This box stays reachable at ${newAddress()}.` : 'Home shows whether the fibre and the Internet are up.'),
+			h('p', { class: 'opacity-70 mt-2' }, d.mode == 'ap' ? `Now plug this box into your main box. It joins by itself within a minute; if it doesn’t, approve ${d.ap_host} on the main box’s Mesh page. Its address there: ${newAddress()}.` : d.mode == 'bridge' ? `Plug your router into ${d.port.replace(/^lan/, 'LAN ')}. This box stays reachable at ${newAddress()}.` : 'Home shows whether the fibre and the Internet are up.'),
 			h('a', { href: '#/home', class: 'btn btn-primary mt-8' }, 'Go to Home', icon('chevron', 'size-4'))));
 
 	const steps = visible(), i = steps.indexOf(cur), s = STEPS[cur], n = steps.length - 1;
@@ -823,20 +834,22 @@ async function go(delta, ev) {
 	cur = steps[Math.max(0, Math.min(steps.length - 1, i + delta))];
 	draw();
 	scrollTo(0, 0);
-	if (cur == 'fibre' && saved()) pollFibre();
+	pollFibre();
 }
 
 /* first run only: mark setup done without changing anything else */
 async function skip() {
 	if (!await modal('Skip setup?', h('p', {}, 'The box keeps its current settings. You can change anything later in Quick Setup, at the top of Home.'),
 		[ [ 'Cancel', 'btn-ghost', false ], [ 'Skip', 'btn-primary', true ] ])) return;
-	if (await save([ [ 'set', 'alphawrt', 'setup', { done: '1' } ] ], { what: 'Saving' })) location.hash = '#/home';
+	/* nothing here can cut this page off, so there is nothing to undo either */
+	if (await save([ [ 'set', 'alphawrt', 'setup', { done: '1' } ] ], { rollback: false, what: 'Saving' }).catch(e => { toast('bad', e.message); return null; })) location.hash = '#/home';
 }
 
 export default {
 	title: 'Quick Setup',
 
 	async render(main) {
+		const box = macs;
 		const [ pr, phSt, phPr, ws ] = await Promise.all([
 			maybe('alphawrt', 'presets'),
 			maybe('alphawrt-pihole', 'status', {}, null),
@@ -848,8 +861,9 @@ export default {
 				const lan = Object.keys(devs || {}).filter(n => /^lan\d+$/.test(n)).sort((a, b) => a.slice(3) - b.slice(3));
 				if (lan.length) LAN_PORTS = lan;
 				PORTS = LAN_PORTS.map(PORT_LABEL);
+				macs = lan.map(n => devs[n].mac).join();
 			}),
-			uci.load('alphawrt', 'dhcp', 'firewall', 'network', 'omci', 'xpon', 'system', 'wireless', 'pihole')
+			uci.load(...CONFIGS)
 		]);
 		wanSwitch = ws;
 		presets = pr.presets || [];
@@ -857,15 +871,17 @@ export default {
 		phStatus = phSt || null;
 		phPresets = phPr.presets || [];
 		first = uci.get('alphawrt', 'setup', 'done') != '1';
-		/* an empty-password login only works while root has no password */
-		const probe = await call('session', 'login', { username: 'root', password: '' }, '00000000000000000000000000000000').catch(() => null);
-		noPassword = !!probe?.ubus_rpc_session;
-		if (noPassword) call('session', 'destroy', {}, probe.ubus_rpc_session).catch(() => {});
+		noPassword = await hasNoPassword();
 		const [ mode, port ] = line.mode(), wan = uci.get('network', 'wan', 'device') || '', m = /^(pon0|wan|lan\d)(?:\.(\d+))?$/.exec(wan);
 
 		/* each agent reads its own file: omci-agent omci, xpon-agent xpon */
 		const conf = uci.get('xpon', 'main') ? 'xpon' : 'omci';
-		d = Object.fromEntries(IDENTITY.map(k => [ k, uci.get(conf, 'main', k) || '' ]));
+		/* logged in again half-way through the first setup (an hour's pause, the box
+		 * moved to the fibre): go on there, with what was typed. Not on the next new
+		 * box that answers at the same address */
+		const typed = first && session && session != sessionId() && macs == box && ![ 'welcome', 'done' ].includes(cur) ? d : null, at = cur;
+		session = sessionId();
+		d = Object.fromEntries([ ...IDENTITY, 'olt_profile' ].map(k => [ k, uci.get(conf, 'main', k) || '' ]));
 		const piholeOn = uci.get('pihole', 'main', 'enabled') == '1';
 		/* Pi-hole's lists take tens of MB: on a small box (the GN630E: 188 MB for
 		 * Linux) it is offered, not turned on by default */
@@ -903,11 +919,15 @@ export default {
 		/* the out-of-box names ("AlphaWRT <model> 2.4G" / "… 5G"): one name for both */
 		if (!d.same && sameName(d.ssid0) != d.ssid0) { d.ssid0 = sameName(d.ssid0); d.same = true; }
 
-		cur = 'welcome';
 		err = null;
+		clearInterval(fibre?.timer);
 		fibre = { stage: -1, saved: d.serial ? JSON.stringify(identityArgs()) : null };
+		d = typed || d;
+		/* reset meanwhile: its password is gone too */
+		cur = !typed ? 'welcome' : noPassword ? 'password' : visible().includes(at) ? at : 'welcome';
 		root = h('div', { class: first ? 'mx-auto max-w-xl' : 'mx-auto max-w-3xl' });
 		main.append(root);
 		draw();
+		pollFibre();
 	}
 };

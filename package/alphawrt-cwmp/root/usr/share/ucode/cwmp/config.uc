@@ -18,6 +18,10 @@
 //                         Quick Setup was run with (alphawrt.setup.isp). Last,
 //                         so a stock URL keeps its stock login.
 //
+// A URL that isn't a plain http(s) address counts as none, whoever sent it: it
+// goes to curl, and the OLT, the ISP's DHCP server and a stock romfile aren't
+// the owner.
+//
 // load() returns the shape cwmp/stock.uc's load() has, plus `source`. ok is
 // false only when no source gives a TR-069 VLAN; a missing ACS URL is left to
 // cwmpd, which waits for one.
@@ -26,6 +30,10 @@
 
 let fs = require('fs');
 let uci = require('uci');
+// Note: every check here relies on the regex s flag. OpenWrt 25.12's ucode reads
+// it the other way round, and a line break would get past them.
+if (match("a\nb", /^a$/s)) die('alphawrt-cwmp needs a newer ucode: in this one, line breaks get past its checks');
+
 let stock = require('cwmp.stock');
 
 const RUN = '/tmp/cwmp';
@@ -85,7 +93,7 @@ function omci() {
 // option 43 as udhcpc hands it over (hex): TR-069 sub-options, or a bare URL
 function opt43() {
 	let b = hexdec(trim(fs.readfile(RUN + '/opt43') ?? '')) ?? '';
-	if (match(b, /^https?:\/\//))
+	if (match(b, /^https?:\/\//s))
 		return { url: cstr(b) };
 	for (let i = 0; i + 1 < length(b); i += 2 + ord(b, i + 1))
 		if (ord(b, i) == 1)
@@ -128,6 +136,11 @@ function preset() {
 	return {};
 }
 
+function acs_url(s) {
+	s = trim(s ?? '');
+	return match(s, /^https?:\/\/[A-Za-z0-9._-]+(:[0-9]{1,5})?([\/?][A-Za-z0-9._~:\/?#@!$&()*+,;=%|^-]*)?$/s) ? s : null;
+}
+
 function first(...v) {
 	for (let x in v)
 		if (x != null && x != '')
@@ -140,6 +153,8 @@ function load() {
 	let s = stock.load();
 	let st = s.ok ? s : {};
 	let o = omci(), d = opt43(), p = preset();
+	let bad = u.url && !acs_url(u.url);
+	for (let x in [ u, st.acs, o, d, p ]) if (x) x.url = acs_url(x.url);
 
 	let vid = first(+u.vlan || null, st.mgmt?.vid, o.vid, p.vid);
 	// the ACS login goes with the URL's source; UCI's fills in where that has none
@@ -162,11 +177,15 @@ function load() {
 			password: first(u.connreq_password, st.connreq?.password) ?? '',
 			port: st.connreq?.port ?? 7547, path: st.connreq?.path ?? '/tr69',
 		},
-		periodic: { enable: st.periodic?.enable ?? true, interval: first(+u.interval || null, st.periodic?.interval) ?? 3600 },
+		periodic: { enable: st.periodic?.enable ?? true, interval: max(first(+u.interval || null, +st.periodic?.interval || null) ?? 3600, 60) },
 		id: s.id ?? {},
 		wans: st.wans ?? [],
 		mgmt: st.mgmt,
 	};
+	if (r.ok && bad) {
+		r.ok = false;
+		r.error = 'the ACS URL set on the TR-069 page is not an http:// or https:// address';
+	}
 	let t = cloned_ont();
 	if (t?.tr069_id) {
 		// the cloned model's own TR-069 identity; the serial stays the OMCI one

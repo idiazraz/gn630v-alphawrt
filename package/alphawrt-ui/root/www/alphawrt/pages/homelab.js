@@ -7,11 +7,10 @@
  * once through the backend; the rest is plain uci with rollback.
  */
 import { h, card, field, toggle, choice, modal, toast, redraw } from '../lib/ui.js';
-import { call, maybe, uci } from '../lib/rpc.js';
+import { call, maybe, uci, ip4Ok } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 
 const ROUTER_ONLY = () => h('p', { class: 'text-sm opacity-70' }, 'Only in router mode. In bridge mode your own router does this.');
-const ipOk = ip => /^(\d{1,3}\.){3}\d{1,3}$/.test(ip) && ip.split('.').every(n => +n < 256);
 const portOk = p => /^\d{1,5}(-\d{1,5})?$/.test(p) && p.split('-').every(n => +n > 0 && +n < 65536);
 
 async function confirmDelete(what) {
@@ -70,7 +69,7 @@ export default {
 		const port = field('Port', { value: sys.log_port || '514' }), proto = choice('Protocol', [ [ 'udp', 'UDP' ], [ 'tcp', 'TCP' ] ], sys.log_proto || 'udp');
 		const go = async () => {
 			const a = ip.input.value.trim();
-			if (a && !ipOk(a)) return toast('warn', 'Enter an address like 192.168.1.10, or leave it empty.');
+			if (a && !ip4Ok(a)) return toast('warn', 'Enter an address like 192.168.1.10, or leave it empty.');
 			if (!portOk(port.input.value.trim())) return toast('warn', 'The port is a number from 1 to 65535.');
 			await this.apply(a ? [ [ 'set', 'system', sys['.name'], { log_ip: a, log_port: port.input.value.trim(), log_proto: proto.input.value } ] ]
 				: [ [ 'unset', 'system', sys['.name'], 'log_ip' ] ], a ? 'Remote log on.' : 'Remote log off.');

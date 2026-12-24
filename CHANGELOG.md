@@ -11,8 +11,64 @@ How this file is kept:
 
 ## Unreleased
 
+### Added
+- **Know when a new version is out.** Home and System show a notice with a link when a newer AlphaWRT has been released for this model. Your browser asks GitHub for it, once a day at most; the box itself doesn't.
+- **Home warns about missing passwords:** when the box has no admin password, or your Wi-Fi still uses the first one (12345678).
+- **Port forwards and VPN tell you when they can't work.** If your provider gave the box an address nobody outside can reach (CGNAT), or another router is in front of it, the Network and VPN pages say so and what to do about it.
+- **Port forwards: pick the device from a list.** The same step can keep its address fixed, so the forward doesn't stop working later. Local names offer the list too.
+
+### Changed
+- **Newest OpenWrt underneath** (22 December 2026) with Linux 6.18.68: about a thousand upstream changes since 0.7.0, with newer Wi-Fi drivers.
+- **Access points on a cable join after about half a minute,** no longer at once: the main box first makes sure they really are on a cable.
+- **A new access point needs this version too.** The main box doesn't let one with an older AlphaWRT join any more, and its Mesh page says so: update the access point first. Access points that already joined keep working.
+- The System page says which file to use for an update (`…tclinux-factory.bin`), and why a file is refused.
+- The background monitor of the fibre line needs about half the processor time it did.
+
 ### Fixed
+- **Security, please update if you run 0.7.0:** any device on your home network could take full control of the box through the mesh function, even if you never set up a mesh. 0.5.x doesn't have this problem.
+- **Security, please update if you run 0.5.2 or older:** OpenWrt's web server had holes that gave anyone on your network full control of the box without a password. 0.7.0 already had that fix, but it has the mesh problem above.
+- **Security fixes from OpenWrt** since 0.7.0, for DNS and DHCP (dnsmasq, odhcpd), SSH (dropbear), Wi-Fi (hostapd), Wi-Fi steering in a mesh (usteer), dynamic DNS and the Linux kernel. The worst one: a forged DNS answer could run commands on a box that uses dynamic DNS.
+- **Security:** the server address or login your provider sends for ISP management (TR-069) could run commands on the box. Anything that isn't a plain web address or login is refused now, and so is a server that floods the box with requests.
+- **Security:** on lines where the phone has its own VLAN, the provider's phone network could reach the box's web page, SSH and DNS. Now only calls get through.
+- **Security:** messages from your provider are always shown as plain text in Advanced. Before, they could run as a script in the admin pages.
+- **Security:** an access point only installs firmware offered by its own main box. It gets a key for this when it joins. If it says that key is missing (main box reset, or updated long after the access point), hold the WPS button on both once.
+- **Security:** a Wi-Fi device can't pass itself off as a cabled access point and join the mesh by itself any more.
+- **A damaged or incomplete firmware file is refused** before anything is written, and so is a file made for another model. 0.7.0 would have installed both.
+- **Boxes that once ran 0.2.3 and refuse every connection** (no web page, no ping, even after Rescue): 0.7.1 removes the leftover 0.2.3 firewall file at every start. Not confirmed yet on such a box.
+- **Settings no longer wiped at every start** when the first block of the settings flash is worn or a power cut hit it. A power cut during the very first start could also leave the box unable to keep any settings.
+- **Fibre that registers but gets no answer to the internet login** is restarted by the box again. This stopped working in 0.7.0 (GitHub #8).
+- **The Fibre page's events are complete again** (registered, signal lost, what the provider's equipment said) and survive a power cut. Most were missing in 0.7.0.
+- The fibre light no longer turns red while the fibre is fine.
+- When the box loses power it tells your provider so, instead of reporting an equipment fault.
+- **Phone:** hanging up at the wrong moment could crash the phone service, and a second caller could put a busy tone over your call or stop the ringing. A password with a semicolon or a space is refused with a message; it never worked.
+- **Saved settings are no longer undone** when the box answered slowly, and the page no longer says "undone" when they were kept. If the box stops answering altogether, it says that it can't tell.
+- **A change the box has undone stays undone.** It used to come back with the next thing you saved.
+- **Two people changing settings at the same moment:** the second one's page could say "saved" when the box had skipped the change, and the first one's change lost its safety net. Now the page says the box is busy and to try again in a minute or two.
+- **Quick Setup's "Finish" works however long you take.** After 5 minutes your login had ended and the button did nothing. A login now lasts an hour, as in Advanced, and if you do have to log in again, first-time setup goes on where you were. It also tells you now when ad blocking couldn't be set up.
+- **A restart or update that doesn't start no longer looks as if it worked.** The page showed "Restarting" or "Installing the firmware", reloaded, and nothing had happened. Now it says why, or asks you to log in if your login had ended.
+- **A backup that went in only partly says so,** and asks you to restore it again before you restart the box.
+- **Pages open in two tabs:** after the box restarts and you log in again in one, the other goes on with that login. It used to throw the new login away.
+- **One mistyped address can't take the network down any more.** A wrong DNS server, a wrong fixed address, or one address kept for two devices stopped DNS and new connections for every device. The pages refuse them now.
+- **"The box isn't answering"** shows when the box restarts or you left its network. Before, pages blamed your provider or your password. They carry on by themselves when it's back.
+- **Quick Setup keeps your Wi-Fi security choice.** Saving it used to turn "WPA2 only" (for an older printer, say) back to WPA2/WPA3.
+- **2.4 GHz Wi-Fi on Auto really stays on channels 1, 6 and 11.** The 0.7.0 notes said so, but new boxes still used all 13.
+- **Updates keep your DNS choice and the Firewall page's flow offloading setting.** Every update set both back to the default.
+- **A box that was unplugged for months gets back online.** Its clock was too far behind for encrypted DNS, so it couldn't find a time server to correct it.
+- When the internet is down on a line without a login (automatic IP), the advice no longer sends you to check a username and password.
+- Speed test: without internet, or behind a provider's sign-in page, it says so right away instead of hanging.
+- A page left open during an update loads the new version by itself, instead of getting stuck on an error.
+- If the box doesn't answer while it checks a firmware file, the page says so. It used to call the file wrong.
+- Lists you opened stay open, and the fibre log no longer jumps back to the top every few seconds.
+- Messages about a problem stay on screen twice as long, and a new message replaces the old one instead of covering it.
+- **Logging in over SSH shows the right address for the web pages.** It said `http://192.168.1.1/24`, and kept the old address after you changed it.
+- Mesh: an access point you removed with "Forget" stays removed.
+- Hotspot sharing block: "Clear list" works on a mesh access point too.
+- VPN: a new device gets the first free address, so adding devices keeps working after many were added and removed.
 - System page: the list of access points whose firmware update failed shows as a proper bulleted list.
+
+### Known issues
+- The automatic fibre restart, the power-loss message and the clock fix haven't been tried on a real box yet.
+- **Going back to 0.7.0 isn't a good idea:** it has the security holes above. If you do, keep your settings and the phone has its own VLAN, calls to you can get lost. Clear the voice VLAN on the Phone page, save, and set it again.
 
 ## 0.7.0 (2026-12-20)
 

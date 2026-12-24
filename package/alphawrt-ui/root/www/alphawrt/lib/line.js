@@ -277,6 +277,10 @@ export default {
 			return { level: 'warn', title: 'Fibre OK, the ISP refused the login',
 				text: fmt('The fibre is healthy, but the ISP\'s server turned the Internet login down at %s, saying: "%s". "Already logged in" clears by itself within a few minutes (the ISP still holds an older session) and the box keeps retrying; anything else usually means a wrong PPPoE username or password, or an account problem to raise with the ISP.', said[0], said[1]) };
 
+		if (mode != 'bridge' && !wanUp && uci.get('network', 'wan', 'proto') != 'pppoe')
+			return { level: 'warn', title: 'Fibre OK, no Internet address yet',
+				text: 'The fibre is healthy, but the ISP has not given this box an address. This connection has no login, so check the Internet VLAN in Quick Setup. If it is right, the ISP may still have your old box on record: restart this box, or ask them to release it.' };
+
 		if (mode != 'bridge' && !wanUp)
 			return { level: 'warn', title: 'Fibre OK, Internet login failed',
 				text: 'The fibre is healthy, but the Internet connection is not up. Check the PPPoE username and password in Quick Setup. If you just moved the line from another router, the ISP may still hold that router\'s session for a few minutes ("already logged in"); the box keeps retrying. The event log on the Fibre page shows what the ISP said.' };

@@ -18,8 +18,9 @@ echo "== config sources"
 "$UC" $L "$T/config_test.uc"
 
 echo "== session against mock ACS"
+OWNED=/tmp/cwmp/owned-$$   # what a line break in the login would make curl write
 cat > "$CWMP_FIXTURE" <<J
-{"uci":{"cwmp":{"main":{".type":"cwmp","enabled":"1","vlan":"209"}}},
+{"uci":{"cwmp":{"main":{".type":"cwmp","enabled":"1","vlan":"209","username":"a\\"b","password":"p\nurl = http://127.0.0.1:18089/x\noutput = $OWNED\n#"}}},
  "ubus":{"network.interface.tr069 status":{"up":true,"ipv4-address":[{"address":"127.0.0.1"}]}},
  "xpon":{"ploam":{"state":5},"telemetry":{"rx_power_nw":20000,"tx_power_nw":2000000,"temp_mc":45000,"voltage_uv":3300000,"bias_ua":12000}}}
 J
@@ -31,8 +32,11 @@ sleep 1; kill $M
 out=/tmp/cwmp-mock.out; bad=0
 want() { grep -q -- "$2" "$out" && echo "ok   $1" || { echo "FAIL $1"; bad=1; }; }
 want 'session ran to the end'      '=== session end (204)'
+! [ -e "$OWNED" ] && echo "ok   a line break in the login adds no curl option" || { echo "FAIL curl option injected"; bad=1; }
 want 'optics in GPV'               'RXPower</Name><Value xsi:type="xsd:int">-17.0'
 want 'SPV refused (9003/9008)'     '<FaultCode>9008</FaultCode>'
+for r in GPV GPA SPV; do want "flood of names refused: $r" "reply to \[$r flood (refused)\] -> Fault"; done
+want 'flood of names refused (9004)' '<FaultCode>9004</FaultCode>'
 want 'Download refused (9001)'     'reply to \[Download (refused)\] -> Fault'
 want 'Reboot refused'              'reply to \[Reboot (refused)\] -> Fault'
 want 'FactoryReset refused'        'reply to \[FactoryReset (refused)\] -> Fault'

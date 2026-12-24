@@ -22,6 +22,9 @@ const sum = list => list.reduce((a, c) => [ a[0] + (c.rate?.[0] || 0), a[1] + (c
 const BANDS = { '2g': '2.4 GHz', '5g': '5 GHz', '6g': '6 GHz' };
 const ago = s => s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
 
+/* device lists the user opened, by box: a refresh redraws them */
+const opened = new Set();
+
 export default {
 	title: 'Mesh',
 
@@ -50,7 +53,7 @@ export default {
 		const open = ap.gw && h('a', { href: `http://${ap.gw}/#/mesh`, class: 'btn btn-sm btn-primary mt-2' }, 'Open the main box’s Mesh page');
 		const msg = {
 			ok: [ 'ok', 'Connected to the main box', `Wi-Fi name, password and the hotspot block come from ${main}. Change them there.` ],
-			pending: [ 'warn', 'Waiting to be approved', `Approve this box on the Mesh page of ${ap.gw}.` ],
+			pending: [ 'warn', 'Waiting to join', `On a cable this box joins by itself within a minute. If it doesn’t, approve it on the Mesh page of ${ap.gw}.` ],
 			denied: [ 'bad', 'The main box doesn’t know this box any more', 'Forget it on the main box’s Mesh page, then approve it again.' ],
 			none: [ 'warn', 'No main AlphaWRT box above this one', `${ap.gw} isn’t an AlphaWRT box running as the router, so this box keeps its own Wi-Fi settings.` ],
 			nogw: [ 'warn', 'Not connected to a router', 'Plug one of this box’s ports into your main router or another AlphaWRT box.' ]
@@ -68,6 +71,8 @@ export default {
 	/* --- this box runs the network --- */
 	mainView(st, name) {
 		const out = [];
+		if (st.old)
+			out.push(alert('warn', 'A box that wants to join runs an older AlphaWRT', 'Update it to this version first. Then it joins by itself.'));
 		if (st.pending?.length)
 			out.push(card('plus', 'Boxes asking to join', badge('warn', String(st.pending.length)), h('ul', { class: 'divide-y divide-base-300' },
 				st.pending.map(p => h('li', { class: 'flex flex-wrap items-center gap-3 py-2' },
@@ -89,7 +94,9 @@ export default {
 				[ a.model, a.fw && `AlphaWRT ${a.fw}`, a.link == 'wireless' ? `Wireless${a.signal != null ? `, ${a.signal} dBm` : ''}` : a.via && !/^bh/.test(a.via) && `on this box’s ${portName(a.via)}`,
 					a.link != 'wireless' && a.speed && `${a.speed >= 1000 ? a.speed / 1000 + ' Gbps' : a.speed + ' Mbps'} cable` ].filter(Boolean).join(' · '),
 				a.online && traffic(a.rate),
-				h('div', { class: 'space-y-2' }, this.speedLine(a.speedtest), this.clients(a.clients || [], name)),
+				h('div', { class: 'space-y-2' },
+					a.online && a.nopass && alert('warn', 'No password on this access point', 'Anyone on your network can change its settings. Open it and set a password.'),
+					this.speedLine(a.speedtest), this.clients(a.clients || [], name, a.id)),
 				h('div', { class: 'flex gap-2' },
 					a.ip && h('a', { href: `http://${a.ip}/`, target: '_blank', rel: 'noopener', class: 'btn btn-xs btn-ghost' }, icon('external', 'size-4'), 'Open'),
 					a.online && h('button', { class: 'btn btn-xs btn-ghost', disabled: this.testing(a.speedtest), onclick: async ev => {
@@ -106,7 +113,7 @@ export default {
 			h('li', {}, this.node('globe', 'Internet', st.wan ? badge('ok', 'Connected') : badge('warn', 'Not connected'), null, st.wan && traffic(st.wan.rate))),
 			this.branch([ h('li', { class: 'mt-3' },
 				this.node('home', st.name || 'This box', badge('ok', 'Main box'), 'Runs the network',
-					traffic(sum(mine)), this.clients(mine, name)),
+					traffic(sum(mine)), this.clients(mine, name, 'main')),
 				this.branch(kids(null).map(apNode))) ]))));
 
 		const add = h('button', { class: 'btn btn-sm btn-primary mt-2', onclick: async ev => {
@@ -165,9 +172,9 @@ export default {
 		return items.length ? h('ul', { class: 'ml-2 pl-2 sm:ml-4 sm:pl-4 border-l-2 border-base-300' }, items) : '';
 	},
 
-	clients(list, name) {
+	clients(list, name, id) {
 		if (!list.length) return h('p', { class: 'text-sm opacity-60' }, 'No Wi-Fi devices');
-		return h('details', { class: 'text-sm' },
+		return h('details', { class: 'text-sm', open: opened.has(id), ontoggle: ev => opened[ev.currentTarget.open ? 'add' : 'delete'](id) },
 			h('summary', { class: 'cursor-pointer opacity-80' }, `${list.length} Wi-Fi device${list.length == 1 ? '' : 's'}`),
 			h('ul', { class: 'mt-2 divide-y divide-base-300' }, [ ...list ].sort((a, b) => (b.rate?.[0] || 0) - (a.rate?.[0] || 0)).map(c =>
 				h('li', { class: 'flex flex-wrap items-center gap-x-3 py-1.5' },

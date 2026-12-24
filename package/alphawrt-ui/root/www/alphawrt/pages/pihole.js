@@ -136,9 +136,12 @@ export default {
 					saveBtn.disabled = false;
 					return toast('warn', 'The admin password needs at least 8 characters.');
 				}
-				if (gwField && newGw && newGw != gw && !await save([ [ 'set', 'network', 'gnmgmt', { gateway: newGw } ] ], { what: 'Saving the gateway' })) {
-					saveBtn.disabled = false;
-					return;
+				if (gwField && newGw && newGw != gw) {
+					const ok = await save([ [ 'set', 'network', 'gnmgmt', { gateway: newGw } ] ], { what: 'Saving the gateway' }).catch(e => { toast('bad', e.message); return null; });
+					if (!ok) {
+						saveBtn.disabled = false;
+						return ok === false && toast('warn', 'The box didn’t confirm the change, so it was undone.');
+					}
 				}
 				const r = await call('alphawrt-pihole', 'set', pw ? { enabled, preset, tif, strict, password: pw } : { enabled, preset, tif, strict }).catch(e => ({ error: e.message }));
 				saveBtn.disabled = false;

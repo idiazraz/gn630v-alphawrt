@@ -11,7 +11,7 @@
  */
 import { h, icon, badge, field, toggle, modal, toast, redraw, fmtTime, portName } from '../lib/ui.js';
 import { mbps } from '../lib/chart.js';
-import { call, maybe, uci, list, hintName } from '../lib/rpc.js';
+import { call, maybe, uci, list, hintName, ip4Ok, keptFor } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 
 const BAND = { '2g': '2.4 GHz', '5g': '5 GHz', '6g': '6 GHz' };
@@ -110,7 +110,9 @@ export default {
 		/* the dhcp host only when it changed: each change restarts dnsmasq (issues/0022) */
 		if (name != (d.name || '') || keep.input.checked != !!host?.ip || (keep.input.checked && addr != host?.ip)) {
 			if (!name) return toast('warn', 'Use letters, digits or dashes.');
-			if (keep.input.checked && !/^(\d{1,3}\.){3}\d{1,3}$/.test(addr)) return toast('warn', 'Enter an address like 192.168.1.50.');
+			if (keep.input.checked && !ip4Ok(addr)) return toast('warn', 'Enter an address like 192.168.1.50.');
+			const other = keep.input.checked && keptFor(addr, d.mac);
+			if (other) return toast('warn', `${addr} is already kept for ${other.name || list(other.mac)[0] || 'another device'}.`);
 			const v = { name, mac: d.mac, ...(keep.input.checked ? { ip: addr } : {}) };
 			ops.push(...(host ? [ [ 'set', 'dhcp', host['.name'], v ], !keep.input.checked && host.ip && [ 'unset', 'dhcp', host['.name'], 'ip' ] ].filter(Boolean)
 				: [ [ 'add', 'dhcp', 'host', v ] ]));
