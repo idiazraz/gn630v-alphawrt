@@ -12,11 +12,16 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 IMG=alphawrt-hb-lab
 # the native image: emulated, the parts take twice as long
 case "$(uname -m)" in arm64|aarch64) TAG=armsr-armv8 PLAT=linux/aarch64_generic ;; *) TAG=x86-64 PLAT=linux/amd64 ;; esac
-docker build -q -t $IMG --platform $PLAT --build-arg TAG=$TAG - >/dev/null <<'EOD' || exit 1
+# only this step is tried again, see test-mesh.sh
+for i in 1 2 3 0; do
+	[ $i = 0 ] && { echo "FAIL no test image after 3 tries"; exit 1; }
+	docker build -q -t $IMG --platform $PLAT --build-arg TAG=$TAG - >/dev/null <<'EOD' && break
 ARG TAG
 FROM openwrt/rootfs:$TAG
 RUN mkdir -p /var/run /var/lock /tmp && apk update && apk add ip-full odhcp6c
 EOD
+	echo "test image: try $i failed" >&2; sleep 2
+done
 if [ $# = 0 ]; then
 	out=$(for p in lease outage redial first boot ipv6; do { sh "$0" $p 2>&1 || echo "FAIL part $p"; } | sed "s/^/$p: /" & done; wait)
 	echo "$out"

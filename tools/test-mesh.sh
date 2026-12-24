@@ -29,10 +29,18 @@
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 IMG=alphawrt-lab
-docker build -q -t $IMG --platform linux/amd64 - >/dev/null <<'EOF' || exit 1
+# only this step is tried again: apk has crashed in it (exit 139) with an image
+# and packages that worked a minute later. Each try starts from the clean image.
+# Note: not pinned to one snapshot: its packages leave the feed within weeks, and
+# newer ones bring a second libubox and libubus next to the image's own
+for i in 1 2 3 0; do
+	[ $i = 0 ] && { echo "FAIL no test image after 3 tries"; exit 1; }
+	docker build -q -t $IMG --platform linux/amd64 - >/dev/null <<'EOF' && break
 FROM openwrt/rootfs:x86-64
 RUN mkdir -p /var/run /tmp && apk update && apk add ip-full uhttpd
 EOF
+	echo "test image: try $i failed" >&2; sleep 2
+done
 if [ $# = 0 ]; then
 	out=$(for p in sync net join; do { sh "$0" $p 2>&1 || echo "FAIL part $p"; } | sed "s/^/$p: /" & done; wait)
 	echo "$out"

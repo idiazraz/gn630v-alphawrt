@@ -72,7 +72,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
           docker run --rm -v "$PWD/package/alphawrt-cwmp:/c:ro" openwrt/rootfs:x86-64 sh -c '
-            mkdir -p /var/lock && apk update && apk add python3 curl ucode-mod-math ucode-mod-socket &&
+            mkdir -p /var/lock; i=1
+            # apk can crash on a runner, see tools/test-mesh.sh: only this step is tried again
+            until apk update && apk add python3 curl ucode-mod-math ucode-mod-socket; do
+              [ $i -lt 3 ] || exit 1; i=$((i + 1)); sleep 2
+            done
             UCODE=/usr/bin/ucode UCODE_LIB=/usr/lib/ucode sh /c/test/run.sh'
 
   halfbridge:
