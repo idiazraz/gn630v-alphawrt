@@ -11,6 +11,8 @@ How this file is kept:
 
 ## Unreleased
 
+## 0.7.1 (2026-12-24)
+
 ### Added
 - **Know when a new version is out.** Home and System show a notice with a link when a newer AlphaWRT has been released for this model. Your browser asks GitHub for it, once a day at most; the box itself doesn't.
 - **Home warns about missing passwords:** when the box has no admin password, or your Wi-Fi still uses the first one (12345678).
@@ -93,6 +95,7 @@ How this file is kept:
 
 ### Known issues
 - The automatic fibre restart, the power-loss message, the clock fix and a power cut during an update haven't been tried on a real box yet.
+- **The fibre changes haven't been tried on a live line yet:** registering at the start, restarting a stuck line, and half-bridge.
 - **The phone software (baresip 3.16.0) has published security holes** that are fixed only in version 4.14.0 and newer. This release doesn't have that version yet. It matters only if you use the phone.
 - **Going back to 0.7.0 isn't a good idea:** it has the security holes above. If you do, keep your settings and the phone has its own VLAN, calls to you can get lost. Clear the voice VLAN on the Phone page, save, and set it again.
 
