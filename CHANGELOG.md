@@ -11,6 +11,9 @@ How this file is kept:
 
 ## Unreleased
 
+### Added
+- **The box carries the AlphaWRT release key** (`/usr/share/alphawrt/release.pub`), so it can check by itself that a firmware list comes from us. A later version will use it for updates.
+
 ## 0.7.1 (2026-12-24)
 
 ### Added

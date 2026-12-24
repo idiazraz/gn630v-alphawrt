@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '22' }
       - run: python3 tests/test_syntax.py
+      - name: The image carries the published release key
+        run: cmp alphawrt-release.pub package/luci-app-alphawrt/root/usr/share/alphawrt/release.pub
       - run: sudo apt-get install -y -qq bsdextrautils   # hexdump
       - run: python3 tests/test_image_check.py
 
