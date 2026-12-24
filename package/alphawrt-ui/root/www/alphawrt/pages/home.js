@@ -9,6 +9,7 @@
 import { h, icon, badge, alert, rows, card, fmtTime, portName, MODES } from '../lib/ui.js';
 import { maybe, uci, list, noPassword, hintName, cabled } from '../lib/rpc.js';
 import { update } from '../lib/update.js';
+import { online } from '../lib/online.js';
 import { save } from '../lib/apply.js';
 import line from '../lib/line.js';
 import { trafficChart, mbps } from '../lib/chart.js';
@@ -117,14 +118,21 @@ export default {
 				foot.replaceChildren(this.links(mode, board, sys, null, fresh));
 				return;
 			}
-			const others = mode == 'bridge' ? [] : await this.unleased(leases, wifiMacs, now);
+			/* the devices that are on, those on access points too: what the Devices page counts */
+			let devs = [];
+			if (mode != 'bridge') {
+				const mesh = await maybe('alphawrt.mesh', 'status', {}, {});
+				for (const a of mesh.aps || []) if (a.online) for (const c of a.clients || []) wifiMacs.add(c.mac.toLowerCase());
+				const on = online(now, mesh, wifiMacs);
+				devs = [ ...leases, ...await this.unleased(leases, wifiMacs, now) ].filter(l => on(String(l.macaddr), l.ipaddr));
+			}
 			/* one notice at most: a moved LAN first, then an open box, then the serial number (Fibre shows it too) */
 			const sn = line.serialWarning(pon, mode);
 			banner.replaceChildren(this.connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon, phone, hb),
 				this.lanMoved() || this.unsafe(open, wifiIfaces) || (v.level == 'ok' && sn ? alert('warn', sn.title, 'The ISP can block a box it doesn’t recognise.', setupLink()) : ''));
 			cards.replaceChildren(...[
 				wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc),
-				this.devices(mode, port, [ ...leases, ...others ], wifiMacs)
+				this.devices(mode, port, devs, wifiMacs)
 			].filter(Boolean));
 			foot.replaceChildren(this.links(mode, board, sys, pi, fresh));
 		};

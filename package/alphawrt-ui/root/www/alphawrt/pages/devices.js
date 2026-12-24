@@ -7,11 +7,13 @@
  * section type fw4 ignores, applied by /usr/libexec/alphawrt-ui/block) or wake it (WS4's
  * alphawrt-homelab wol). The box's own address and the DHCP range are on the
  * Network page. Devices using the internet right now come first, with their
- * speed (alphawrt.traffic: Wi-Fi per device, cabled per LAN port).
+ * speed (alphawrt.traffic: Wi-Fi per device, cabled per LAN port). Known ones
+ * that are off (lib/online.js) come last and aren't counted.
  */
 import { h, icon, badge, field, toggle, modal, toast, redraw, fmtTime, portName } from '../lib/ui.js';
 import { mbps } from '../lib/chart.js';
 import { call, maybe, uci, list, hintName, ip4Ok, keptFor, cabled } from '../lib/rpc.js';
+import { online } from '../lib/online.js';
 import { save } from '../lib/apply.js';
 
 const BAND = { '2g': '2.4 GHz', '5g': '5 GHz', '6g': '6 GHz' };
@@ -42,7 +44,7 @@ export default {
 			const rate = {}, port = {};
 			for (const c of traffic.wifi || []) rate[c.mac.toUpperCase()] = c.rate;
 			for (const p of traffic.ports || [])
-				for (const m of p.macs) { port[m.toUpperCase()] = p.port; if (p.macs.length == 1) rate[m.toUpperCase()] = p.rate; }
+				for (const m of p.macs) { if (/^lan/.test(p.port)) port[m.toUpperCase()] = p.port; if (p.macs.length == 1) rate[m.toUpperCase()] = p.rate; }
 			const busy = r => r && r[0] + r[1] >= 1e5 ? r[0] + r[1] : 0;
 			/* not the mesh backhaul: its stations are other access points' radios, not devices */
 			const radioOf = {};
@@ -68,20 +70,21 @@ export default {
 			/* blocked devices stay listed while away, so they can be unblocked */
 			const blocked = new Set((noBlock ? [] : list(uci.get('firewall', 'alphawrt_blocked', 'mac'))).map(m => m.toUpperCase()));
 			for (const mac of [ ...Object.keys(wifi), ...(mode == 'ap' ? [] : cabled(traffic, hints)), ...blocked ]) if (!rows.has(mac)) rows.set(mac, { name: hintName(hints[mac.toLowerCase()]) || hintName(hints[mac]), ip: (hints[mac]?.ipaddrs || [])[0] });
-			const devs = [ ...rows ].map(([ mac, d ]) => ({ mac, ...d, name: named[mac]?.name || d.name, w: wifi[mac], blocked: blocked.has(mac), rate: rate[mac], port: port[mac] }))
-				/* busiest first, then by name, unnamed last */
-				.sort((a, b) => busy(b.rate) - busy(a.rate) || !a.name - !b.name || (a.name || '').localeCompare(b.name || ''));
+			const on = online(traffic, mesh, Object.keys(wifi));
+			const devs = [ ...rows ].map(([ mac, d ]) => ({ mac, ...d, name: named[mac]?.name || d.name, w: wifi[mac], on: on(mac, d.ip), blocked: blocked.has(mac), rate: rate[mac], port: port[mac] }))
+				/* the ones that are off last; busiest first, then by name, unnamed last */
+				.sort((a, b) => b.on - a.on || busy(b.rate) - busy(a.rate) || !a.name - !b.name || (a.name || '').localeCompare(b.name || ''));
 
-			head.replaceChildren('Devices ', h('span', { class: 'badge badge-neutral badge-soft align-middle' }, devs.length));
+			head.replaceChildren('Devices ', h('span', { class: 'badge badge-neutral badge-soft align-middle' }, devs.filter(d => d.on).length));
 			box.replaceChildren(!devs.length ? h('p', { class: 'opacity-70' }, 'No devices connected.')
 				: h('ul', { class: 'card bg-base-100 border border-base-300 divide-y divide-base-300' }, devs.map(d =>
 					h('li', {}, h('button', { type: 'button', class: 'w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-base-200 rounded-box',
 						onclick: () => this.rename(d, named[d.mac], noBlock, mode == 'ap') },
-						h('span', { class: `grid place-items-center size-9 shrink-0 rounded-full bg-base-200 ${d.blocked ? 'text-error' : 'text-primary'}` }, icon(d.blocked ? 'block' : d.w ? 'wifi' : 'cable')),
+						h('span', { class: `grid place-items-center size-9 shrink-0 rounded-full bg-base-200 ${d.blocked ? 'text-error' : d.on ? 'text-primary' : 'opacity-50'}` }, icon(d.blocked ? 'block' : d.w ? 'wifi' : 'cable')),
 						h('span', { class: 'flex-1 min-w-0' },
 							h('span', { class: 'flex items-center gap-2' }, h('span', { class: 'font-medium truncate' }, d.name || 'Unnamed device'),
 								d.blocked && badge('bad', 'Blocked')),
-							h('span', { class: 'block text-sm opacity-70 truncate' }, d.blocked && !d.ip && !d.w ? 'Not connected' : d.w
+							h('span', { class: 'block text-sm opacity-70 truncate' }, !d.on ? 'Not connected' : d.w
 								? `Wi-Fi ${d.w.band}${d.w.ap ? ` on ${d.w.ap}` : ''}${d.w.signal != null ? ` · ${d.w.signal} dBm` : ''}${d.w.connected_time ? ` · ${fmtTime(d.w.connected_time)}` : ''}`
 								: d.port ? `Cable · ${portName(d.port)}` : 'Cable or other')),
 						h('span', { class: 'flex flex-col items-end text-sm tabular-nums whitespace-nowrap' },

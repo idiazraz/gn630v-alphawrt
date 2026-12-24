@@ -109,20 +109,19 @@ export default {
 
 		const tick = async () => {
 			const [ mode, port ] = line.mode();
-			const [ st, ln, pon, ifaces, topo, leases, radios ] = await Promise.all([
+			const [ st, ln, pon, ifaces, topo, radios ] = await Promise.all([
 				maybe('alphawrt.fibre', 'status').then(r => r.status || {}),
 				line.load(),
 				maybe('alphawrt', 'pon_info'),
 				maybe('network.interface', 'dump').then(r => r.interface || []),
 				maybe('alphawrt.fibre', 'topology', {}, null),
-				mode == 'bridge' ? [] : maybe('luci-rpc', 'getDHCPLeases', { family: 4 }).then(r => r.dhcp_leases || []),
 				mode == 'bridge' ? {} : maybe('luci-rpc', 'getWirelessDevices')
 			]);
 			const wan = ifaces.find(i => i.interface == 'wan'), wanUp = !!wan?.up;
 			const v = line.verdict(st, ln, mode, wanUp);
 			last = { st, ln, pon, mode, wanUp, v };
 			const net = mode == 'bridge' ? `On ${portName(port)}, dials the Internet`
-				: `Wi-Fi ${Object.values(radios).some(r => r.up) ? 'on' : 'off'} · ${leases.length} devices`;
+				: `Wi-Fi ${Object.values(radios).some(r => r.up) ? 'on' : 'off'}`;
 			const sn = line.serialWarning(pon, mode);
 			body.replaceChildren(topo?.optics ? card('fibre', 'Your fibre line', null, topology(topo, ln, wanUp, net)) : '',
 				alert(v.level, v.title, v.text),

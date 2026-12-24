@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import line from '../root/www/alphawrt/lib/line.js';
-import { uci, ip4Ok, ipOk, keptFor, call, login, sessionId, onLogout, upload } from '../root/www/alphawrt/lib/rpc.js';
+import { uci, ip4Ok, ipOk, keptFor, call, login, sessionId, onLogout, upload, cabled } from '../root/www/alphawrt/lib/rpc.js';
+import { online } from '../root/www/alphawrt/lib/online.js';
 import { newer } from '../root/www/alphawrt/lib/update.js';
 
 const nw = dbm => Math.pow(10, dbm / 10) * 1e6;
@@ -91,6 +92,19 @@ for (const [ device, proto ] of [ [ 'pon0', 'pppoe' ], [ 'lan1', 'dhcp' ], [ 'wa
 		}
 }
 console.log(`Advanced says the same: ok (${n} line states)`);
+
+/* on or only known: a lease alone doesn't count */
+const T = { ports: [ { port: 'lan1', macs: [ 'aa:00:00:00:00:01' ] } ] }, M = { aps: [
+	{ online: true, ip: '192.168.1.2', clients: [ { mac: 'aa:00:00:00:00:02' } ], down: [ 'aa:00:00:00:00:03' ] },
+	{ online: false, ip: '192.168.1.3', clients: [ { mac: 'aa:00:00:00:00:04' } ], down: [ 'aa:00:00:00:00:05' ] } ] };
+let on = online(T, M, [ 'aa:00:00:00:00:06' ]);
+assert.deepEqual([ 1, 2, 3, 4, 5, 6, 7 ].map(i => on(`AA:00:00:00:00:0${i}`, `192.168.1.10${i}`)), [ true, true, true, false, false, true, false ]);
+assert.deepEqual([ '192.168.1.2', '192.168.1.3', '203.0.113.5', undefined ].map(ip => on('AA:00:00:00:00:09', ip)), [ true, false, true, false ], 'an online access point, one that is off, the half-bridge router, a blocked device that is away');
+on = online({}, {}, []);
+assert.deepEqual([ '192.168.1.9', undefined ].map(ip => on('AA:00:00:00:00:09', ip)), [ true, false ], 'the ports are not known');
+assert.deepEqual(cabled(T, { 'AA:00:00:00:00:01': { ipaddrs: [ '192.168.1.50' ] } }), [ 'AA:00:00:00:00:01' ]);
+assert.deepEqual(cabled(T, {}), [], 'a switch');
+console.log('devices that are on: ok');
 
 /* the login ends while a page asks three things at once: app.js hears it once. It goes on with a newer login from another tab, if there is one */
 const kv = {}, answer = a => { globalThis.fetch = async () => ({ ok: true, headers: new Headers({ 'content-type': 'application/json' }), json: async () => a }); };
