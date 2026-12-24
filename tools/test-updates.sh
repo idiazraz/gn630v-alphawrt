@@ -29,7 +29,10 @@ sed -n '/^@@/,/^-- $/s/^-//p' "$W"/patches/0024-*.patch | sed '$d' > $O/95_alpha
 grep -q "^add_list dhcp.@dnsmasq\[0\].server='127.0.0.1#5353'" $O/95_alphawrt_dns || { echo "no old script in patches/0024"; exit 1; }
 old_gn630v() { run $O/95_alphawrt_dns $D/95_alphawrt_quiet_logs $D/97_alphawrt_ntp_server; }
 old_sk() { run $D/95_alphawrt_quiet_logs $D/97_alphawrt_ntp_server; }
-update() { run $D/95_alphawrt_dns $D/95_alphawrt_quiet_logs $D/97_alphawrt_ntp_server $D/98_alphawrt_ntp_address; }
+# the offload defaults are in the OpenWrt tree: what patch 0025 adds, and the lines after it
+sed -n '/^+# First boot only/,/^-- $/s/^[+ ]//p' "$W"/patches/0025-*.patch > $O/96_alphawrt_offload
+grep -q '^set firewall.@defaults\[0\].flow_offloading=1' $O/96_alphawrt_offload || { echo "no offload script in patches/0025"; exit 1; }
+update() { run $D/95_alphawrt_dns $D/95_alphawrt_quiet_logs $O/96_alphawrt_offload $D/97_alphawrt_ntp_server $D/98_alphawrt_ntp_address; }
 update_overlay() { run $D/95_alphawrt_dns $D/98_alphawrt_ntp_address; }
 
 # the settings that matter here, as in the 0.7.0 images and as config_generate writes them
@@ -39,6 +42,8 @@ new_box() {
 	printf "config setup 'setup'\n\toption done '0'\n" > /etc/config/alphawrt
 	printf "config dnsmasq\n\toption domainneeded 1\n\toption rebind_protection 1\n\toption filter_aaaa 0\n\toption filter_a 0\n" > /etc/config/dhcp
 	printf "config interface 'wan'\n\toption proto 'dhcp'\n\nconfig interface 'wan6'\n\toption device '@wan'\n\toption proto 'dhcpv6'\n" > /etc/config/network
+	printf "\nconfig globals 'globals'\n" >> /etc/config/network
+	printf "config defaults\n\toption input 'REJECT'\n" > /etc/config/firewall
 	printf "config system\n\toption log_size '128'\n\nconfig timeserver 'ntp'\n\toption enabled '1'\n\toption enable_server '0'\n" > /etc/config/system
 	for i in 0 1 2 3; do printf "\tlist server '%s.openwrt.pool.ntp.org'\n" $i; done >> /etc/config/system
 	printf "config dnsproxy 'global'\n\toption enabled '0'\n\tlist listen_addr '127.0.0.1'\n\tlist listen_port '5353'\n\toption log_file ''\n\toption http3 '0'\n\nconfig dnsproxy 'servers'\n\tlist bootstrap 'tls://8.8.8.8'\n\tlist fallback 'tls://9.9.9.9'\n\tlist upstream 'tls://1.1.1.1'\n" > /etc/config/dnsproxy
@@ -116,6 +121,10 @@ done
 new_box; uci delete dnsproxy.servers.upstream
 for s in quic://unfiltered.adguard-dns.com https://cloudflare-dns.com/dns-query; do uci add_list dnsproxy.servers.upstream=$s; done; uci commit
 update; is "AdGuard first, as before" "$(u dnsproxy.servers.upstream)" $G
+# once: picked again later, it is the user's
+uci delete dnsproxy.servers.upstream; uci add_list dnsproxy.servers.upstream=tls://1.1.1.1; uci commit
+update; is "an old server picked later" "$(u dnsproxy.servers.upstream)" tls://1.1.1.1
+uci delete dnsproxy.servers.upstream; uci commit; update; is "no server at all" "$(u dnsproxy.servers.upstream)" $G
 
 # IPv6 answers are filtered on a line without IPv6, once. After that it's the user's
 filter=dhcp.@dnsmasq[0].filter_aaaa
@@ -127,6 +136,14 @@ for tunnel in "network.six.proto=6in4" "network.six.ip6prefix=2001:db8::/48" "ne
 	new_box; uci delete network.wan6; uci set network.six=interface; uci set $tunnel; uci commit; update; is "IPv6 from elsewhere ($tunnel): filter" "$(u $filter)" 0
 done
 new_box; old_gn630v; uci set $filter=1; uci commit; update; is "filter switched on by the user in 0.7.0" "$(u $filter)" 1
+
+# flow offloading is switched on once. "None" on the firewall page takes the option away, and packet steering can be
+# cleared too. A box from 0.7.0 or 0.7.1 has had it
+offload='firewall.@defaults[0].flow_offloading'
+new_box; update; is "offload, new box" "$(u $offload)" 1
+uci delete $offload; uci commit; update; is "offload None" "$(u $offload)" ""
+new_box; old_gn630v; update; is "offload None and steering cleared in 0.7.1" "$(u $offload)" ""
+new_box; uci set network.globals.packet_steering=1; uci commit; update; is "offload None, steering still set" "$(u $offload)" ""
 
 # a bigger log is the user's, and so is a list of time servers without OpenWrt's
 new_box; uci set system.@system[0].log_size=1024; uci commit; update; is "bigger log" "$(u system.@system[0].log_size)" 1024

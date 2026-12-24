@@ -17,10 +17,11 @@
 # updated from an image without it. An upstream list the user wrote is kept.
 uci -q get dnsproxy.global >/dev/null || exit 0
 
-# the package's own list and older AlphaWRT ones; any other list is the user's,
-# and next to today's list the bootstrap and fallback servers may be
-case "$(uci -q get dnsproxy.servers.upstream)" in
-""|"tls://1.1.1.1"|"quic://unfiltered.adguard-dns.com https://cloudflare-dns.com/dns-query")
+# the package's own list and older AlphaWRT ones, once (the mark is a 1 in front,
+# set below); any other list is the user's, and next to today's list the
+# bootstrap and fallback servers may be
+case "$(uci -q get alphawrt.setup.dns)$(uci -q get dnsproxy.servers.upstream)" in
+""|1|"tls://1.1.1.1"|"quic://unfiltered.adguard-dns.com https://cloudflare-dns.com/dns-query")
 	uci -q batch <<EOF
 set dnsproxy.global.http3=1
 delete dnsproxy.servers.bootstrap

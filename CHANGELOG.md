@@ -27,6 +27,7 @@ How this file is kept:
 - **An access point that was reset joins again with the WPS button,** without pressing Forget on the main box first.
 - A box that was an access point and is a router again no longer shows a guest Wi-Fi that gives its guests no address.
 - Mesh: the 120 seconds for pairing no longer end early when the box gets the time from the internet meanwhile, two link speed tests in a row no longer fail, and a state file cut short no longer stops an access point until it restarts.
+- An update keeps two more choices made by hand: an encrypted DNS server that an older AlphaWRT used too, and flow offloading "None" when the packet steering setting was cleared.
 
 ## 0.7.1 (2026-12-24)
 
