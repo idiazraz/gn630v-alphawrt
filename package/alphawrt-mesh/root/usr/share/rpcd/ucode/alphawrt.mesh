@@ -14,7 +14,7 @@
  *            APs by themselves; fast roaming (802.11r) with APs
  *   pair     open the 120 s pairing window (same as holding WPS 5 s)
  *   speedtest { id }   test the link to an online AP (iperf3, ~30 s); the
- *            result shows in status as aps[].speedtest
+ *            result shows in status as aps[].speedtest. One at a time
  *   fw_offer { go, cancel }  the System page's "access points too": offer
  *            /tmp/firmware.bin to the online APs of this model (they fetch
  *            it from alphawrt-mesh and check it), then { go } lets them
@@ -29,7 +29,7 @@ import { connect } from 'ubus';
 import * as mesh from '/usr/share/alphawrt/mesh.uc';
 
 const DIR = '/tmp/alphawrt-mesh', ONLINE = 35, FW = '/tmp/firmware.bin', OFFER = DIR + '/fw.json';
-const read = f => json(readfile(f) || 'null');
+const read = mesh.jread;
 const key = id => replace(id, /:/g, '');
 
 function status(ubus) {
@@ -99,6 +99,8 @@ return {
 				let p = read(`${DIR}/pending/${key(id)}.json`), c = cursor();
 				if (!p?.token || mesh.on_air(p.mac)) return { ok: false };
 				let s = 'ap_' + key(id);
+				/* nothing of an earlier entry: it can be a box that was reset */
+				c.get('alphawrt', s) && c.delete('alphawrt', s);
 				c.set('alphawrt', s, 'meshpeer');
 				c.set('alphawrt', s, 'id', id);
 				c.set('alphawrt', s, 'token', p.token);
@@ -141,10 +143,18 @@ return {
 				if (!match(id, mesh.MAC)) return { ok: false };
 				c.foreach('alphawrt', 'meshpeer', x => { if (x.id == id && x.token) s = x; });
 				if (!s || !(read(`${DIR}/${key(id)}.json`)?.seen > time() - ONLINE)) return { ok: false, error: 'offline' };
+				/* iperf3 serves one test at a time */
+				let busy = false;
+				c.foreach('alphawrt', 'meshpeer', x => {
+					let t = x.id != id && read(`${DIR}/speed-${key(x.id)}.json`);
+					if (t && (t.state == 'asked' && t.at > time() - 40 || t.state == 'running' && t.at > time() - 60)) busy = true;
+				});
+				if (busy) return { ok: false, error: 'busy' };
 				writefile(`${DIR}/speed-${key(id)}.json`, sprintf('%J', { state: 'asked', at: time() }));
 				/* a server for 60 s, detached (rpcd ends a call's background children
-				 * with it); one already there keeps the port and this one exits */
-				system(`start-stop-daemon -S -b -x /usr/bin/timeout -- 60 iperf3 -s -p ${mesh.SPEED_PORT}`);
+				 * with it). The last test's can still be there, and would end too early */
+				let pid = '/var/run/alphawrt-mesh-iperf3.pid';
+				system(`start-stop-daemon -K -q -p ${pid} 2>/dev/null && sleep 1; start-stop-daemon -S -b -m -p ${pid} -x /usr/bin/timeout -- 60 iperf3 -s -p ${mesh.SPEED_PORT}`);
 				return { ok: true };
 			}
 		},

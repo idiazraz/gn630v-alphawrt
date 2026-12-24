@@ -46,7 +46,7 @@ function reply(o) {
 }
 
 const FW = '/tmp/firmware.bin', OFFER = DIR + '/fw.json', OFFER_AGE = 900;
-const offer = () => { let o = json(readfile(OFFER) || 'null'); return o?.at > time() - OFFER_AGE ? o : null; };
+const offer = () => { let o = mesh.jread(OFFER); return o?.at > time() - OFFER_AGE ? o : null; };
 
 /* an AP fetching the offered image */
 if (getenv('REQUEST_METHOD') == 'GET') {
@@ -79,9 +79,12 @@ let info = { id: r.id, name: str(r.name, 64), model: str(r.model, 64), fw: str(r
 mkdir(DIR);
 let known = c.get('alphawrt', sec, 'token');
 let window = mesh.pair_left() > 0;
+/* an approved box that was reset has a new token: while both are pairing it joins anew */
+let again = known && known != r.token && window && r.pair === true;
+if (again) known = null;
 /* an approved box whose id changed (older firmware took br-lan's MAC, which
  * moved when its wireless link joined) is known by its token: move its entry */
-if (!known) {
+if (!known && !again) {
 	let old;
 	c.foreach('alphawrt', 'meshpeer', x => { if (x.token == r.token && x['.name'] != sec) old = x; });
 	if (old) {
@@ -105,7 +108,7 @@ if (!known) {
 		writefile(DIR + '/old', `${now}`);
 		reply({ state: 'pending' });
 	}
-	c.foreach('alphawrt', 'meshpeer', () => { peers++; });
+	c.foreach('alphawrt', 'meshpeer', x => { if (x['.name'] != sec) peers++; });
 
 	/* the waiting list, without the boxes gone quiet. A place on it is kept for
 	 * the token that took it until that is silent for a minute, so nobody takes
@@ -113,7 +116,7 @@ if (!known) {
 	let dir = DIR + '/pending', was = null;
 	mkdir(dir);
 	for (let f in lsdir(dir) || []) {
-		let w = json(readfile(`${dir}/${f}`) || 'null'), age = now - (w?.seen ?? 0);
+		let w = mesh.jread(`${dir}/${f}`), age = now - (w?.seen ?? 0);
 		if (age > 300 || age < 0) unlink(`${dir}/${f}`);
 		else if (f == key + '.json') was = w;
 	}
@@ -122,9 +125,10 @@ if (!known) {
 	/* 30 s: by then an AP has listed a device that got on its Wi-Fi just before.
 	 * Nobody gets on this box's own backhaul without WPS or its key */
 	let waited = now - since >= 30;
-	let cable = r.link == 'cable' && c.get('alphawrt', 'mesh', 'autoapprove') != '0' && waited && !mesh.forgot(c, r.id);
+	let cable = !again && r.link == 'cable' && c.get('alphawrt', 'mesh', 'autoapprove') != '0' && waited && !mesh.forgot(c, r.id);
 	let paired = r.pair === true && window && (waited || mesh.bh_port(from.port));
 	if (peers < 16 && (cable || paired)) {
+		if (again) c.delete('alphawrt', sec);
 		c.set('alphawrt', sec, 'meshpeer');
 		c.set('alphawrt', sec, 'id', r.id);
 		c.set('alphawrt', sec, 'token', r.token);
@@ -166,7 +170,7 @@ else if (fwkey && !keyed && r.wantkey === false) {
 }
 
 /* the link speed test (Mesh page): asked -> the AP runs it -> its result */
-let sf = `${DIR}/speed-${key}.json`, sp = json(readfile(sf) || 'null'), speedtest = null;
+let sf = `${DIR}/speed-${key}.json`, sp = mesh.jread(sf), speedtest = null;
 if (sp?.state == 'running' && type(r.speedtest) == 'object') {
 	sp = { state: r.speedtest.error ? 'failed' : 'done', at: time(), up: n(r.speedtest.up), down: n(r.speedtest.down), error: str(r.speedtest.error, 64) };
 	writefile(sf, sprintf('%J', sp));
@@ -220,7 +224,7 @@ if (c.get('network', 'guest')) {
 /* 802.11k: every box's Wi-Fi, this one's included; this box learns the APs' too */
 let ubus = connect(), nr = mesh.nr_own(ubus), now = time();
 for (let f in lsdir(DIR) || []) {
-	let a = match(f, /^[0-9a-f]{12}\.json$/s) && json(readfile(`${DIR}/${f}`) || 'null');
+	let a = match(f, /^[0-9a-f]{12}\.json$/s) && mesh.jread(`${DIR}/${f}`);
 	if (a?.seen > now - 35) for (let e in a.nr || []) push(nr, e);
 }
 mesh.nr_set(ubus, nr);

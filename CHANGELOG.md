@@ -24,6 +24,9 @@ How this file is kept:
 - **ISP management (TR-069): changed settings are used at once.** A new server address, VLAN or login, or another provider in Quick Setup, only counted after a restart. So did a login the provider's side sent late. After an outage, the box now reports again as soon as that connection is back.
 - TR-069: a reply that breaks off no longer counts as a good check-in, and the pages refuse an address the box can't use.
 - **The Fibre page works after a refused internet login.** A quote or a backslash in the provider's answer (User "x" is already logged in) left the Fibre pages and Home's line check without counters, graphs and events, also after a restart.
+- **An access point that was reset joins again with the WPS button,** without pressing Forget on the main box first.
+- A box that was an access point and is a router again no longer shows a guest Wi-Fi that gives its guests no address.
+- Mesh: the 120 seconds for pairing no longer end early when the box gets the time from the internet meanwhile, two link speed tests in a row no longer fail, and a state file cut short no longer stops an access point until it restarts.
 
 ## 0.7.1 (2026-12-24)
 

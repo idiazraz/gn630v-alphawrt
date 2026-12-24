@@ -20,7 +20,7 @@
  * takes the strongest backhaul, an AP's included.
  */
 
-import { readfile, writefile, unlink, mkdir } from 'fs';
+import { writefile, unlink, mkdir } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as uloop from 'uloop';
@@ -31,7 +31,8 @@ let c = cursor();
 let role = ARGV[0] || mesh.role(c, ubus);
 if (role == 'none') exit(0);
 mkdir(mesh.DIR);
-let t0 = time();
+/* the uptime: the clock can be set meanwhile. w0 is for the time in mesh-ap's state file */
+let t0 = mesh.uptime(), w0 = time();
 writefile(mesh.PAIR, `${t0 + mesh.WINDOW}`);
 system(`${mesh.LED} blink`);
 
@@ -82,11 +83,11 @@ let tick;
 tick = uloop.timer(2000, () => {
 	tick.set(2000);
 	c = cursor();
-	let st = json(readfile('/tmp/alphawrt-mesh-ap.json') || 'null');
-	if (st?.state == 'ok' && st.time >= t0) finish(true);
-	if (time() >= t0 + mesh.WINDOW) finish(false);
+	let st = mesh.jread('/tmp/alphawrt-mesh-ap.json');
+	if (st?.state == 'ok' && st.time >= w0) finish(true);
+	if (mesh.uptime() >= t0 + mesh.WINDOW) finish(false);
 	let wired = st?.port && st.port != 'bhsta';
-	if (wired || creds || time() - t0 < 20) return;
+	if (wired || creds || mesh.uptime() - t0 < 20) return;
 	/* no cable: pair over the air */
 	if (!placeholder && !c.get('wireless', 'alphawrt_bhsta')) {
 		mesh.bh_sta(c, { ssid: 'AlphaWRT-pairing', encryption: 'wps' }, true);
