@@ -135,7 +135,7 @@ The OpenNPU toolchain clones from a slow server; `tools/seed-src-mirror.sh` make
 | `patches/` | patches on the pinned OpenWrt tree: the GN630V board (dual bank, image, Wi-Fi/DNS defaults, xPON wiring) |
 | `base-kernel/` | the Linux 6.18 stable fixes, up to 6.18.68, for the pinned `airoha_all` kernel |
 | `kernel-patches/` | shared patches applied to the pinned `airoha_all` kernel (used by GN630V and SK-G7220) |
-| `feed-patches/` | small patches copied into OpenWrt package feeds (`giflib`, `baresip`) by `build.sh` |
+| `feed-patches/` | small patches copied into OpenWrt package feeds (`giflib`) by `build.sh` |
 | `package/` | `alphawrt-ui` (Basic interface), `alphawrt-pihole`, `alphawrt-synproxy`, `alphawrt-voice`, `alphawrt-mesh`, `alphawrt-cwmp` (TR-069), `luci-app-alphawrt`, `luci-theme-alphawrt` and others, copied into the tree as `package/alphawrt/` |
 | `config/gn630v.config` | build config seed |
 | `config/feeds.conf` | the feed commits the build uses |

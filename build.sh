@@ -100,8 +100,6 @@ pins | while read -r n c; do at_pin "$n" "$c" || rm -rf "feeds/$n"; done
 pins | while read -r n c; do at_pin "$n" "$c" || { echo "feed $n is not at $c" >&2; exit 1; }; done
 mkdir -p feeds/packages/libs/giflib/patches
 cp "$HERE/feed-patches/giflib-990-target-is-linux.patch" feeds/packages/libs/giflib/patches/
-mkdir -p feeds/telephony/net/baresip/patches
-cp "$HERE/feed-patches/baresip-990-plain-contact-user.patch" feeds/telephony/net/baresip/patches/
 # Note: on macOS the host glib2 tools don't link without libiconv named
 if [ "$(uname)" = Darwin ] && ! grep -q liconv feeds/packages/libs/glib2/Makefile; then
 	sed -i '/^MESON_HOST_ARGS += \$(COMP_ARGS)/a\
@@ -111,6 +109,14 @@ fi
 # Phone (TEL port) SIP stack: libre and baresip on mbedtls, which the image
 # already carries, instead of OpenSSL, and baresip without its WAV sounds
 # (the SLIC makes the line tones). Saves ~2.5 MB of flash.
+# The pinned feed has 3.16.0: build 4.14.0, with its security fixes. It also
+# registers the plain number as the Contact user by itself (needed for Unifi).
+sed -i -e 's/^PKG_VERSION:=.*/PKG_VERSION:=4.14.0/' -e 's/^PKG_RELEASE:=.*/PKG_RELEASE:=1/' \
+	-e 's/^PKG_HASH:=.*/PKG_HASH:=72b42ce3c9be7fa4ce785ffefea4e9bb5903094eb6eb786c87ee2d102603ede2/' feeds/telephony/libs/re/Makefile
+sed -i -e 's/^PKG_VERSION:=.*/PKG_VERSION:=4.14.0/' -e 's/^PKG_RELEASE:=.*/PKG_RELEASE:=1/' \
+	-e 's/^PKG_HASH:=.*/PKG_HASH:=1aa4d65fdd86eb9e58a710b919884d26a89e5bc6e765a6115f547ab9379451de/' feeds/telephony/net/baresip/Makefile
+# Note: a tree built before still has the Contact patch 3.16.0 needed
+rm -f feeds/telephony/net/baresip/patches/baresip-990-plain-contact-user.patch
 grep -q USE_MBEDTLS=ON feeds/telephony/libs/re/Makefile || sed -i \
 	-e 's/DEPENDS:=+libopenssl +zlib/DEPENDS:=+libmbedtls +zlib/' \
 	-e '/^define Package\/libre$/i CMAKE_OPTIONS += -DUSE_OPENSSL=OFF -DUSE_MBEDTLS=ON' \

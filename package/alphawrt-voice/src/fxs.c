@@ -397,15 +397,15 @@ static void mq_handler(int id, void *data, void *arg)
 		got_digit((char)(intptr_t)data);
 }
 
-static void event_handler(enum ua_event ev, struct bevent *event, void *arg)
+static void event_handler(enum bevent_ev ev, struct bevent *event, void *arg)
 {
 	struct call *call = bevent_get_call(event);
 	(void)arg;
 
 	switch (ev) {
-	case UA_EVENT_SIPSESS_CONN: {
+	case BEVENT_SIPSESS_CONN: {
 		/*
-		 * baresip 3.x leaves accepting a new session to an app module.
+		 * baresip leaves accepting a new session to an app module.
 		 * Stop the event: menu, loaded for ctrl_tcp's reginfo, would
 		 * accept the same INVITE again as a second call.
 		 */
@@ -420,7 +420,7 @@ static void event_handler(enum ua_event ev, struct bevent *event, void *arg)
 			warning("fxs: could not accept the incoming call\n");
 		break;
 	}
-	case UA_EVENT_CALL_INCOMING:
+	case BEVENT_CALL_INCOMING:
 		info("fxs: incoming call from %s\n", call_peeruri(call));
 		tmr_cancel(&fxs.tmr_test);
 		if (fxs.offhook)   /* handset already up: one line, so busy */
@@ -428,14 +428,14 @@ static void event_handler(enum ua_event ev, struct bevent *event, void *arg)
 		else
 			ring(true);
 		break;
-	case UA_EVENT_CALL_RINGING:
+	case BEVENT_CALL_RINGING:
 		tone(&TONE_RINGBACK);
 		break;
-	case UA_EVENT_CALL_PROGRESS:
-	case UA_EVENT_CALL_ESTABLISHED:
+	case BEVENT_CALL_PROGRESS:
+	case BEVENT_CALL_ESTABLISHED:
 		tone(&TONE_OFF);
 		break;
-	case UA_EVENT_CALL_CLOSED:
+	case BEVENT_CALL_CLOSED:
 		tmr_cancel(&fxs.tmr_rel);   /* the call is freed after this event */
 		info("fxs: call ended: %s\n", bevent_get_text(event));
 		ring(false);
