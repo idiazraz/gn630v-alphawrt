@@ -13,6 +13,7 @@ How this file is kept:
 
 ### Changed
 - The TR-069 exchange log leaves out the values your provider tried to set and the login of its file server, so it is safer to share.
+- Half-bridge: the router's port restarts once when the first public address arrives after a start, or when the mode or the port was just changed, so your router asks for it right away.
 
 ### Fixed
 - **Devices on a cable with an address of their own are listed.** A NAS, printer or computer that sets its own address was missing from the Devices page, and Home didn't count it. An access point linked over Wi-Fi no longer shows a second time as an unnamed device.
@@ -30,6 +31,7 @@ How this file is kept:
 - An update keeps two more choices made by hand: an encrypted DNS server that an older AlphaWRT used too, and flow offloading "None" when the packet steering setting was cleared.
 - Half-bridge: your router keeps IPv6 when its port restarts after an outage or a new public address. With some providers it was gone until the next renewal.
 - Half-bridge: a short reconnect no longer interrupts DNS for your home network.
+- Half-bridge: your router also notices an outage when the provider refuses the login at once.
 
 ## 0.7.1 (2026-12-24)
 

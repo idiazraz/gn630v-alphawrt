@@ -15,7 +15,8 @@
 #    masquerade is off in this mode: with no address on pppoe-wan it would
 #    pick a private source). The router's flows pass without NAT, so the
 #    flowtable can put them in the PPE.
-#  - When P changes, the port goes down for 3 s so the router asks again.
+#  - When P changes, and for the first P on a port, the port goes down for 3 s
+#    so the router asks again.
 #  - 192.168.100.1 (the ONT address) answers on the port too: a router with
 #    an alias in 192.168.100.0/24 on its WAN asks for it there. Connections
 #    that come in on the port are answered through the router (mark 0x8a,
@@ -282,10 +283,12 @@ ifup|ifupdate)
 	# the range's own netmask makes dnsmasq serve it from the G/32 on the port
 	halfbridge_dhcp
 
+	# also for the first address: at a start the router has asked in vain up to
+	# now, and with the mode just turned on it may still have one from before
 	if [ "$told" = told ]; then
 		port_restart "PPPoE is back"
-	elif [ -n "$old" ] && [ "$old" != "$P" ]; then
-		port_restart "address changed $old -> $P"
+	elif [ "$old" != "$P" ]; then
+		port_restart "address ${old:-none} -> $P"
 	fi
 	;;
 dhcp)
@@ -301,7 +304,9 @@ dhcp)
 	mask=$2
 	halfbridge_dhcp
 	;;
-ifdown)
+# netifd keeps one waiting event per interface: when a login is refused at once,
+# ifup-failed can take the place of the ifdown
+ifdown|ifup-failed)
 	[ "$INTERFACE" = wan ] && halfbridge_down
 	;;
 esac

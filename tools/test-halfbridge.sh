@@ -9,7 +9,7 @@
 #   tools/test-halfbridge.sh outage   one part, see PARTS
 # The 30 s outage timer is cut to 6 s here.
 set -u
-PARTS="lease outage redial first boot ipv6"
+PARTS="lease outage redial first boot login ipv6"
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 IMG=alphawrt-hb-lab
 # the native image: emulated, the parts take twice as long
@@ -46,6 +46,8 @@ f() { echo $L | cut -d' ' -f$1; }
 r() { ip netns exec r "$@"; }
 isp() { ip netns exec isp "$@"; }
 flaps() { logread | grep -c 'alphawrt-halfbridge.*restarting'; }
+# the router's port has its first address, and has restarted for it
+started() { wait_for '[ $(flaps) = 1 ]' 20; sleep 4; }
 # one DHCP try, as mac $1: prints "ip mask router mtu", or nothing
 ask() { r ip link set r0 down; r ip link set r0 address $1; r ip link set r0 up; r ip addr flush dev r0; sleep 1; rm -f /tmp/lease
 	/sbin/ip netns exec r /sbin/udhcpc -i r0 -n -q -t 8 -T 1 ${2:--O mtu} -s /tmp/udhcpc.sh >/dev/null 2>&1; cat /tmp/lease 2>/dev/null; }
@@ -150,19 +152,31 @@ touch /etc/config/alphawrt
 uci set alphawrt.setup=setup; uci set alphawrt.setup.mode=halfbridge
 [ $part = first ] || uci set alphawrt.setup.hb_router=$MAC
 case $part in
-boot) uci set network.wan.auto=0 ;;
+boot|login) uci set network.wan.auto=0 ;;
 # wan6 on the line itself: its prefix is there before the port restarts, as from a provider that is quick
 redial|outage) uci set network.wan6.device=pon0 ;;
 esac
 hb_on
+# a login that is always refused, for the "login" part
+cat > /lib/netifd/proto/refused.sh <<'U'
+#!/bin/sh
+. /lib/functions.sh
+. ../netifd-proto.sh
+init_proto "$@"
+proto_refused_init_config() { :; }
+proto_refused_setup() { sleep 1; proto_notify_error "$1" REFUSED; proto_setup_failed "$1"; }
+proto_refused_teardown() { :; }
+add_protocol refused
+U
+chmod +x /lib/netifd/proto/refused.sh
 /etc/init.d/firewall restart >/dev/null 2>&1
-ubus call network reload
+if [ $part = login ]; then /etc/init.d/network restart; else ubus call network reload; fi
 /etc/init.d/odhcpd restart
 mgmt() { r ip addr flush dev r0; r ip addr add 192.168.100.2/24 dev r0; r ping -c 1 -W 2 192.168.100.1 >/dev/null 2>&1; }
 
 case $part in
 lease)
-	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; sleep 2
+	started
 	L=$(ask $MAC); ok "router gets the public address, real MTU ($L)" '[ "$(f 1) $(f 4)" = "$P 1480" ]'
 	r ip addr add $P/30 dev r0; r ip route add default via $(f 3)
 	ok "router reaches the internet" 'r ping -c 2 -W 2 198.51.100.1 >/dev/null'
@@ -177,7 +191,7 @@ lease)
 	ok "and takes the USB NAT away" '! nft list table inet alphawrt_hb_usb >/dev/null 2>&1'
 	;;
 redial)
-	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; sleep 2
+	started
 	wait6 lan1; n0=$(flaps); ifdown wan; sleep 2; ifup wan; wait_for '[ ! -e /tmp/alphawrt-halfbridge.down ]' 8; sleep 7
 	ok "short redial, same address: port not restarted" '[ $(flaps) = $n0 ]'
 	ok "route to the router is back" 'ip route show $P | grep -q lan1'
@@ -190,7 +204,7 @@ redial)
 	ok "the port still has IPv6 after its restart ($(six lan1))" '[ -n "$(six lan1)" ]'
 	;;
 outage)
-	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; sleep 2; n0=$(flaps)
+	started; n0=$(flaps)
 	ifdown wan; sleep 1
 	ok "box reachable at once while down" 'wait_for mgmt 5'
 	wait_for '[ "$(cat /tmp/alphawrt-halfbridge.down 2>/dev/null)" = told ]' 12; sleep 5
@@ -204,7 +218,7 @@ outage)
 	L=$(ask6 r0); ok "and IPv6 ($L)" 'echo "$L" | grep -q "online$"'
 	;;
 first)
-	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; sleep 2
+	started
 	L=$(ask $MAC); ok "no pick: first device gets the address ($L)" '[ "$(f 1)" = $P ]'
 	# a redial in the middle of the port restart of an outage
 	ifdown wan; wait_for '[ "$(cat /tmp/alphawrt-halfbridge.down 2>/dev/null)" = told ]' 12; ifup wan; sleep 9; wait_for 'ip route show table 138 | grep -q default' 10
@@ -221,6 +235,19 @@ boot)
 	L=$(ask 02:00:00:00:00:bb); ok "laptop gets a management address ($L)" 'case "$(f 1)" in 192.168.100.1*) ;; *) false;; esac'
 	ifup wan; wait_for '[ -s /tmp/alphawrt-halfbridge ]' 8; sleep 5
 	L=$(ask $MAC); ok "first login: router gets the address ($L)" '[ "$(f 1)" = $P ]'
+	;;
+login)
+	# the login takes a few seconds after a start, less than the outage timer
+	wait_for '[ -e /tmp/alphawrt-halfbridge.down ]' 15; n0=$(flaps); ifup wan; wait_for '[ $(flaps) -gt $n0 ]' 20; sleep 5
+	ok "first login: the port restarts once, so the router asks at once" '[ $(flaps) = $((n0+1)) ]'
+	L=$(ask $MAC); ok "router gets the address ($L)" '[ "$(f 1)" = $P ]'
+	# a line that drops and is refused at once while the scripts are busy with another interface: netifd keeps one
+	# waiting event per interface, and "ifup-failed" takes the place of "ifdown"
+	echo '[ "$INTERFACE" != busy ] || sleep 8' > /etc/hotplug.d/iface/00-busy
+	ip link add busy0 type dummy; uci set network.busy=interface; uci set network.busy.proto=none; uci set network.busy.device=busy0; uci commit; ubus call network reload; sleep 1
+	uci set network.wan.proto=refused; uci commit; ubus call network reload
+	wait_for '[ "$(cat /tmp/alphawrt-halfbridge.down 2>/dev/null)" = told ]' 25; sleep 5
+	L=$(ask $MAC "-r $P"); ok "login refused at once: router gets no address ($L)" '[ -z "$L" ]'
 	;;
 ipv6)
 	ok "old setting migrated" '[ "$(uci get network.halfbridge.ip6assign)" = 57 ]'
