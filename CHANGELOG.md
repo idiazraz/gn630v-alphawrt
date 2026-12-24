@@ -28,6 +28,8 @@ How this file is kept:
 - A box that was an access point and is a router again no longer shows a guest Wi-Fi that gives its guests no address.
 - Mesh: the 120 seconds for pairing no longer end early when the box gets the time from the internet meanwhile, two link speed tests in a row no longer fail, and a state file cut short no longer stops an access point until it restarts.
 - An update keeps two more choices made by hand: an encrypted DNS server that an older AlphaWRT used too, and flow offloading "None" when the packet steering setting was cleared.
+- Half-bridge: your router keeps IPv6 when its port restarts after an outage or a new public address. With some providers it was gone until the next renewal.
+- Half-bridge: a short reconnect no longer interrupts DNS for your home network.
 
 ## 0.7.1 (2026-12-24)
 

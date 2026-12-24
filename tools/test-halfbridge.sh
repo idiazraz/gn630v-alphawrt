@@ -3,11 +3,13 @@
 # Copyright (C) 2026 Razman Zaidi
 # Test the half-bridge handover (32-alphawrt-halfbridge) with the real netifd,
 # dnsmasq, odhcpd and fw4 in OpenWrt containers. A veth to an "isp" namespace
-# stands in for PPPoE, namespace "r" is the user's router (udhcpc/odhcp6c).
+# stands in for PPPoE, with an odhcpd of its own that delegates an IPv6 prefix to
+# the box's wan6. Namespace "r" is the user's router (udhcpc/odhcp6c).
 #   tools/test-halfbridge.sh          all parts, side by side (needs docker)
-#   tools/test-halfbridge.sh outage   one part: lease, outage, redial, first, boot or ipv6
+#   tools/test-halfbridge.sh outage   one part, see PARTS
 # The 30 s outage timer is cut to 6 s here.
 set -u
+PARTS="lease outage redial first boot ipv6"
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 IMG=alphawrt-hb-lab
 # the native image: emulated, the parts take twice as long
@@ -16,9 +18,11 @@ docker build -q -t $IMG --platform $PLAT --build-arg TAG=$TAG - >/dev/null <<'EO
 ARG TAG
 FROM openwrt/rootfs:$TAG
 RUN mkdir -p /var/run /var/lock /tmp && apk update && apk add ip-full odhcp6c
+# every container's logd would read the host's one kernel log: one of them can hang on it, and what logs then with it
+RUN printf '#!/bin/sh\nmount --bind /dev/null /proc/kmsg\n' > /etc/rc.d/S11nokmsg && chmod +x /etc/rc.d/S11nokmsg
 EOD
 if [ $# = 0 ]; then
-	out=$(for p in lease outage redial first boot ipv6; do { sh "$0" $p 2>&1 || echo "FAIL part $p"; } | sed "s/^/$p: /" & done; wait)
+	out=$(for p in $PARTS; do { sh "$0" $p 2>&1 || echo "FAIL part $p"; } | sed "s/^/$p: /" & done; wait)
 	echo "$out"
 	! echo "$out" | grep -q FAIL
 	exit
@@ -40,10 +44,29 @@ ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }
 wait_for() { local i=0; while [ $i -lt $2 ]; do eval "$1" && return 0; sleep 1; i=$((i+1)); done; return 1; }
 f() { echo $L | cut -d' ' -f$1; }
 r() { ip netns exec r "$@"; }
+isp() { ip netns exec isp "$@"; }
 flaps() { logread | grep -c 'alphawrt-halfbridge.*restarting'; }
 # one DHCP try, as mac $1: prints "ip mask router mtu", or nothing
 ask() { r ip link set r0 down; r ip link set r0 address $1; r ip link set r0 up; r ip addr flush dev r0; sleep 1; rm -f /tmp/lease
-	/sbin/ip netns exec r /sbin/udhcpc -i r0 -n -q -t 8 -T 1 -O mtu -s /tmp/udhcpc.sh ${2:-} >/dev/null 2>&1; cat /tmp/lease 2>/dev/null; }
+	/sbin/ip netns exec r /sbin/udhcpc -i r0 -n -q -t 8 -T 1 ${2:--O mtu} -s /tmp/udhcpc.sh >/dev/null 2>&1; cat /tmp/lease 2>/dev/null; }
+# the router's IPv6 on its port $1: asks for a /60 and prints "prefix,lifetimes mtu" of what it gets, and "online" when
+# its own network reaches the internet with it
+ask6() {
+	rm -f /tmp/v6; r ip link set $1 down; r ip link set $1 up
+	/sbin/ip netns exec r odhcp6c -s /tmp/v6.sh -N try -P 60 -t 5 $1 >/dev/null 2>&1 &
+	wait_for '[ -s /tmp/v6 ]' 20
+	local a=$(tail -1 /tmp/v6 2>/dev/null) pd; pd=${a%%::/*}::1
+	[ -z "$a" ] || { r ip -6 addr add $pd/64 dev lo nodad; wait_for "r ping -6 -c 1 -W 1 -I $pd 2001:db8:1200::1 >/dev/null 2>&1" 5 && a="$a online"; }
+	echo "$a"; kill $!; r ip -6 addr del $pd/64 dev lo 2>/dev/null
+}
+cat > /tmp/v6.sh <<'S'
+#!/bin/sh
+[ -n "$PREFIXES" ] && echo "$PREFIXES ${RA_MTU:-none}" >> /tmp/v6
+S
+chmod +x /tmp/v6.sh
+# the public IPv6 address of a device, unless it's an old one
+six() { ip -6 -o addr show dev $1 scope global -deprecated | awk '$4 ~ /^2001:/ { print $4 }'; }
+wait6() { wait_for "[ -n \"\$(six $1)\" ]" 30; }
 cat > /tmp/udhcpc.sh <<'S'
 #!/bin/sh
 [ "$1" = bound ] && echo "$ip ${mask:-$subnet} ${router:-none} ${mtu:-none}" > /tmp/lease
@@ -55,9 +78,44 @@ ip link add lan1 type veth peer name r0; ip link set r0 netns r
 ip link add lan2 type dummy
 for x in r isp; do ip netns exec $x ip link set lo up; done
 r ip link set r0 up
-ip netns exec isp ip link set i0 up; ip netns exec isp ip addr add 198.51.100.1/32 dev i0
-ip netns exec isp ip route add 100.64.0.0/16 dev i0
+isp ip link set i0 up; isp ip addr add 198.51.100.1/32 dev i0
+isp ip route add 100.64.0.0/16 dev i0
+isp ip addr add 2001:db8:1200::1/48 dev i0 nodad
 ip link set pon0 mtu 1480
+# the provider gives a /$1 when the box asks for more: 2001:db8:1200:100::/56
+isp6() {
+	mkdir -p /tmp/isp; [ -s /tmp/isp/pid ] && kill $(cat /tmp/isp/pid)
+	cat > /tmp/isp/dhcp <<U
+config dhcp 'i0'
+	option interface 'i0'
+	option ifname 'i0'
+	option ra 'server'
+	option ra_default '2'
+	list ra_flags 'managed-config'
+	option dhcpv6 'server'
+	option dhcpv6_pd_min_len '$1'
+U
+	/sbin/ip netns exec isp odhcpd -u -f -c /tmp/isp >/dev/null 2>&1 &
+	echo $! > /tmp/isp/pid
+}
+# STOP: the provider is silent (each of its router advertisements makes netifd set the addresses again), CONT: it goes on
+quiet() { kill -$1 $(cat /tmp/isp/pid); }
+isp6 56
+# half-bridge with the settings of 0.7.0, and what an update makes of them
+hb_on() {
+	uci batch >/dev/null <<U
+set network.halfbridge=interface
+set network.halfbridge.proto=static
+set network.halfbridge.ip6assign=64
+set dhcp.halfbridge=dhcp
+set dhcp.halfbridge.interface=halfbridge
+set dhcp.halfbridge.dhcpv4=disabled
+set dhcp.halfbridge.dhcpv6=server
+set dhcp.halfbridge.ra=server
+set network.halfbridge.device=lan1
+U
+	uci commit; sh /etc/hb-migrate
+}
 uci batch >/dev/null <<U
 delete network.@device[0].ports
 add_list network.@device[0].ports=lan2
@@ -67,16 +125,10 @@ set network.wan=interface
 set network.wan.proto=static
 set network.wan.device=pon0
 set network.wan.ipaddr=$P/32
-set network.wan.ip6prefix=2001:db8:1200::/56
-set network.halfbridge=interface
-set network.halfbridge.proto=static
-set network.halfbridge.device=lan1
-set network.halfbridge.ip6assign=64
-set dhcp.halfbridge=dhcp
-set dhcp.halfbridge.interface=halfbridge
-set dhcp.halfbridge.dhcpv4=disabled
-set dhcp.halfbridge.dhcpv6=server
-set dhcp.halfbridge.ra=server
+set network.wan6=interface
+set network.wan6.proto=dhcpv6
+set network.wan6.device=@wan
+set network.wan6.reqprefix=48
 add firewall zone
 set firewall.@zone[-1].name=wan
 set firewall.@zone[-1].network=wan
@@ -97,9 +149,12 @@ U
 touch /etc/config/alphawrt
 uci set alphawrt.setup=setup; uci set alphawrt.setup.mode=halfbridge
 [ $part = first ] || uci set alphawrt.setup.hb_router=$MAC
-uci commit alphawrt
-[ $part = boot ] && uci set network.wan.auto=0 && uci commit network
-sh /etc/hb-migrate
+case $part in
+boot) uci set network.wan.auto=0 ;;
+# wan6 on the line itself: its prefix is there before the port restarts, as from a provider that is quick
+redial|outage) uci set network.wan6.device=pon0 ;;
+esac
+hb_on
 /etc/init.d/firewall restart >/dev/null 2>&1
 ubus call network reload
 /etc/init.d/odhcpd restart
@@ -123,12 +178,16 @@ lease)
 	;;
 redial)
 	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; sleep 2
-	n0=$(flaps); ifdown wan; sleep 2; ifup wan; wait_for '[ ! -e /tmp/alphawrt-halfbridge.down ]' 8; sleep 7
+	wait6 lan1; n0=$(flaps); ifdown wan; sleep 2; ifup wan; wait_for '[ ! -e /tmp/alphawrt-halfbridge.down ]' 8; sleep 7
 	ok "short redial, same address: port not restarted" '[ $(flaps) = $n0 ]'
 	ok "route to the router is back" 'ip route show $P | grep -q lan1'
-	uci set network.wan.ipaddr=$P2/32; uci commit network; ubus call network reload
+	dns=$(pidof dnsmasq); ip monitor address dev lan1 > /tmp/mon & sleep 1; ACTION=ifup INTERFACE=halfbridge sh /etc/hotplug.d/iface/32-alphawrt-halfbridge; kill $!
+	ok "nothing changed: the port keeps its addresses" '! grep -q Deleted /tmp/mon'
+	ok "and dnsmasq isn't restarted" '[ "$(pidof dnsmasq)" = "$dns" ]'
+	quiet STOP; uci set network.wan.ipaddr=$P2/32; uci commit network; ubus call network reload
 	wait_for '[ "$(cat /tmp/alphawrt-halfbridge)" = $P2 ]' 8; sleep 5
 	L=$(ask $MAC); ok "new address after a redial ($L)" '[ "$(f 1)" = $P2 ]'
+	ok "the port still has IPv6 after its restart ($(six lan1))" '[ -n "$(six lan1)" ]'
 	;;
 outage)
 	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; sleep 2; n0=$(flaps)
@@ -138,9 +197,11 @@ outage)
 	ok "long outage: port restarted once" '[ $(flaps) = $((n0+1)) ]'
 	ok "box still reachable" 'wait_for mgmt 5'
 	L=$(ask $MAC "-r $P"); ok "router gets no address ($L)" '[ -z "$L" ]'
-	ifup wan; wait_for '[ $(flaps) = $((n0+2)) ]' 8; sleep 5
+	quiet STOP; ifup wan; wait_for '[ $(flaps) = $((n0+2)) ]' 8; sleep 5
 	ok "back up: port restarted once" '[ $(flaps) = $((n0+2)) ]'
+	ok "the port still has IPv6 ($(six lan1))" '[ -n "$(six lan1)" ]'; quiet CONT
 	L=$(ask $MAC); ok "router gets the address again ($L)" '[ "$(f 1)" = $P ]'
+	L=$(ask6 r0); ok "and IPv6 ($L)" 'echo "$L" | grep -q "online$"'
 	;;
 first)
 	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; sleep 2
@@ -163,14 +224,10 @@ boot)
 	;;
 ipv6)
 	ok "old setting migrated" '[ "$(uci get network.halfbridge.ip6assign)" = 57 ]'
-	cat > /tmp/v6.sh <<'S'
-#!/bin/sh
-[ -n "$PREFIXES" ] && echo "$PREFIXES ${RA_MTU:-none}" >> /tmp/v6
-S
-	chmod +x /tmp/v6.sh; sleep 6
-	timeout 10 /sbin/ip netns exec r odhcp6c -s /tmp/v6.sh -N try -P 0 -t 5 r0 >/dev/null 2>&1
-	ok "router gets a prefix and the MTU ($(tail -1 /tmp/v6))" 'grep -q "^2001:db8:1200:[0-9a-f:]*/6[0-3],.* 1480$" /tmp/v6'
-	ok "the box LAN keeps a prefix" 'ip -6 addr show dev br-lan | grep -q 2001:db8:1200:80::1'
+	wait6 lan1
+	L=$(ask6 r0); ok "router gets a prefix and the MTU ($L)" 'echo "$L" | grep -q "^2001:db8:1200:[0-9a-f:]*/6[0-3],.* 1480 "'
+	ok "its own network reaches the internet" 'echo "$L" | grep -q "online$"'
+	ok "the box LAN keeps a prefix" '[ -n "$(six br-lan)" ]'
 	;;
 esac
 [ $bad = 0 ] || { ip -4 addr show lan1; ip rule; ip route show table all | grep -v local; nft list table inet alphawrt_hb; r ip addr show r0; r ip neigh; logread | grep -iE 'halfbridge|dnsmasq-dhcp' | tail -15; cat /tmp/dnsmasq*.d/* 2>/dev/null; }

@@ -121,42 +121,49 @@ halfbridge_net() {
 # stays reachable at 192.168.100.1 without the router. Only then: with both
 # ranges and no pick, the first device could get the wrong one.
 halfbridge_dhcp() {
-	local d mtu=$(cat "/sys/class/net/$dev/mtu" 2>/dev/null) mac=$(uci -q get alphawrt.setup.hb_router | tr A-F a-f)
+	local mtu=$(cat "/sys/class/net/$dev/mtu" 2>/dev/null) mac=$(uci -q get alphawrt.setup.hb_router | tr A-F a-f)
 	echo "$mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || mac=
-	for d in /tmp/dnsmasq*.d; do
-		[ -d "$d" ] || continue
-		{
-			if [ -n "$mac" ]; then
-				echo "dhcp-range=set:halfbridge,$P,static,$mask,10m"
-				echo "dhcp-host=$mac,$P"
-				echo "dhcp-range=tag:$port,set:hbmgmt,192.168.100.100,192.168.100.199,255.255.255.0,10m"
-				echo "dhcp-option=tag:hbmgmt,option:router"
-				echo "dhcp-option=tag:hbmgmt,option:dns-server"
-			else
-				echo "dhcp-range=set:halfbridge,$P,$P,$mask,2m"
-			fi
-			echo "dhcp-option=tag:halfbridge,option:mtu,${mtu:-1492}"
-			[ -n "$dns" ] && echo "dhcp-option=tag:halfbridge,option:dns-server,$(echo $dns | tr ' ' ,)"
-		} > "$d/$conf"
-	done
-	/etc/init.d/dnsmasq restart
+	{
+		if [ -n "$mac" ]; then
+			echo "dhcp-range=set:halfbridge,$P,static,$mask,10m"
+			echo "dhcp-host=$mac,$P"
+			echo "dhcp-range=tag:$port,set:hbmgmt,192.168.100.100,192.168.100.199,255.255.255.0,10m"
+			echo "dhcp-option=tag:hbmgmt,option:router"
+			echo "dhcp-option=tag:hbmgmt,option:dns-server"
+		else
+			echo "dhcp-range=set:halfbridge,$P,$P,$mask,2m"
+		fi
+		echo "dhcp-option=tag:halfbridge,option:mtu,${mtu:-1492}"
+		[ -n "$dns" ] && echo "dhcp-option=tag:halfbridge,option:dns-server,$(echo $dns | tr ' ' ,)"
+	} | dhcp_write
 }
 
 # The DHCP side while PPPoE is down: management addresses only, without a
 # gateway. The picked router gets none; without a pick it can't be told apart.
 halfbridge_dhcp_down() {
-	local d mac=$(uci -q get alphawrt.setup.hb_router | tr A-F a-f)
+	local mac=$(uci -q get alphawrt.setup.hb_router | tr A-F a-f)
 	echo "$mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || mac=
+	{
+		[ -n "$mac" ] && echo "dhcp-host=$mac,set:hbrouter"
+		echo "dhcp-range=tag:$port,${mac:+tag:!hbrouter,}set:hbmgmt,192.168.100.100,192.168.100.199,255.255.255.0,2m"
+		echo "dhcp-option=tag:hbmgmt,option:router"
+		echo "dhcp-option=tag:hbmgmt,option:dns-server"
+	} | dhcp_write
+}
+
+# stdin: the DHCP side. dnsmasq restarts only when that changed: it is the home
+# network's DNS too, and this runs once more after each restart of the port
+dhcp_write() {
+	local d new=$(cat) changed=
+	# not started yet (at boot): its first start makes the directory
+	set -- /tmp/dnsmasq*.d
+	[ -d "$1" ] || /etc/init.d/dnsmasq restart
 	for d in /tmp/dnsmasq*.d; do
-		[ -d "$d" ] || continue
-		{
-			[ -n "$mac" ] && echo "dhcp-host=$mac,set:hbrouter"
-			echo "dhcp-range=tag:$port,${mac:+tag:!hbrouter,}set:hbmgmt,192.168.100.100,192.168.100.199,255.255.255.0,2m"
-			echo "dhcp-option=tag:hbmgmt,option:router"
-			echo "dhcp-option=tag:hbmgmt,option:dns-server"
-		} > "$d/$conf"
+		[ -d "$d" ] && [ "$(cat "$d/$conf" 2>/dev/null)" != "$new" ] || continue
+		echo "$new" > "$d/$conf"
+		changed=1
 	done
-	/etc/init.d/dnsmasq restart
+	[ -z "$changed" ] || /etc/init.d/dnsmasq restart
 }
 
 # routes on the port. Taking it down drops them: without the first one the box
@@ -168,16 +175,27 @@ port_routes() {
 	ip route replace default via "$P" dev "$port" onlink table 138
 }
 
-# the router asks DHCP again
+# the router asks DHCP again. Through netifd, which doesn't put the port's IPv6
+# address back after `ip link` alone; that as well, because netifd leaves the
+# port up when a VLAN is on it. The ifup runs this script once more
 port_restart() {
 	logger -t alphawrt-halfbridge "$1: restarting $port"
+	ubus call network.interface.halfbridge down
 	ip link set "$port" down; sleep 3; ip link set "$port" up
+	ubus call network.interface.halfbridge up
 	port_routes
 }
 
-# the box at 192.168.100.1 on the port, with or without PPPoE
-port_mgmt() {
-	ip addr add 192.168.100.1/32 dev "$port"
+# the box at 192.168.100.1 on the port, and with PPPoE up at $1 (G/32) as well.
+# Addresses that are right stay as they are: taking them off takes the routes
+# too, and the answer to a DHCP request that comes in just then
+port_addrs() {
+	local a
+	set -- $1 192.168.100.1/32
+	if [ "$(echo $(ip -4 -o addr show dev "$port" | awk '{ print $4 }'))" != "$*" ]; then
+		ip -4 addr flush dev "$port"
+		for a; do ip addr add "$a" dev "$port"; done
+	fi
 	ip rule show | grep -q "fwmark 0x8a lookup 138" || ip rule add fwmark 0x8a lookup 138 priority 138
 }
 
@@ -208,14 +226,13 @@ halfbridge_down() {
 	P=$(cat $state 2>/dev/null)
 	[ -n "$P" ] && ip route del "$P/32" dev "$port" 2>/dev/null
 	ip route flush table 138 2>/dev/null
-	ip -4 addr flush dev "$port"
 	echo 0 > /proc/sys/net/ipv4/conf/$port/proxy_arp
 	# netifd repeats ifdown on every failed redial: one timer per outage
 	if [ -e $state.down ]; then token=; else
 		token=$(cat /proc/uptime)
 		echo "$token" > $state.down
 	fi
-	port_mgmt
+	port_addrs
 	# replies need a route before the mark applies, and there is no default now
 	ip rule add from 192.168.100.1 lookup 138 priority 139 2>/dev/null
 	port_routes
@@ -255,9 +272,7 @@ ifup|ifupdate)
 	ip -4 addr flush dev "$dev"
 	ip route replace default dev "$dev"
 	[ -n "$old" ] && [ "$old" != "$P" ] && ip route del "$old/32" dev "$port" 2>/dev/null
-	ip -4 addr flush dev "$port"
-	ip addr add "$G/32" dev "$port"
-	port_mgmt
+	port_addrs "$G/32"
 	port_routes
 	echo 1 > /proc/sys/net/ipv4/conf/$port/proxy_arp
 	echo "$P" > $state
