@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 20:14:13 +0000
+Subject: [PATCH] phy: xpon: airoha: do not report old BIP errors after a PHY
+ restart
+
+Errors read before a PHY restart stayed in bip_unreported and went to the
+OLT in the first REI of the next session. Drop them where the hardware
+counter is cleared. The running total keeps counting.
+---
+ drivers/phy/xpon/airoha/an7581.c | 1 +
+ drivers/phy/xpon/airoha/an7583.c | 1 +
+ drivers/phy/xpon/airoha/core.c   | 4 +++-
+ 3 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/phy/xpon/airoha/an7581.c b/drivers/phy/xpon/airoha/an7581.c
+index 5b6e01356c..3afc59f464 100644
+--- a/drivers/phy/xpon/airoha/an7581.c
++++ b/drivers/phy/xpon/airoha/an7581.c
+@@ -1068,6 +1068,7 @@ static int an7581_power_on(struct airoha_xpon_phy *priv)
+ 			    ECONET_XPON_COUNTER_ENABLE_MASK);
+ 	airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, BIT(1));
+ 	airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, BIT(3));
++	priv->bip_unreported = 0;
+ 	airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, BIT(5));
+ 	airoha_xpon_phy_rmw(priv, XPON_GPON_TX_COUNTER_CTRL,
+ 			    BIT(2) | XPON_GPON_TX_COUNTER_ENABLE,
+diff --git a/drivers/phy/xpon/airoha/an7583.c b/drivers/phy/xpon/airoha/an7583.c
+index a60fc44c57..c5504bdb91 100644
+--- a/drivers/phy/xpon/airoha/an7583.c
++++ b/drivers/phy/xpon/airoha/an7583.c
+@@ -940,6 +940,7 @@ static int an7583_power_on(struct airoha_xpon_phy *priv)
+ 			    ECONET_XPON_COUNTER_ENABLE_MASK);
+ 	airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, BIT(1));
+ 	airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, BIT(3));
++	priv->bip_unreported = 0;
+ 	airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, BIT(5));
+ 	airoha_xpon_phy_rmw(priv, XPON_GPON_TX_COUNTER_CTRL,
+ 			    BIT(2) | XPON_GPON_TX_COUNTER_ENABLE,
+diff --git a/drivers/phy/xpon/airoha/core.c b/drivers/phy/xpon/airoha/core.c
+index 6f6015bdfb..293fdce3e3 100644
+--- a/drivers/phy/xpon/airoha/core.c
++++ b/drivers/phy/xpon/airoha/core.c
+@@ -118,8 +118,10 @@ void econet_xpon_phy_counter_clear(struct airoha_xpon_phy *priv, u32 mask)
+ 	spin_lock_irqsave(&priv->counter_lock, flags);
+ 	if (mask & ECONET_XPON_COUNTER_CLEAR_RX0)
+ 		airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, BIT(1));
+-	if (mask & ECONET_XPON_COUNTER_CLEAR_RX1)
++	if (mask & ECONET_XPON_COUNTER_CLEAR_RX1) {
+ 		airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, BIT(3));
++		priv->bip_unreported = 0;
++	}
+ 	if (mask & ECONET_XPON_COUNTER_CLEAR_RX2)
+ 		airoha_xpon_phy_write(priv, XPON_RX_COUNTER_CTRL, BIT(5));
+ 	if (mask & ECONET_XPON_COUNTER_CLEAR_GPON_TX)

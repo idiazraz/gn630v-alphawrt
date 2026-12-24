@@ -42,6 +42,7 @@ How this file is kept:
 - **Boxes that once ran 0.2.3 and refuse every connection** (no web page, no ping, even after Rescue): 0.7.1 removes the leftover 0.2.3 firewall file at every start. Not confirmed yet on such a box.
 - **Settings no longer wiped at every start** when the first block of the settings flash is worn or a power cut hit it. A power cut during the very first start could also leave the box unable to keep any settings.
 - **Fibre that registers but gets no answer to the internet login** is restarted by the box again. This stopped working in 0.7.0 (GitHub #8).
+- **Fibre:** when the box restarts a stuck fibre line and that fails, it keeps trying every 10 seconds. Before, the fibre could stay off until you restarted the box. A box also no longer tries the line for a moment with a made-up serial number while it loads your settings.
 - **The Fibre page's events are complete again** (registered, signal lost, what the provider's equipment said) and survive a power cut. Most were missing in 0.7.0.
 - The fibre light no longer turns red while the fibre is fine.
 - When the box loses power it tells your provider so, instead of reporting an equipment fault.

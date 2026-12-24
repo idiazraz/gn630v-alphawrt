@@ -1,0 +1,152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 20:14:13 +0000
+Subject: [PATCH] net: xpon: omci: hide the CTC MEs from every request while
+ CTC is off
+
+A Set on a CTC class still got OK on the profiles that create missing
+objects (ZTE, FiberHome, Dasan, Genexis), and a Delete still got "unknown
+instance". Check once, before the handlers, so every request on a CTC
+class gets "unknown ME" while the CTC extension is off. Turning it off
+now removes every CTC object, not only the three the driver made, so the
+MIB upload does not list what the ONU then denies.
+---
+ net/xpon/omci/core.c | 28 ++++++++++++++++------------
+ net/xpon/omci/mib.c  | 26 ++++++++++++--------------
+ 2 files changed, 28 insertions(+), 26 deletions(-)
+
+diff --git a/net/xpon/omci/core.c b/net/xpon/omci/core.c
+index fc8d8b5f20..d11c6a13b2 100644
+--- a/net/xpon/omci/core.c
++++ b/net/xpon/omci/core.c
+@@ -71,19 +71,16 @@ static bool omci_should_fake_result(const struct xpon_omci_ctx *ctx,
+ 
+ /*
+  * The CTC vendor MEs exist only while the CTC extension is on. With it off,
+- * answer them as unknown MEs, as an ONU without CTC support does: an
+- * "unknown instance" reads as a CTC ONU with no LOID, and the OLT drops it.
++ * answer them as unknown MEs, as an ONU without CTC support does. An
++ * "unknown instance" or a faked OK says the ONU knows the class.
+  */
+-static const struct omci_me_class_desc *
+-omci_class_desc(const struct xpon_omci_ctx *ctx, u16 class_id)
++static bool omci_ctc_hidden(const struct xpon_omci_ctx *ctx, u16 class_id)
+ {
+ 	const struct omci_me_class_desc *desc =
+ 		omci_find_class_profile(ctx->profile_effective, class_id);
+ 
+-	if (desc && (desc->flags & OMCI_ME_F_CTC) &&
+-	    !READ_ONCE(ctx->xpon->cfg.ctc_extension))
+-		return NULL;
+-	return desc;
++	return desc && (desc->flags & OMCI_ME_F_CTC) &&
++	       !READ_ONCE(ctx->xpon->cfg.ctc_extension);
+ }
+ 
+ static void omci_note_fake_response(struct xpon_omci_ctx *ctx, u8 mt,
+@@ -262,6 +259,12 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 
+ 	*rc_out = OMCI_RC_OK;
+ 
++	if (omci_ctc_hidden(ctx, class_id)) {
++		ctx->unsupported++;
++		*rc_out = OMCI_RC_UNKNOWN_ME;
++		goto respond;
++	}
++
+ 	switch (mt) {
+ 	case OMCI_MT_MIB_RESET:
+ 		mutex_unlock(&ctx->lock);
+@@ -305,7 +308,7 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 
+ 	case OMCI_MT_CREATE: {
+ 		const struct omci_me_class_desc *desc =
+-			omci_class_desc(ctx, class_id);
++			omci_find_class_profile(ctx->profile_effective, class_id);
+ 		struct omci_me_obj *obj = omci_mib_find(ctx, class_id, entity_id);
+ 
+ 		if (obj && !obj->seeded) {
+@@ -381,7 +384,7 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 
+ 	case OMCI_MT_SET: {
+ 		const struct omci_me_class_desc *desc =
+-			omci_class_desc(ctx, class_id);
++			omci_find_class_profile(ctx->profile_effective, class_id);
+ 		u16 mask = get_unaligned_be16(&content[0]);
+ 		struct omci_me_obj *obj = omci_mib_find(ctx, class_id, entity_id);
+ 
+@@ -427,7 +430,7 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 	case OMCI_MT_GET:
+ 	case OMCI_MT_GET_CURRENT_DATA: {
+ 		const struct omci_me_class_desc *desc =
+-			omci_class_desc(ctx, class_id);
++			omci_find_class_profile(ctx->profile_effective, class_id);
+ 		u16 req_mask = get_unaligned_be16(&content[0]);
+ 		struct omci_me_obj *obj = omci_mib_find(ctx, class_id, entity_id);
+ 		u16 out_mask = 0;
+@@ -492,7 +495,7 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 
+ 	case OMCI_MT_TEST: {
+ 		const struct omci_me_class_desc *desc =
+-			omci_class_desc(ctx, class_id);
++			omci_find_class_profile(ctx->profile_effective, class_id);
+ 		struct omci_me_obj *obj = omci_mib_find(ctx, class_id, entity_id);
+ 		u8 test_type = content_len ? content[0] : 0;
+ 
+@@ -557,6 +560,7 @@ static void omci_handle_rx(struct xpon_device *xpon, struct sk_buff *skb,
+ 		break;
+ 	}
+ 
++respond:
+ 	if (mt != OMCI_MT_MIB_UPLOAD && mt != OMCI_MT_MIB_UPLOAD_NEXT &&
+ 	    mt != OMCI_MT_GET_ALL_ALARMS && *rc_out != OMCI_RC_OK) {
+ 		const struct omci_me_class_desc *err_desc =
+diff --git a/net/xpon/omci/mib.c b/net/xpon/omci/mib.c
+index ce0564dd11..5feb831dd8 100644
+--- a/net/xpon/omci/mib.c
++++ b/net/xpon/omci/mib.c
+@@ -1978,17 +1978,13 @@ void omci_mib_reconcile_profile(struct xpon_omci_ctx *ctx, u8 old_profile,
+ 
+ void omci_mib_sync_ctc_extension(struct xpon_omci_ctx *ctx)
+ {
+-	static const u16 ctc_classes[] = {
+-		OMCI_ME_CTC_OLT_LOCATION,
+-		OMCI_ME_CTC_ONU_CAPABILITY,
+-		OMCI_ME_CTC_LOID_AUTH,
+-	};
++	const struct omci_me_class_desc *desc;
+ 	struct xpon_device *xpon = ctx->xpon;
+ 	struct xpon_identity id;
+ 	struct omci_me_obj *obj;
+ 	bool enable;
+ 	u8 onu_type, u8v;
+-	size_t i;
++	unsigned long idx;
+ 
+ 	mutex_lock(&xpon->cfg_lock);
+ 	enable = xpon->cfg.ctc_extension;
+@@ -2026,14 +2022,16 @@ void omci_mib_sync_ctc_extension(struct xpon_omci_ctx *ctx)
+ 			omci_mib_write_attr(obj, 3, &u8v, 1);
+ 		}
+ 	} else {
+-		for (i = 0; i < ARRAY_SIZE(ctc_classes); i++) {
+-			obj = xa_erase(&ctx->mib,
+-				       omci_mib_key(ctc_classes[i], 0));
+-			if (obj) {
+-				kfree(obj);
+-				if (ctx->mib_objects)
+-					ctx->mib_objects--;
+-			}
++		/* also what the OLT created, or the upload still lists it */
++		xa_for_each(&ctx->mib, idx, obj) {
++			desc = omci_find_class_profile(ctx->profile_effective,
++						       obj->class_id);
++			if (!desc || !(desc->flags & OMCI_ME_F_CTC))
++				continue;
++			xa_erase(&ctx->mib, idx);
++			kfree(obj);
++			if (ctx->mib_objects)
++				ctx->mib_objects--;
+ 		}
+ 	}
+ }

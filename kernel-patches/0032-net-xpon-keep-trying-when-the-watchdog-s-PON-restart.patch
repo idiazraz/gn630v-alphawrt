@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: idiazraz <100824525+idiazraz@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 20:14:13 +0000
+Subject: [PATCH] net: xpon: keep trying when the watchdog's PON restart fails
+
+If the PON did not start again after the registration watchdog stopped
+it, reconcile tried once more and then nothing did: the fibre stayed off
+until a reboot or pon0 down/up. Retry every 10 s until it runs.
+
+Also look at the state again once the lock is held, so a link that came
+up while the watchdog waited is not torn down, and cancel the watchdog
+before the reconcile work it queues when the device goes away.
+---
+ net/xpon/core.c     | 40 ++++++++++++++++++++++++++++++----------
+ net/xpon/internal.h |  1 +
+ 2 files changed, 31 insertions(+), 10 deletions(-)
+
+diff --git a/net/xpon/core.c b/net/xpon/core.c
+index c34bca5828..8ea5810bbf 100644
+--- a/net/xpon/core.c
++++ b/net/xpon/core.c
+@@ -1019,6 +1019,12 @@ static void xpon_regwd_work(struct work_struct *work)
+ 	if (!xpon->regwd_limit_s)
+ 		xpon->regwd_limit_s = XPON_REGWD_MIN_S;
+ 
++	/* We stopped it, so keep trying until it runs again */
++	if (READ_ONCE(xpon->hw_started))
++		xpon->regwd_retry = false;
++	else if (xpon->regwd_retry)
++		xpon_schedule_reconcile(xpon);
++
+ 	if (reg == XPON_REGISTRATION_OPERATIONAL) {
+ 		xpon->regwd_stuck_s = 0;
+ 		xpon->regwd_limit_s = XPON_REGWD_MIN_S;
+@@ -1031,22 +1037,34 @@ static void xpon_regwd_work(struct work_struct *work)
+ 	}
+ 
+ 	if (xpon->regwd_stuck_s >= xpon->regwd_limit_s) {
++		mutex_lock(&xpon->mode_lock);
++		/* it may have registered or been stopped while we waited */
++		spin_lock_irqsave(&xpon->state_lock, flags);
++		reg = xpon->state.registration;
++		los = xpon->state.los;
++		spin_unlock_irqrestore(&xpon->state_lock, flags);
++		xpon->regwd_stuck_s = 0;
++		if (!xpon->hw_started || READ_ONCE(xpon->unregistering) || los ||
++		    reg == XPON_REGISTRATION_OPERATIONAL ||
++		    reg == XPON_REGISTRATION_EMERGENCY_STOP) {
++			mutex_unlock(&xpon->mode_lock);
++			goto again;
++		}
++
+ 		dev_warn(xpon->parent,
+ 			 "xpon%u: light but no registration for %u s (state %u), restarting the PON (restart %u)\n",
+-			 xpon->id, xpon->regwd_stuck_s, reg,
++			 xpon->id, xpon->regwd_limit_s, reg,
+ 			 xpon->regwd_restarts + 1);
+-		xpon->regwd_stuck_s = 0;
+ 		xpon->regwd_limit_s = min(xpon->regwd_limit_s * 2,
+ 					  (unsigned int)XPON_REGWD_MAX_S);
+ 		xpon->regwd_restarts++;
+ 
+-		mutex_lock(&xpon->mode_lock);
+-		if (xpon->hw_started && !READ_ONCE(xpon->unregistering)) {
+-			xpon_hw_stop_locked(xpon);
+-			if (xpon_hw_start_locked(xpon))
+-				dev_err(xpon->parent,
+-					"xpon%u: PON restart failed, leaving it to reconcile\n",
+-					xpon->id);
++		xpon_hw_stop_locked(xpon);
++		if (xpon_hw_start_locked(xpon)) {
++			dev_err(xpon->parent,
++				"xpon%u: PON restart failed, retrying every %u s\n",
++				xpon->id, XPON_REGWD_POLL_S);
++			xpon->regwd_retry = true;
+ 		}
+ 		mutex_unlock(&xpon->mode_lock);
+ 
+@@ -1056,6 +1074,7 @@ static void xpon_regwd_work(struct work_struct *work)
+ 				 XPON_EVENT_REGISTRATION | XPON_EVENT_CARRIER);
+ 	}
+ 
++again:
+ 	if (!READ_ONCE(xpon->unregistering))
+ 		schedule_delayed_work(&xpon->regwd_work,
+ 				      XPON_REGWD_POLL_S * HZ);
+@@ -1235,9 +1254,10 @@ void xpon_device_unregister(struct xpon_device *xpon)
+ 	xpon->registered = false;
+ 	mutex_unlock(&xpon_list_lock);
+ 
++	/* first, as it queues reconcile_work */
++	cancel_delayed_work_sync(&xpon->regwd_work);
+ 	cancel_work_sync(&xpon->reconcile_work);
+ 	cancel_work_sync(&xpon->dying_gasp_work);
+-	cancel_delayed_work_sync(&xpon->regwd_work);
+ 
+ 	if (xpon->phy_sub) {
+ 		xpon_phy_unsubscribe(xpon->phy_sub);
+diff --git a/net/xpon/internal.h b/net/xpon/internal.h
+index e028e369dd..cafb9d5f58 100644
+--- a/net/xpon/internal.h
++++ b/net/xpon/internal.h
+@@ -241,6 +241,7 @@ struct xpon_device {
+ 	unsigned int regwd_stuck_s;
+ 	unsigned int regwd_limit_s;
+ 	u32 regwd_restarts;
++	bool regwd_retry;	/* a restart failed to start again */
+ 
+ 	/* LEDs */
+ 	struct led_classdev *pon_led;
