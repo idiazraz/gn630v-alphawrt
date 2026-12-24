@@ -36,6 +36,11 @@
 #                   "device" (its netdev, which usbwan uses), "kind"
 #                   (iphone|android|usb), "product"; "supported" when the
 #                   image has a USB tethering driver
+#   ddns_status     the Simple UI's dynamic DNS name: provider, name, whether a
+#                   secret is saved (never the secret), the address the name
+#                   has, the last update and what is wrong, as a code
+#   ddns_set        {enabled, provider, name, zone, username, secret}: an empty
+#                   secret keeps the saved one; enabled false only switches off
 
 . /lib/functions.sh
 . /usr/share/libubox/jshn.sh
@@ -355,9 +360,200 @@ tether() {
 	json_dump
 }
 
+# Dynamic DNS through ddns-scripts, in a section of our own ("alphawrt"): the
+# ones made in Advanced settings stay as they are.
+ddns_files() {
+	local run=$(uci -q get ddns.global.ddns_rundir) log=$(uci -q get ddns.global.ddns_logdir)
+	run=${run:-/var/run/ddns}/alphawrt
+	ddns_upd=$run.update ddns_ip=$run.ip ddns_log=${log:-/var/log/ddns}/alphawrt.log
+}
+
+# what went wrong last, from ddns-scripts' log: one of the codes below, or
+# nothing. Dynu's answer is only in the log: ddns-scripts takes any for a success.
+ddns_error() {
+	[ -f "$ddns_log" ] && awk '
+		/ started at / { e = ""; bad = 0 }
+		/DDNS Provider answered:/ {
+			a = tolower($0); sub(/.*provider answered:[ \t]*/, "", a)
+			if (a == "" && (getline a) > 0) a = tolower(a)
+			if (a ~ /^(ok|good|nochg)/) e = ""
+			else if (a ~ /^(ko|badauth)/) e = "auth"
+			else if (a ~ /^(nohost|notfqdn|numhost|!yours)/) e = "name"
+			else e = "provider"
+			bad = e != ""
+		}
+		/pdate successful/ && !bad { e = "" }
+		/Registered IP .* detected via provider API/ { e = "" }
+		# without a first look at the name it never sends an update
+		/Get registered.public IP .* failed - retry/ { e = "lookup" }
+		/Registered IP .* detected/ && e == "lookup" { e = "" }
+		/CloudFlare reported an error/ { e = "auth" }
+		/Could not detect .zone id/ { e = "zone" }
+		/Could not detect .record id/ { e = "record" }
+		/cURL Error/ { e = "net" }
+		/No or private or invalid IP/ { e = "private" }
+		/Retrying IP detection/ { e = "noaddr" }
+		/ - TERMINATE/ { e = "stopped" }
+		END { print e }' "$ddns_log"
+}
+
+ddns_status() {
+	local service domain name zone username enabled=0 err last up ip ddns_upd ddns_ip ddns_log
+
+	json_init
+	if [ ! -x /usr/lib/ddns/dynamic_dns_updater.sh ]; then
+		json_add_boolean installed 0
+		json_dump
+		return
+	fi
+	json_add_boolean installed 1
+	json_add_boolean cloudflare "$([ -f /usr/share/ddns/default/cloudflare.com-v4.json ] && echo 1 || echo 0)"
+	service=$(uci -q get ddns.alphawrt.service_name)
+	domain=$(uci -q get ddns.alphawrt.domain)
+	name=$(uci -q get ddns.alphawrt.lookup_host)
+	case "$service" in
+	duckdns.org) json_add_string provider duckdns ;;
+	dynu.com)
+		json_add_string provider dynu
+		username=$(uci -q get ddns.alphawrt.username)
+		;;
+	cloudflare.com-v4)
+		json_add_string provider cloudflare
+		zone=${domain#*@}
+		;;
+	esac
+	json_add_string name "$name"
+	json_add_string zone "$zone"
+	json_add_string username "$username"
+	json_add_boolean secret "$([ -n "$(uci -q get ddns.alphawrt.password)" ] && echo 1 || echo 0)"
+	[ "$(uci -q get ddns.alphawrt.enabled)" = 1 ] && enabled=1
+	json_add_boolean enabled $enabled
+	if [ $enabled = 1 ]; then
+		ddns_files
+		err=$(ddns_error)
+		json_add_string error "$err"
+		ip=$(head -n 1 "$ddns_ip" 2>/dev/null)
+		case "$ip" in *[!0-9.]*) ;; *) json_add_string address "$ip" ;; esac
+		# the uptime at the last update; with Dynu a refused one counts too
+		last=$(head -n 1 "$ddns_upd" 2>/dev/null)
+		case "$service$err" in dynu.com?*) last= ;; esac
+		case "$last" in
+		''|*[!0-9]*) ;;
+		*)
+			read -r up _ < /proc/uptime
+			[ "$last" -le "${up%%.*}" ] && json_add_int last $(( ${up%%.*} - last ))
+			;;
+		esac
+	fi
+	json_dump
+}
+
+# a full host name in lower case, such as home.example.com
+ddns_name_ok() {
+	case "$1" in
+	''|*[!a-z0-9.-]*|.*|*.|*..*|-*|*-|*.-*|*-.*) return 1 ;;
+	*.*) ;;
+	*) return 1 ;;
+	esac
+	case "${1##*.}" in *[a-z]*) ;; *) return 1 ;; esac
+	[ ${#1} -le 253 ] && ! echo "$1" | grep -qE '[^.]{64}'
+}
+
+ddns_reply() {
+	json_init
+	json_add_boolean ok "$([ -z "$1" ] && echo 1 || echo 0)"
+	[ -n "$1" ] && json_add_string error "$1"
+	json_dump
+}
+
+# ddns-scripts puts these values in shell commands and web addresses: nothing
+# goes in that hasn't been checked here
+ddns_set() {
+	local input enabled provider name zone username secret service domain api=0 v ddns_upd ddns_ip ddns_log
+
+	read -r input
+	json_load "$input" 2>/dev/null || { ddns_reply "The box didn’t understand the request."; return; }
+	json_get_vars enabled provider name zone username secret
+	[ -x /usr/lib/ddns/dynamic_dns_updater.sh ] || { ddns_reply "Dynamic DNS isn’t in this build."; return; }
+	case "$enabled" in
+	1) ;;
+	0)
+		if [ -n "$(uci -q get ddns.alphawrt)" ]; then
+			uci -q set ddns.alphawrt.enabled=0 && uci -q commit ddns ||
+				{ uci -q revert ddns; ddns_reply "The box couldn’t save the settings."; return; }
+			/etc/init.d/ddns stop alphawrt >/dev/null 2>&1
+		fi
+		ddns_reply
+		return
+		;;
+	*) ddns_reply "The box didn’t understand the request."; return ;;
+	esac
+
+	ddns_name_ok "$name" || { ddns_reply "Enter the full name, such as home.example.com."; return; }
+	case "$provider" in
+	duckdns)
+		service=duckdns.org domain=${name%.duckdns.org} username=
+		case "$name" in
+		*.*.duckdns.org) domain= ;;
+		*.duckdns.org) ;;
+		*) domain= ;;
+		esac
+		[ -n "$domain" ] || { ddns_reply "A DuckDNS name looks like myhome.duckdns.org."; return; }
+		;;
+	dynu)
+		service=dynu.com domain=$name
+		case "$username" in
+		''|*[!A-Za-z0-9._@+-]*) ddns_reply "Enter your Dynu username."; return ;;
+		esac
+		;;
+	cloudflare)
+		service=cloudflare.com-v4 username=Bearer api=1
+		ddns_name_ok "$zone" || { ddns_reply "Enter your domain at Cloudflare, such as example.com."; return; }
+		case "$name" in
+		"$zone") domain=$zone ;;
+		*."$zone") domain=${name%."$zone"}@$zone ;;
+		*) ddns_reply "The name must be in the domain $zone."; return ;;
+		esac
+		;;
+	*) ddns_reply "Choose a provider."; return ;;
+	esac
+	[ -f "/usr/share/ddns/default/$service.json" ] || { ddns_reply "This provider isn’t in this build."; return; }
+
+	# a saved secret is for its own provider: never send it to another
+	[ -z "$secret" ] && [ "$(uci -q get ddns.alphawrt.service_name)" = "$service" ] && secret=$(uci -q get ddns.alphawrt.password)
+	[ -n "$secret" ] || { ddns_reply "Enter the token or password from your provider."; return; }
+	case "$provider:$secret" in
+	dynu:*[\'\"\\\`]*) v=1 ;;
+	dynu:*) v=$(printf %s "$secret" | LC_ALL=C tr -d '!-~' | wc -c) ;;
+	*:*[!A-Za-z0-9_-]*) v=1 ;;
+	*) v=0 ;;
+	esac
+	[ "$v" -eq 0 ] && [ ${#secret} -le 128 ] ||
+		{ ddns_reply "The token or password has characters that can’t be used here: spaces, quotes, backslashes or accents."; return; }
+
+	[ -f /etc/config/ddns ] || touch /etc/config/ddns
+	uci -q set ddns.alphawrt=service
+	for v in "service_name=$service" "lookup_host=$name" "domain=$domain" "username=$username" "password=$secret" \
+		use_https=1 cacert=/etc/ssl/certs/ca-certificates.crt "use_api_check=$api" \
+		interface=wan ip_source=network ip_network=wan use_ipv6=0 enabled=1; do
+		uci -q set "ddns.alphawrt.$v" || { uci -q revert ddns; ddns_reply "The box couldn’t save the settings."; return; }
+	done
+	uci -q commit ddns || { uci -q revert ddns; ddns_reply "The box couldn’t save the settings."; return; }
+
+	/etc/init.d/ddns enabled || /etc/init.d/ddns enable
+	/etc/init.d/ddns stop alphawrt >/dev/null 2>&1
+	# the old updater still writes its log as it ends
+	sleep 1
+	ddns_files
+	rm -f "$ddns_upd" "$ddns_ip" "$ddns_log"
+	/etc/init.d/ddns start alphawrt >/dev/null 2>&1
+	ddns_reply
+}
+
 case "$1" in
 list)
 	echo '{ "presets": {}, "stock_identity": {}, "stock_wan": {}, "banks": {}, "set_bank": { "bank": "a" }, "wan_mode": {}, "set_wan_mode": { "mode": "fibre" }, "pon_info": {}, "line": {}, "cpu": {}, "tether": {}, "hb_clients": {}, "hb_apply": {},
+		"ddns_status": {}, "ddns_set": { "enabled": true, "provider": "", "name": "", "zone": "", "username": "", "secret": "" },
 		"set_identity": { "serial": "", "password": "", "equipment_id": "", "hardware_version": "",
 			"software_version_0": "", "software_version_1": "", "omcc_version": "",
 			"traffic_management_option": "", "olt_profile": "" } }'
@@ -380,7 +576,7 @@ call)
 	set_bank)
 		set_bank
 		;;
-	pon_info|set_identity|line|cpu|wan_mode|set_wan_mode|tether|hb_clients|hb_apply)
+	pon_info|set_identity|line|cpu|wan_mode|set_wan_mode|tether|hb_clients|hb_apply|ddns_status|ddns_set)
 		$2
 		;;
 	esac

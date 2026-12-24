@@ -16,7 +16,8 @@
 					"line",
 					"cpu",
 					"tether",
-					"hb_clients"
+					"hb_clients",
+					"ddns_status"
 				],
 				"iwinfo": [
 					"assoclist",
@@ -182,7 +183,8 @@
 					"set_bank",
 					"set_wan_mode",
 					"set_identity",
-					"hb_apply"
+					"hb_apply",
+					"ddns_set"
 				],
 				"alphawrt.wifi": [
 					"guest_setup"

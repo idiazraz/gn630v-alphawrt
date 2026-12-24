@@ -157,6 +157,10 @@ export const ipOk = ip => {
 	try { return ip4Ok(ip) || (/^[0-9a-f:]+$/i.test(ip) && !!new URL(`http://[${ip}]/`)); }
 	catch (e) { return false; }
 };
+/* a full host name in lower case (home.example.com), as ddns_name_ok in the box's backend reads it */
+export const hostOk = n => n.length < 254 && /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?=[^.]*[a-z])[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(n);
+/* what the box says about its dynamic DNS name; null on a build without ddns-scripts */
+export const ddnsStatus = () => maybe('alphawrt', 'ddns_status', {}, null).then(st => st?.installed ? st : null);
 /* the other device this address is already kept for, if any */
 export const keptFor = (ip, mac) => uci.sections('dhcp', 'host').find(s => s.ip == ip && !list(s.mac).some(m => m.toUpperCase() == mac));
 

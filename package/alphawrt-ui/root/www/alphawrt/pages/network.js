@@ -3,18 +3,36 @@
 // Copyright (C) 2026 Boztekno
 /*
  * Network: everything about the home network in one place. This box's
- * address and the DHCP range, where names are looked up (DNS), local names
- * IPv6, local names and port forwards. Moved here from Devices, System and
+ * address and the DHCP range, where names are looked up (DNS), IPv6, local
+ * names, port forwards and a dynamic DNS name. Moved here from Devices, System and
  * Home lab.
  */
 import { h, icon, card, badge, field, choice, toggle, modal, busy, toast, redraw, fmtTime, more } from '../lib/ui.js';
-import { uci, list, call, maybe, hintName, natted, routerInFront, ip4Ok, ipOk, keptFor } from '../lib/rpc.js';
+import { uci, list, call, maybe, hintName, natted, routerInFront, ip4Ok, ipOk, keptFor, hostOk, ddnsStatus } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 
 const net3 = ip => ip.split('.').slice(0, 3).join('.');
 const DNS = [ [ 'encrypted', 'Encrypted (recommended)' ], [ 'isp', 'Internet provider’s (e.g. TM Unifi)' ], [ 'custom', 'Other servers' ] ];
 const ROUTER_ONLY = () => h('p', { class: 'text-sm opacity-70' }, 'Only in router mode. In bridge mode your own router does this.');
 const PROTO = [ [ 'tcp', 'TCP' ], [ 'udp', 'UDP' ], [ 'tcp udp', 'TCP and UDP' ] ];
+/* dynamic DNS: [ label, what to type, what the secret is called ] */
+const DDNS = {
+	duckdns: [ 'DuckDNS (free)', 'Log in at duckdns.org, add a name there and copy your token.', 'token' ],
+	dynu: [ 'Dynu (free)', 'Add a name at dynu.com under DDNS Services. The password can be your account’s, or the IP update password from its control panel.', 'password' ],
+	cloudflare: [ 'Cloudflare (your own domain)', 'Add an A record for the name first, set to “DNS only”. Then create an API token that can edit the DNS of this domain.', 'token' ]
+};
+const DDNS_ERROR = {
+	auth: 'The provider refused the update. Check the name and the token or password.',
+	name: 'The provider doesn’t know this name. Add it on the provider’s site first, and check the spelling.',
+	lookup: 'The box can’t look this name up. Check the spelling, and that the name exists at the provider. It tries again by itself.',
+	zone: 'Cloudflare doesn’t find this domain with your token. Check the domain, and that the token may edit its DNS.',
+	record: 'Cloudflare has no A record for this name. Add one there, set to “DNS only”.',
+	provider: 'The provider answered with an error. The box tries again by itself.',
+	net: 'The box couldn’t reach the provider. It tries again by itself.',
+	private: 'Your internet provider didn’t give this box a public address, so the name wasn’t updated.',
+	noaddr: 'The box has no internet address yet. The name is updated when it gets one.',
+	stopped: 'The updates stopped. The log is in Advanced settings, under Services, Dynamic DNS.'
+};
 /* an address field that offers the devices the box has seen on its LAN */
 const deviceField = (label, devs, o) => {
 	const f = field(label, o);
@@ -32,8 +50,10 @@ export default {
 		const bridge = uci.get('alphawrt', 'setup', 'mode') == 'bridge';
 		const ifaces = bridge ? [] : (await maybe('network.interface', 'dump')).interface || [];
 		const flood = bridge ? null : await maybe('alphawrt-synproxy', 'status', {}, null);
+		const ddns = bridge ? null : await ddnsStatus();
 		const share = bridge ? null : await maybe('alphawrt-antitether', 'status', {}, null);
 		const hints = share?.sharers?.length ? await maybe('luci-rpc', 'getHostHints') : {};
+		const wanIp = ifaces.find(i => i.interface == 'wan')?.['ipv4-address']?.[0]?.address;
 		const fold = more('network');
 		fold.body.append(...[ this.ipv6(bridge, ifaces), this.names(bridge), this.sharing(share, hints) ].filter(Boolean));
 		main.append(h('h1', { class: 'text-2xl font-bold' }, 'Network'),
@@ -41,7 +61,8 @@ export default {
 				this.lan(),
 				this.login(bridge),
 				this.dns(),
-				this.forwards(bridge, flood, ifaces.find(i => i.interface == 'wan')?.['ipv4-address']?.[0]?.address)),
+				this.forwards(bridge, flood, wanIp),
+				this.ddns(ddns, wanIp) || ''),
 			fold.body.children.length ? fold : '');
 	},
 
@@ -276,6 +297,86 @@ export default {
 			this.listOf(fwds, r => `${r.name || 'Forward'}`, r => `${(list(r.proto).join('+') || 'tcp+udp').toUpperCase()} ${r.src_dport} → ${r.dest_ip}:${r.dest_port || r.src_dport}`, 'firewall', 'port forward'),
 			h('div', { class: 'card-actions justify-end' }, h('button', { class: 'btn btn-sm btn-primary', onclick: add }, 'Add')),
 			this.flood(flood)));
+	},
+
+	/*
+	 * A name that follows the public address (ddns-scripts, in a section of
+	 * our own). Saved by the box's backend and not as uci changes from here,
+	 * so the token never comes back to the browser. Hidden in bridge mode, on
+	 * a mesh access point and on builds without ddns-scripts.
+	 */
+	ddns(st, wanIp) {
+		const mode = uci.get('alphawrt', 'setup', 'mode');
+		if (!st || mode == 'ap') return null;
+		const on = toggle('Use a dynamic name', st.enabled, 'A name such as myhome.duckdns.org that keeps leading to your home when your public address changes.');
+		const prov = choice('Provider', Object.entries(DDNS).filter(([ k ]) => k != 'cloudflare' || st.cloudflare).map(([ k, [ l ] ]) => [ k, l ]), st.provider || 'duckdns');
+		const how = h('p', { class: 'text-sm opacity-70 mt-1' });
+		const zone = field('Your domain at Cloudflare', { value: st.zone, placeholder: 'example.com' });
+		const name = field('Name', { value: st.name }), user = field('Dynu username', { value: st.username });
+		const secret = field('Token or password', { password: true, autocomplete: 'new-password', maxlength: 128 });
+		const form = h('div', {}, prov, how, zone, name, user, secret);
+		const kept = () => st.secret && prov.input.value == st.provider;
+		const show = () => {
+			const p = prov.input.value;
+			form.classList.toggle('hidden', !on.input.checked);
+			zone.classList.toggle('hidden', p != 'cloudflare');
+			user.classList.toggle('hidden', p != 'dynu');
+			how.textContent = DDNS[p][1];
+			name.input.placeholder = { duckdns: 'myhome.duckdns.org', dynu: 'myhome.dynu.net', cloudflare: 'home.example.com' }[p];
+			secret.input.placeholder = kept() ? 'Saved. Leave empty to keep it.' : '';
+		};
+		on.input.addEventListener('change', show);
+		prov.input.addEventListener('change', show);
+		show();
+
+		const go = async ev => {
+			const provider = prov.input.value, what = DDNS[provider][2], enabled = on.input.checked, clean = f => f.input.value.trim().toLowerCase();
+			let host = clean(name);
+			if (provider == 'duckdns' && /^[a-z0-9-]+$/.test(host)) host += '.duckdns.org';
+			const z = clean(zone), u = user.input.value.trim(), key = secret.input.value.trim();
+			if (enabled) {
+				if (provider == 'cloudflare' && !hostOk(z)) return toast('warn', 'Enter your domain at Cloudflare, such as example.com.');
+				if (!hostOk(host)) return toast('warn', `Enter the full name, such as ${name.input.placeholder}.`);
+				if (provider == 'duckdns' && !/^[^.]+\.duckdns\.org$/.test(host)) return toast('warn', 'A DuckDNS name looks like myhome.duckdns.org.');
+				if (provider == 'cloudflare' && host != z && !host.endsWith(`.${z}`)) return toast('warn', `The name must be in the domain ${z}.`);
+				if (provider == 'dynu' && !/^[\w.@+-]+$/.test(u)) return toast('warn', 'Enter your Dynu username.');
+				if (!key && !kept()) return toast('warn', `Enter the ${what} from your provider.`);
+				if (key && !(provider == 'dynu' ? /^[!-~]+$/.test(key) && !/['"\\`]/.test(key) : /^[\w-]+$/.test(key)))
+					return toast('warn', `The ${what} has characters that can’t be used here: spaces, quotes, backslashes or accents.`);
+			}
+			ev.target.disabled = true;
+			const r = await call('alphawrt', 'ddns_set', enabled ? { enabled, provider, name: host, zone: z, username: u, secret: key } : { enabled }).catch(e => ({ error: e.message }));
+			ev.target.disabled = false;
+			if (r.error) return toast('bad', r.error);
+			/* the devices' codes hold the address they connect to */
+			const codes = (enabled != st.enabled || enabled && host != st.name) && uci.sections('network', 'wireguard_wg0').length;
+			toast('ok', `${enabled ? 'Dynamic name saved.' : 'Dynamic name switched off.'}${codes ? ' Scan the codes of your VPN devices again.' : ''}`);
+			redraw();
+		};
+
+		const mark = h('span', {}), now = h('div', { class: 'space-y-2 text-sm', role: 'status' });
+		const state = s => {
+			mark.replaceChildren(!s.enabled ? badge('off', 'Off') : s.error ? badge('warn', 'Not updated') : s.last != null ? badge('ok', 'On') : badge('off', 'Waiting'));
+			now.replaceChildren(...(!s.enabled ? [] : [
+				h('p', {}, h('b', {}, s.name), s.last != null ? `: last updated ${s.last < 60 ? 'just now' : `${fmtTime(s.last)} ago`}.` : s.error ? '' : ': sending the first update…'),
+				/* the CGNAT note below says this better */
+				s.error && !(s.error == 'private' && natted(wanIp)) && h('p', {}, DDNS_ERROR[s.error] || 'The update failed.'),
+				wanIp && !natted(wanIp) && s.address && s.address != wanIp && h('p', { class: 'opacity-70' }, `The name still leads to ${s.address}, and your address is ${wanIp}. A change can take ten minutes or more to show.`)
+			].filter(Boolean)));
+			/* the first update takes some seconds: ask again until it's there */
+			if (s.enabled && s.last == null)
+				setTimeout(async () => { if (now.isConnected) state(await ddnsStatus().catch(() => null) || s); }, 5000);
+		};
+		state(st);
+
+		return card('globe', 'Dynamic DNS', mark, h('div', { class: 'space-y-3' },
+			now,
+			wanIp && natted(wanIp) && h('div', { role: 'status', class: 'alert alert-soft alert-warning text-sm' }, icon('warn'),
+				routerInFront(wanIp) ? `Another router is in front of this box and gave it ${wanIp}. A name won’t make this box reachable: set up dynamic DNS on that router.`
+				: `A name won’t make this box reachable: your provider gave it ${wanIp}, which can’t be reached from the internet (CGNAT). Ask your provider for a public IP address.`),
+			mode == 'halfbridge' && h('p', { class: 'text-sm opacity-70' }, 'Half-bridge mode: your own router has the public address, so the name leads to that router.'),
+			on, form,
+			h('div', { class: 'card-actions justify-end' }, h('button', { class: 'btn btn-primary btn-sm', onclick: go }, 'Save'))));
 	},
 
 	/*

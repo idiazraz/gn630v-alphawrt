@@ -14,7 +14,7 @@ Everything here is off until you turn it on, except the time server for your dev
 | Static leases, local names (`nas.lan`) | no (the customer's router does DHCP and DNS) | yes | no |
 | Port forwards, UPnP/NAT-PMP | no | yes | **yes** |
 | NTP server for the LAN | no | yes | no |
-| DDNS (Advanced → Services → Dynamic DNS) | no | yes | for an A record; an AAAA record works behind CGNAT |
+| Dynamic DNS (Network page; more providers and IPv6 in Advanced → Services → Dynamic DNS) | no | yes | for an A record; an AAAA record works behind CGNAT |
 | WireGuard site-to-site (Advanced → Network → Interfaces) | no | yes | for incoming peers only |
 
 In bridge mode the box has no route to the Internet. Its own clock isn't synced, and it can't reach DDNS, NTP or a WireGuard peer.

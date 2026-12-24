@@ -7,7 +7,7 @@
  * rpcd object "tailscale"; the GN630V's flash is too small for it).
  */
 import { h, icon, badge, alert, card, rows, field, modal, toast, copyText, redraw } from '../lib/ui.js';
-import { call, maybe, uci, list, natted, routerInFront } from '../lib/rpc.js';
+import { call, maybe, uci, list, natted, routerInFront, ddnsStatus } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 import { qrSvg } from '../lib/qr.js';
 
@@ -66,6 +66,7 @@ export default {
 			return;
 		}
 
+		const ddns = await ddnsStatus();
 		const tick = async () => {
 			await uci.load('network', 'firewall', 'alphawrt');
 			/* the WAN address comes from the dump: network.interface.wan isn't in the ACL and sent the page to login (issue 0021) */
@@ -78,10 +79,14 @@ export default {
 			const wg = uci.get('network', 'wg0');
 			const mode = uci.get('alphawrt', 'setup', 'mode') || 'bridge', isBridge = mode == 'bridge';
 
-			/* the endpoint: the WAN address when it's public, else the address this page was opened on */
+			/* the endpoint: the dynamic DNS name when it's on and works, else the WAN address when it's public, else the
+			 * address this page was opened on. No connection for a moment (net, noaddr) doesn't make it a wrong name */
 			const wanIp = ifDump?.interface?.find(i => i.interface == 'wan')?.['ipv4-address']?.[0]?.address;
 			let epHost = location.hostname;
-			if (wanIp && !natted(wanIp) && mode != 'halfbridge') epHost = wanIp;
+			const named = ddns?.enabled && ddns.name && [ '', 'net', 'noaddr' ].includes(ddns.error || '')
+				&& !isBridge && mode != 'halfbridge' && !(wanIp && natted(wanIp));
+			if (named) epHost = ddns.name;
+			else if (wanIp && !natted(wanIp) && mode != 'halfbridge') epHost = wanIp;
 			const listenPort = wg?.listen_port || '51820';
 			const endpoint = `${epHost}:${listenPort}`;
 
@@ -101,7 +106,7 @@ export default {
 					`To reach this VPN from outside your home, forward ${listenPort} UDP on that router to ${wanIp}.`)),
 				!isBridge && mode != 'halfbridge' && wanIp && natted(wanIp) && !routerInFront(wanIp) && h('div', { class: 'lg:col-span-2' }, alert('warn', 'This VPN can’t be reached from outside your home',
 					`Your provider gave this box ${wanIp}, an address that isn’t reachable from the internet (CGNAT). Ask your provider for a public IP address${ts?.status && ts.status != 'not_installed' ? ', or use Tailscale below, which works without one' : ''}.`)),
-				...(wg ? [ this.serverCard(wg, serverPub, endpoint), this.peersCard(serverPub, endpoint, instances?.wg0?.peers || []) ] : [ this.setupCard() ]),
+				...(wg ? [ this.serverCard(wg, serverPub, endpoint), this.peersCard(serverPub, endpoint, instances?.wg0?.peers || [], named) ] : [ this.setupCard() ]),
 				ts?.status && ts.status != 'not_installed' && this.tailscaleCard(ts)
 			].filter(Boolean));
 		};
@@ -129,7 +134,7 @@ export default {
 		]));
 	},
 
-	peersCard(serverPub, endpoint, livePeers) {
+	peersCard(serverPub, endpoint, livePeers, named) {
 		const peers = uci.sections('network', 'wireguard_wg0');
 		const live = Object.fromEntries(livePeers.filter(p => p.public_key).map(p => [ p.public_key, p ]));
 		const add = h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => this.addPeer(serverPub, endpoint) }, icon('plus', 'size-4'), 'Add device');
@@ -150,6 +155,7 @@ export default {
 						h('button', { type: 'button', class: 'btn btn-ghost btn-sm btn-square text-error', 'aria-label': 'Remove device', title: 'Remove device',
 							onclick: () => this.removePeer(p['.name'], p.description || 'Device') }, icon('trash', 'size-4')));
 				})),
+			named && peers.length > 0 && h('p', { class: 'text-sm opacity-70' }, 'New codes use your dynamic name. A device added before you set it up still has the old address: show its code and scan it again.'),
 			h('div', { class: 'card-actions justify-end' }, add)));
 	},
 
