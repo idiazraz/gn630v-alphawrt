@@ -184,7 +184,8 @@ chmod +x /t/alphawrt-*; PATH=/w/b:$PATH; mkdir -p /t/etc; cat /w/old > /t/etc/ev
 sh /t/alphawrt-linemon 2>/dev/null
 wc -l < /t/run/line.hist > /t/hist; cp /t/leds /t/leds1
 sh /t/alphawrt-linemon 2>/dev/null	# restarted by procd: must not report the same driver lines again
-cat /t/etc/events.log; echo ==; cat /t/leds1; echo ==; cat /t/calls; echo ==; cat /t/hist; echo ==; grep -c '^/t/etc/events.log$' /t/synced
+cat /t/etc/events.log; echo ==; cat /t/leds1; echo ==; cat /t/calls; echo ==; cat /t/hist; echo ==; grep -c '^/t/etc/events.log$' /t/synced; echo ==
+sed -n '/^json_lines()/,/^}/p' /usr-src/libexec/rpcd/alphawrt > /t/json; . /t/json; echo 'C:\\new \\" \\' >> /t/etc/events.log; json_lines /t/etc/events.log
 """
 
 
@@ -202,9 +203,13 @@ def main():
         out = subprocess.run(["docker", "run", "--rm", "--platform", "linux/amd64", "-v", f"{tmp}:/w:ro", "-v", f"{ROOT}:/usr-src:ro",
                               image, "sh", "/w/run.sh"], capture_output=True, text=True)
         os.chdir("/")
-    if out.stdout.count("==\n") != 4:
+    if out.stdout.count("==\n") != 5:
         sys.exit(f"the monitor did not run: {out.stdout[-500:]}{out.stderr[-500:]}")
-    events, leds, calls, history, synced = out.stdout.split("==\n")
+    events, leds, calls, history, synced, page = out.stdout.split("==\n")
+    try:    # as the pages get them; messages from the provider hold quotes and backslashes
+        page = [re.sub(r"^pass ", "", e).rstrip() for e in json.loads(f"[{page}]")]
+    except ValueError as e:
+        page = [str(e)]
     events = [re.sub(r"^pass ", "", e).rstrip() for e in events.splitlines()]
     changes = []
     for l in leds.splitlines():
@@ -214,7 +219,8 @@ def main():
     for what, got, want in (("events", events, [OLD] + EVENTS.splitlines()), ("LEDs", changes, LEDS.splitlines()),
                             ("fibre restarts", calls.splitlines(), ['call xpon.agent re_register {"device":0}']),
                             ("history lines", [history.strip()], [str((passes + 29) // 30)]),
-                            ("events put on the flash at once", [synced.strip()], [str(len(EVENTS.splitlines()))])):
+                            ("events put on the flash at once", [synced.strip()], [str(len(EVENTS.splitlines()))]),
+                            ("events for the pages", page, events + ['C:\\new \\" \\'])):
         if got == want:
             print(f"ok   {what} ({len(got)})")
             continue

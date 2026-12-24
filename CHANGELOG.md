@@ -23,6 +23,7 @@ How this file is kept:
 - A later run of Quick Setup no longer changes a Wi-Fi security type that was set in Advanced (WPA/WPA2 mixed, for an old device).
 - **ISP management (TR-069): changed settings are used at once.** A new server address, VLAN or login, or another provider in Quick Setup, only counted after a restart. So did a login the provider's side sent late. After an outage, the box now reports again as soon as that connection is back.
 - TR-069: a reply that breaks off no longer counts as a good check-in, and the pages refuse an address the box can't use.
+- **The Fibre page works after a refused internet login.** A quote or a backslash in the provider's answer (User "x" is already logged in) left the Fibre pages and Home's line check without counters, graphs and events, also after a restart.
 
 ## 0.7.1 (2026-12-24)
 

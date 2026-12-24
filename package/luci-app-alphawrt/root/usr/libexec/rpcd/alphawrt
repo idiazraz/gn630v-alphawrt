@@ -312,8 +312,9 @@ hb_apply() {
 	json_dump
 }
 
+# the lines of a file as JSON strings. A provider's login message can hold any character
 json_lines() {
-	[ -f "$1" ] && awk '{ gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); printf "%s\"%s\"", (NR > 1 ? "," : ""), $0 }' "$1"
+	[ -f "$1" ] && awk '{ gsub(/[\\"]/, "\\\\&"); gsub(/[[:cntrl:]]/, ""); printf "%s\"%s\"", (NR > 1 ? "," : ""), $0 }' "$1"
 }
 
 line() {
