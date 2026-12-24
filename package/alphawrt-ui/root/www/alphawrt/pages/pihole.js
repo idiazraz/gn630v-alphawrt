@@ -29,10 +29,25 @@ export default {
 			pi?.web_installed && h('a', { href: `${location.protocol}//${location.hostname}:${pi.admin_port || 8080}${pi.admin_path || '/admin/'}`,
 				target: '_blank', rel: 'noopener', class: 'btn btn-sm btn-outline btn-primary' }, 'Open Pi-hole admin', icon('external', 'size-4'))));
 		if (!pi) return main.append(h('p', { class: 'text-sm opacity-70' }, 'Pi-hole isn’t in this build.'));
-		main.append(h('div', { class: 'grid gap-4 lg:grid-cols-2 items-start' },
-			pi.enabled && pi.running ? this.today(stats) : null,
-			this.settings(pi, piPresets?.presets || [], st.mode == 'bridge')));
+		const today = h('div'), settings = this.settings(pi, piPresets?.presets || [], st.mode == 'bridge');
+		const draw = (p, s) => {
+			today.classList.toggle('hidden', !(p.enabled && p.running));
+			today.replaceChildren(p.enabled && p.running ? this.today(s) : '');
+		};
+		draw(pi, stats);
+		main.append(h('div', { class: 'grid gap-4 lg:grid-cols-2 items-start' }, today, settings));
+		/* saving and list updates go on in the background: keep the state, the
+		 * numbers and the pause buttons current, and leave the form alone */
+		return async () => {
+			const [ p, s ] = await Promise.all([ maybe('alphawrt-pihole', 'status', {}, null), maybe('alphawrt-pihole', 'stats', {}, null) ]);
+			if (!p) return;
+			draw(p, s);
+			settings.live?.(p);
+		};
 	},
+
+	/* when this page last saved with blocking on: Pi-hole takes a while to start */
+	saved: 0,
 
 	today(s) {
 		if (!s || s.error) return card('globe', 'Last 24 hours', null, h('p', { class: 'text-sm opacity-70' }, 'No numbers yet.'));
@@ -54,10 +69,11 @@ export default {
 		if (!pi.available)
 			return card('block', 'Ad blocking', badge('off', 'Not installed'), h('p', { class: 'text-sm opacity-70' }, 'Pi-hole isn’t in this build.'));
 
-		const badgeEl = pi.updating ? badge('warn', 'Updating lists…')
+		const badgeOf = pi => pi.updating ? badge('warn', 'Updating lists…')
 			: !pi.enabled ? badge('off', 'Off')
 			: pi.blocking == 'disabled' ? badge('warn', pi.timer ? `Paused (${fmtTime(pi.timer)})` : 'Paused')
 			: pi.blocking == 'enabled' ? badge('ok', 'Blocking')
+			: Date.now() - this.saved < 40000 ? badge('off', 'Starting…')
 			: badge('bad', 'Not running');
 
 		const presetOptions = presets.map(p => [ p.id, `${p.name} (${Number(p.domains).toLocaleString()} domains)` ]);
@@ -74,10 +90,10 @@ export default {
 			? field('Pi-hole admin password', { password: true, placeholder: 'at least 8 characters', hint: 'Required before enabling Pi-hole for the first time.' })
 			: field('Pi-hole admin password', { password: true, placeholder: 'Unchanged', hint: 'Leave blank to keep existing password.' });
 
-		let pauseCtl = null;
-		if (pi.enabled && pi.running) {
+		const pauseOf = pi => {
+			if (!pi.enabled || !pi.running) return '';
 			if (pi.blocking == 'enabled') {
-				pauseCtl = h('div', { class: 'flex flex-wrap items-center justify-between gap-2' },
+				return h('div', { class: 'flex flex-wrap items-center justify-between gap-2' },
 					h('span', { class: 'text-sm opacity-70' }, 'Pause blocking'),
 					h('div', { class: 'join' },
 						[ [ 5, '5 min' ], [ 15, '15 min' ], [ 60, '1 hour' ] ].map(([ m, lbl ]) =>
@@ -92,7 +108,7 @@ export default {
 								}
 							}, lbl))));
 			} else if (pi.blocking == 'disabled') {
-				pauseCtl = h('div', { class: 'flex flex-wrap items-center justify-between gap-2' },
+				return h('div', { class: 'flex flex-wrap items-center justify-between gap-2' },
 					h('span', { class: 'text-sm opacity-70' }, 'Blocking is paused'),
 					h('button', {
 						type: 'button',
@@ -105,13 +121,14 @@ export default {
 						}
 					}, 'Resume blocking'));
 			}
-		}
+			return '';
+		};
 
-		const statsRows = pi.enabled ? rows([
+		const statsOf = pi => pi.enabled ? rows([
 			pi.domains ? [ 'Domains blocked', Number(pi.domains).toLocaleString() ] : null,
 			pi.last_update ? [ 'Last updated', new Date(pi.last_update * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) ] : null,
 			pi.timer > 0 ? [ 'Pause timer', fmtTime(pi.timer) ] : null
-		]) : null;
+		]) : '';
 
 		const saveBtn = h('button', {
 			type: 'button',
@@ -139,8 +156,9 @@ export default {
 				if (gwField && newGw && newGw != gw) {
 					const ok = await save([ [ 'set', 'network', 'gnmgmt', { gateway: newGw } ] ], { what: 'Saving the gateway' }).catch(e => { toast('bad', e.message); return null; });
 					if (!ok) {
+						if (ok === false) toast('warn', 'The box didn’t confirm the change, so it was undone.');
 						saveBtn.disabled = false;
-						return ok === false && toast('warn', 'The box didn’t confirm the change, so it was undone.');
+						return;
 					}
 				}
 				const r = await call('alphawrt-pihole', 'set', pw ? { enabled, preset, tif, strict, password: pw } : { enabled, preset, tif, strict }).catch(e => ({ error: e.message }));
@@ -153,6 +171,7 @@ export default {
 					};
 					return toast('bad', msgs[r.error] || r.error);
 				}
+				this.saved = enabled ? Date.now() : 0;
 				toast('ok', 'Ad blocking settings saved. DNS restarts for a few seconds.');
 				redraw();
 			}
@@ -174,11 +193,21 @@ export default {
 			}
 		}, 'Update lists now');
 
-		return card('block', 'Ad blocking', badgeEl, h('div', { class: 'space-y-3' },
+		const badgeEl = h('span'), statsEl = h('div'), pauseEl = h('div');
+		const live = p => {
+			badgeEl.replaceChildren(badgeOf(p));
+			for (const [ box, c ] of [ [ statsEl, statsOf(p) ], [ pauseEl, pauseOf(p) ] ]) {
+				box.replaceChildren(c);
+				box.classList.toggle('hidden', !c);
+			}
+			updateBtn.disabled = !p.enabled || p.updating;
+		};
+		live(pi);
+		const el = card('block', 'Ad blocking', badgeEl, h('div', { class: 'space-y-3' },
 			h('div', { class: 'text-sm opacity-80' }, 'Network-wide ad and tracker blocking powered by Pi-hole and Hagezi lists.'),
 			bridge && !gw && h('div', { class: 'text-sm opacity-70' }, 'Bridge mode: set your router’s DNS server to this box (192.168.100.1) and give this box your router’s address below.'),
-			statsRows,
-			pauseCtl,
+			statsEl,
+			pauseEl,
 			h('div', { class: 'space-y-2 pt-2 border-t border-base-300' },
 				enTog,
 				presetSel,
@@ -189,6 +218,8 @@ export default {
 			h('div', { class: 'flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-base-300' },
 				updateBtn,
 				saveBtn)));
+		el.live = live;
+		return el;
 	},
 
 };
