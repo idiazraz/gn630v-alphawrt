@@ -584,6 +584,7 @@ function networkOps() {
 	const hbZone = uci.sections('firewall', 'zone').find(z => z.name == 'halfbridge'), wanZone = uci.sections('firewall', 'zone').find(z => z.name == 'wan');
 	const hbRules = [ ...uci.sections('firewall', 'forwarding').filter(f => f.src == 'halfbridge' && f.dest == 'wan'),
 		...uci.sections('firewall', 'rule').filter(r => r.src == 'wan' && r.dest == 'halfbridge') ];
+	const HB_LAN6 = { ip6assign: '64', ip6hint: '3' }, lan6 = uci.get('network', 'lan') || {};
 	/* leaving half-bridge, bridge mode included: drop its port, zone and rules */
 	if (d.mode != 'halfbridge') {
 		if (has('halfbridge')) ops.push([ 'remove', 'network', 'halfbridge' ]);
@@ -592,6 +593,8 @@ function networkOps() {
 		for (const x of hbRules) ops.push([ 'remove', 'firewall', x['.name'] ]);
 		if (hbZone && wanZone) ops.push([ 'set', 'firewall', wanZone['.name'], { masq: '1' } ]);
 		if (String(uci.get('network', 'lan', 'ip6class')) == 'local') ops.push([ 'unset', 'network', 'lan', 'ip6class' ]);
+		if (has('halfbridge') && lan6.ip6assign == HB_LAN6.ip6assign && lan6.ip6hint == HB_LAN6.ip6hint)
+			ops.push([ 'set', 'network', 'lan', { ip6assign: '60' } ], [ 'unset', 'network', 'lan', 'ip6hint' ]);
 	}
 	/* bridge mode puts 192.168.100.1 on br-wan (gnmgmt): any other interface
 	 * with it (a second LAN-side management address) is off meanwhile */
@@ -647,15 +650,19 @@ function networkOps() {
 	/* half-bridge: the router's port. 32-alphawrt-halfbridge gives it the PPPoE
 	 * address over DHCP and SNATs the box's own traffic, so the wan zone's
 	 * masquerade is off. IPv6: odhcpd delegates to the router (DHCPv6-PD) from
-	 * the port's own prefix only, so the port takes half of a /56, and all of
-	 * a /60 or /64: the router comes before this box's own LAN. It may have a
-	 * /60 of that (odhcpd stops at /62), and of the ISP's prefix only, not of the
-	 * box's private one. With a short lease, as for IPv4, a router that didn't
-	 * see its port restart (a switch in between) asks again soon.
+	 * the port's own prefix only, so the port asks for half of a /56. netifd
+	 * gives out what has a hint first, HB_LAN6: one /64 for this box's own LAN.
+	 * That leaves the port a /61 of a /60, or a /63 of a /62. A /64 has no
+	 * subnet 3: all of it is the port's, the router comes before this box's LAN.
+	 * The router may have a /60 of the port's part (odhcpd stops at /62), of the
+	 * ISP's prefix only, not of the box's private one. With a short lease, as for
+	 * IPv4, a router that didn't see its port restart (a switch in between) asks
+	 * again soon.
 	 * 98_alphawrt_halfbridge_ipv6 has the same values. */
 	if (d.mode == 'halfbridge') {
 		setOrAdd('network', 'halfbridge', 'interface', { proto: 'static', device: d.port, ip6assign: '57' });
 		setOrAdd('dhcp', 'halfbridge', 'dhcp', { interface: 'halfbridge', dhcpv4: 'disabled', dhcpv6: 'server', dhcpv6_pd_min_len: '60', prefix_filter: '2000::/3', leasetime: '10m', ra: 'server' });
+		if (LAN_PORTS.length > 1 && lan6.ip6assign == '60' && !lan6.ip6hint) ops.push([ 'set', 'network', 'lan', HB_LAN6 ]);
 		const zv = { name: 'halfbridge', network: [ 'halfbridge' ], input: 'ACCEPT', output: 'ACCEPT', forward: 'REJECT' };
 		ops.push(hbZone ? [ 'set', 'firewall', hbZone['.name'], zv ] : [ 'add', 'firewall', 'zone', zv ]);
 		if (!hbRules.length) {

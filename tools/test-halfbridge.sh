@@ -9,7 +9,7 @@
 #   tools/test-halfbridge.sh outage   one part, see PARTS
 # The 30 s outage timer is cut to 6 s here.
 set -u
-PARTS="lease outage redial first boot login ipv6 on off port"
+PARTS="lease outage redial first boot login ipv6 on off port sizes"
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 IMG=alphawrt-hb-lab
 # the native image: emulated, the parts take twice as long
@@ -136,6 +136,7 @@ update() { for f in /etc/update-*; do sh $f; done; }
 hb_off() {
 	uci delete network.halfbridge; uci delete dhcp.halfbridge
 	uci -q delete network.@device[0].ports; uci set network.@device[0].ports="lan1 lan2 lan3"
+	uci set network.lan.ip6assign=60; uci -q delete network.lan.ip6hint
 	uci set alphawrt.setup.mode=combo; uci commit
 }
 uci batch >/dev/null <<U
@@ -273,8 +274,8 @@ ipv6)
 	ok "old setting migrated" '[ "$(uci get network.halfbridge.ip6assign)" = 57 ]'
 	# Quick Setup's values in the words of `uci show`: $1 is the start of their line in setup.js, $2 the section
 	quick() { grep "$1" /etc/setup.js | sed 's/^[^{]*{ *//; s/ *}.*//' | tr , '\n' | sed -n "s/^ *\([a-z0-9_]*\): \('.*'\)$/$2.\1=\2/p"; }
-	{ quick "setOrAdd('network', 'halfbridge'," network.halfbridge; quick "setOrAdd('dhcp', 'halfbridge'," dhcp.halfbridge; } > /tmp/quick
-	uci show > /tmp/now; ok "an update gives what Quick Setup writes" '[ $(wc -l < /tmp/quick) = 9 ] && ! grep -vxFf /tmp/now /tmp/quick'
+	{ quick "setOrAdd('network', 'halfbridge'," network.halfbridge; quick "setOrAdd('dhcp', 'halfbridge'," dhcp.halfbridge; quick "const HB_LAN6 =" network.lan; } > /tmp/quick
+	uci show > /tmp/now; ok "an update gives what Quick Setup writes" '[ $(wc -l < /tmp/quick) = 11 ] && ! grep -vxFf /tmp/now /tmp/quick'
 	wait6 lan1
 	L=$(ask6 r0); ok "router gets a prefix and the MTU ($L)" 'echo "$L" | grep -q "^2001:db8:1200:[0-9a-f:]*/6[0-3],.* 1480 "'
 	ok "its own network reaches the internet" 'echo "$L" | grep -q "online$"'
@@ -328,6 +329,19 @@ port)
 	wait6 lan3; ok "the new one has IPv6 ($(six lan3))" '[ -n "$(six lan3)" ]'
 	r ip link set r0 down; L=$(ask6 r3); ok "the router's own network has IPv6 there ($L)" 'echo "$L" | grep -q "online$"'
 	R=r3; L=$(ask $MAC); ok "and the router its address ($L)" '[ "$(f 1)" = $P ]'
+	;;
+sizes)
+	# what a provider delegates: a /60 or /62 is enough for the router and the box's own LAN, a /64 is the router's
+	for size in 60 62 64; do
+		isp6 $size; ifup wan6
+		wait_for '[ "$(ifstatus wan6 | jsonfilter -e "@[\"ipv6-prefix\"][0].mask")" = $size ]' 30; sleep 3
+		if [ $size = 64 ]; then
+			ok "/64: the port has it, not the box LAN ($(six lan1))" '[ -n "$(six lan1)" ] && [ -z "$(six br-lan)" ]'
+		else
+			L=$(ask6 r0); ok "/$size: the router's own network has IPv6 ($L)" 'echo "$L" | grep -q "online$"'
+			ok "/$size: the box LAN has it too ($(six br-lan))" '[ -n "$(six br-lan)" ]'
+		fi
+	done
 	;;
 esac
 [ $bad = 0 ] || { ip -4 addr show lan1; ip rule; ip route show table all | grep -v local; nft list table inet alphawrt_hb; r ip addr show r0; r ip neigh; logread | grep -iE 'halfbridge|dnsmasq-dhcp' | tail -15; cat /tmp/dnsmasq*.d/* 2>/dev/null; }

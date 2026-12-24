@@ -15,6 +15,7 @@ How this file is kept:
 - The TR-069 exchange log leaves out the values your provider tried to set and the login of its file server, so it is safer to share.
 - Half-bridge: the router's port restarts once when the first public address arrives after a start, or when the mode or the port was just changed, so your router asks for it right away.
 - Half-bridge: your router can get a /60 (16 networks with IPv6) when it asks for one and the line has a /56. It got four networks at most before.
+- **Half-bridge: on a line with a /60 or /62 IPv6 prefix, your router and this box's own LAN and Wi-Fi both get IPv6.** Before, only the router did. A /64 can't be shared, so it still goes to the router. In this mode the box's own LAN has a single /64, so another router on the LAN side gets no prefix of its own.
 
 ### Fixed
 - **Devices on a cable with an address of their own are listed.** A NAS, printer or computer that sets its own address was missing from the Devices page, and Home didn't count it. An access point linked over Wi-Fi no longer shows a second time as an unnamed device.
