@@ -112,7 +112,7 @@ def run(count, wait=0, **change):
         for name, text in {
             **({"ploam": json.dumps({"ploam": {"state": line["state"]}}), "tele": json.dumps({"telemetry": optics})} if line["agent"] else {}),
             "anig": json.dumps({"object": {"data": anig.hex()}}), "wan": json.dumps(line["wan"]),
-            "log": "\n".join(log), "now": now, "mode": line["mode"], "tx": line["tx"], "fec": "corr_cw=7 uncorr_cw=8",
+            "log": "\n".join(log), "now": now, "uptime": f"{uptime:.2f} 0.00", "mode": line["mode"], "tx": line["tx"], "fec": "corr_cw=7 uncorr_cw=8",
             "counters": f"rx_frames=5 bip={line['bip']} crc_err={line['crc']} lof=0 hec_uc={line['hec']} phy_frames={passes * 16000}",
             "q/0": line["q"][0], "q/1": line["q"][1], **({"usbwan": json.dumps(line["usb"])} if line["usb"] else {}),
         }.items():
@@ -178,7 +178,7 @@ for l in green:status-6 red:alarm-10 green:wan-online-1; do mkdir -p $S/leds/$l;
 ln -s /t/cur $S/xpon/xpon0/hw; ln -s /t/cur/tx $S/net/pon0/statistics/tx_packets
 for i in 0 1; do mkdir -p $S/net/pon0/queues/tx-$i/byte_queue_limits; ln -s /t/cur/q/$i $S/net/pon0/queues/tx-$i/byte_queue_limits/inflight; done
 for f in sbin/alphawrt-linemon libexec/alphawrt-counters; do
-	sed 's#/sys/#/t/sys/#g; s#/etc/alphawrt#/t/etc#g; s#^D=.*#D=/t/run#; s#/usr/libexec/alphawrt-counters#/t/alphawrt-counters#g; s#/usr/share/rpcd/ucode/xpon.agent#/t/xpon.agent#' /usr-src/$f > /t/${f#*/}
+	sed 's#/sys/#/t/sys/#g; s#/etc/alphawrt#/t/etc#g; s#^D=.*#D=/t/run#; s#/proc/uptime#/t/cur/uptime#; s#/usr/libexec/alphawrt-counters#/t/alphawrt-counters#g; s#/usr/share/rpcd/ucode/xpon.agent#/t/xpon.agent#' /usr-src/$f > /t/${f#*/}
 done
 chmod +x /t/alphawrt-*; PATH=/w/b:$PATH; mkdir -p /t/etc; cat /w/old > /t/etc/events.log
 sh /t/alphawrt-linemon 2>/dev/null
