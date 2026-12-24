@@ -12,7 +12,22 @@ How this file is kept:
 ## Unreleased
 
 ### Added
+- **Dynamic DNS on the Network page:** a name such as myhome.duckdns.org that keeps leading to your home when your public address changes. Works with DuckDNS, Dynu and Cloudflare, shows the last update and says what is wrong when one fails. Names set up in Advanced settings stay as they are.
+- **Download report covers the whole box**, not only the fibre: internet, Wi-Fi, mesh, hardware offload, memory, settings that matter and the logs. It's on the System page too. Passwords, names, serial numbers, MAC addresses and public IP addresses are taken out on the box; placeholders such as mac-1 stand for them, so you can send the file along with a bug report.
 - **The box carries the AlphaWRT release key** (`/usr/share/alphawrt/release.pub`), so it can check by itself that a firmware list comes from us. A later version will use it for updates.
+
+### Changed
+- VPN: new device codes use your dynamic name when it is on. Devices added before that still have the old address: show their code and scan it again.
+- **Devices and Home count the devices that are really on.** Before, a device counted for as long as its address was reserved, up to 12 hours after it left. Devices that are off stay on the Devices page, at the end, and you can still rename, block or wake them. The Fibre page's picture no longer shows a number of devices.
+- Mesh page: "Forget" says that the access point still knows your Wi-Fi passwords, and what to do if you give it away or lost it.
+- Phone (TEL port): the SIP software is now baresip and libre 4.14.0 instead of 3.16.0, which closes published security holes in the old one. Your phone settings stay as they are.
+
+### Fixed
+- Devices page and Home: a device with a fixed address of its own is listed and counted, on a cable or on the Wi-Fi. An access point linked to the main box over Wi-Fi no longer shows a second time on the Devices page, as an unnamed device.
+- The fibre report no longer contains what the provider's login server said word for word, which could include your internet username.
+
+### Known issues
+- Dynamic DNS from the Network page covers IPv4 only, and needs a public address. For IPv6 or another provider, use Advanced settings, Services, Dynamic DNS.
 
 ## 0.7.1 (2026-12-24)
 
