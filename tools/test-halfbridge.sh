@@ -25,7 +25,11 @@ if [ $# = 0 ]; then
 fi
 n=alphawrt-hb-$1-$$
 trap 'docker rm -f $n >/dev/null 2>&1' EXIT
-docker run -d --name $n --platform $PLAT --privileged --network none $IMG /sbin/init >/dev/null || exit 1
+# /proc/kmsg is the host's, one for all containers: when two logd are told of the
+# same message, one gets it and the other hangs in its read until the next one,
+# and with it every daemon that logs. So no kernel log here (a box has one logd).
+docker run -d --name $n --platform $PLAT --privileged --network none $IMG \
+	sh -c 'mount --bind /dev/null /proc/kmsg && exec /sbin/init' >/dev/null || exit 1
 H=package/luci-app-alphawrt/root/etc
 docker cp -q "$HERE/$H/hotplug.d/iface/32-alphawrt-halfbridge" $n:/etc/hotplug.d/iface/ || exit 1
 docker cp -q "$HERE/$H/uci-defaults/96_alphawrt_halfbridge" $n:/etc/hb-migrate || exit 1
@@ -36,13 +40,18 @@ sed -i 's/sleep 30$/sleep 6/' /etc/hotplug.d/iface/32-alphawrt-halfbridge
 # dnsmasq's jail needs a kernel call Docker's kernel may lack
 sed -i 's/procd_add_jail/: procd_add_jail/' /etc/init.d/dnsmasq
 P=100.64.9.21 P2=100.64.77.10 MAC=02:00:00:00:00:aa
-ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }
+ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; logread | grep -iE 'halfbridge|dnsmasq-dhcp' | tail -25; fi; }
 wait_for() { local i=0; while [ $i -lt $2 ]; do eval "$1" && return 0; sleep 1; i=$((i+1)); done; return 1; }
 f() { echo $L | cut -d' ' -f$1; }
 r() { ip netns exec r "$@"; }
 flaps() { logread | grep -c 'alphawrt-halfbridge.*restarting'; }
+# the handover is over: its lock is free and the dnsmasq that runs has read the
+# range it wrote. On a slow machine that takes seconds after the state file
+served() { local a=$(sed -n 's/^dhcp-range=.*set:[a-z]*,\([0-9.]*\),.*/\1/p' /tmp/dnsmasq*.d/alphawrt-halfbridge.conf 2>/dev/null | head -n 1) p=$(pidof dnsmasq)
+	[ -n "$a" ] && [ -n "$p" ] && flock -n /var/lock/alphawrt-halfbridge true && logread | grep "dnsmasq-dhcp\[$p\]: DHCP, " | grep -qF " $a"; }
+settle() { wait_for 'served && sleep 1 && served' 20; }
 # one DHCP try, as mac $1: prints "ip mask router mtu", or nothing
-ask() { r ip link set r0 down; r ip link set r0 address $1; r ip link set r0 up; r ip addr flush dev r0; sleep 1; rm -f /tmp/lease
+ask() { settle; r ip link set r0 down; r ip link set r0 address $1; r ip link set r0 up; r ip addr flush dev r0; sleep 1; rm -f /tmp/lease
 	/sbin/ip netns exec r /sbin/udhcpc -i r0 -n -q -t 8 -T 1 -O mtu -s /tmp/udhcpc.sh ${2:-} >/dev/null 2>&1; cat /tmp/lease 2>/dev/null; }
 cat > /tmp/udhcpc.sh <<'S'
 #!/bin/sh
@@ -107,14 +116,15 @@ mgmt() { r ip addr flush dev r0; r ip addr add 192.168.100.2/24 dev r0; r ping -
 
 case $part in
 lease)
-	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; sleep 2
+	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15
 	L=$(ask $MAC); ok "router gets the public address, real MTU ($L)" '[ "$(f 1) $(f 4)" = "$P 1480" ]'
 	r ip addr add $P/30 dev r0; r ip route add default via $(f 3)
 	ok "router reaches the internet" 'r ping -c 2 -W 2 198.51.100.1 >/dev/null'
 	L=$(ask 02:00:00:00:00:bb); ok "laptop gets a management address ($L)" 'case "$(f 1) $(f 3)" in 192.168.100.1*" none") ;; *) false;; esac'
-	uci set alphawrt.setup.mode=combo; uci commit alphawrt; ifdown wan; sleep 2; ifup wan; sleep 2
-	ok "leaving the mode cleans up" '! nft list table inet alphawrt_hb >/dev/null 2>&1 && ! ls /tmp/alphawrt-halfbridge* >/dev/null 2>&1 && ! ip addr show lan1 | grep -q 192.168.100.1 && ! ip rule | grep -q 138'
-	uci set alphawrt.setup.mode=halfbridge; uci commit alphawrt; ifup wan; wait_for '[ -s /tmp/alphawrt-halfbridge ]' 8; sleep 2
+	uci set alphawrt.setup.mode=combo; uci commit alphawrt; ifdown wan; sleep 2; ifup wan
+	clean() { ! nft list table inet alphawrt_hb >/dev/null 2>&1 && ! ls /tmp/alphawrt-halfbridge* >/dev/null 2>&1 && ! ip addr show lan1 | grep -q 192.168.100.1 && ! ip rule | grep -q 138; }
+	ok "leaving the mode cleans up" 'wait_for clean 10'
+	uci set alphawrt.setup.mode=halfbridge; uci commit alphawrt; ifup wan; wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; settle
 	ip link add usb0 type dummy; uci set network.usbwan=interface; uci set network.usbwan.proto=static; uci set network.usbwan.device=usb0; uci set network.usbwan.ipaddr=172.20.10.2/28; uci commit network; ubus call network reload
 	ok "USB backup gets a NAT of its own" 'wait_for "nft list table inet alphawrt_hb_usb 2>/dev/null | grep -q usb0" 8'
 	uci set alphawrt.setup.mode=combo; uci commit alphawrt; ACTION=dhcp INTERFACE=halfbridge sh /etc/hotplug.d/iface/32-alphawrt-halfbridge
@@ -122,43 +132,43 @@ lease)
 	ok "and takes the USB NAT away" '! nft list table inet alphawrt_hb_usb >/dev/null 2>&1'
 	;;
 redial)
-	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; sleep 2
+	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; settle
 	n0=$(flaps); ifdown wan; sleep 2; ifup wan; wait_for '[ ! -e /tmp/alphawrt-halfbridge.down ]' 8; sleep 7
 	ok "short redial, same address: port not restarted" '[ $(flaps) = $n0 ]'
 	ok "route to the router is back" 'ip route show $P | grep -q lan1'
 	uci set network.wan.ipaddr=$P2/32; uci commit network; ubus call network reload
-	wait_for '[ "$(cat /tmp/alphawrt-halfbridge)" = $P2 ]' 8; sleep 5
+	wait_for '[ "$(cat /tmp/alphawrt-halfbridge)" = $P2 ]' 15
 	L=$(ask $MAC); ok "new address after a redial ($L)" '[ "$(f 1)" = $P2 ]'
 	;;
 outage)
-	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; sleep 2; n0=$(flaps)
+	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; settle; n0=$(flaps)
 	ifdown wan; sleep 1
 	ok "box reachable at once while down" 'wait_for mgmt 5'
-	wait_for '[ "$(cat /tmp/alphawrt-halfbridge.down 2>/dev/null)" = told ]' 12; sleep 5
+	wait_for '[ "$(cat /tmp/alphawrt-halfbridge.down 2>/dev/null)" = told ]' 15; settle
 	ok "long outage: port restarted once" '[ $(flaps) = $((n0+1)) ]'
 	ok "box still reachable" 'wait_for mgmt 5'
 	L=$(ask $MAC "-r $P"); ok "router gets no address ($L)" '[ -z "$L" ]'
-	ifup wan; wait_for '[ $(flaps) = $((n0+2)) ]' 8; sleep 5
+	ifup wan; wait_for '[ $(flaps) = $((n0+2)) ]' 15; settle
 	ok "back up: port restarted once" '[ $(flaps) = $((n0+2)) ]'
 	L=$(ask $MAC); ok "router gets the address again ($L)" '[ "$(f 1)" = $P ]'
 	;;
 first)
-	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15; sleep 2
+	wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15
 	L=$(ask $MAC); ok "no pick: first device gets the address ($L)" '[ "$(f 1)" = $P ]'
 	# a redial in the middle of the port restart of an outage
-	ifdown wan; wait_for '[ "$(cat /tmp/alphawrt-halfbridge.down 2>/dev/null)" = told ]' 12; ifup wan; sleep 9; wait_for 'ip route show table 138 | grep -q default' 10
+	ifdown wan; wait_for '[ "$(cat /tmp/alphawrt-halfbridge.down 2>/dev/null)" = told ]' 15; ifup wan; wait_for '[ ! -e /tmp/alphawrt-halfbridge.down ]' 15; settle
 	ok "back up during the restart: route kept" 'ip route show $P | grep -q lan1'
 	ok "table 138 kept" 'ip route show table 138 | grep -q "default via $P"'
 	L=$(ask $MAC); ok "address served, not a management one ($L)" '[ "$(f 1)" = $P ]'
-	ifdown wan; wait_for '[ "$(cat /tmp/alphawrt-halfbridge.down 2>/dev/null)" = told ]' 12; sleep 5
+	ifdown wan; wait_for '[ "$(cat /tmp/alphawrt-halfbridge.down 2>/dev/null)" = told ]' 15
 	L=$(ask 02:00:00:00:00:bb); ok "outage: laptop gets a management address ($L)" 'case "$(f 1) $(f 3)" in 192.168.100.1*" none") ;; *) false;; esac'
 	;;
 boot)
 	wait_for '[ -e /tmp/alphawrt-halfbridge.down ]' 15
 	ok "PPPoE never up: box reachable on the port" 'wait_for mgmt 8'
-	wait_for '[ "$(cat /tmp/alphawrt-halfbridge.down 2>/dev/null)" = told ]' 12; sleep 5
+	wait_for '[ "$(cat /tmp/alphawrt-halfbridge.down 2>/dev/null)" = told ]' 15
 	L=$(ask 02:00:00:00:00:bb); ok "laptop gets a management address ($L)" 'case "$(f 1)" in 192.168.100.1*) ;; *) false;; esac'
-	ifup wan; wait_for '[ -s /tmp/alphawrt-halfbridge ]' 8; sleep 5
+	ifup wan; wait_for '[ -s /tmp/alphawrt-halfbridge ]' 15
 	L=$(ask $MAC); ok "first login: router gets the address ($L)" '[ "$(f 1)" = $P ]'
 	;;
 ipv6)
@@ -173,6 +183,6 @@ S
 	ok "the box LAN keeps a prefix" 'ip -6 addr show dev br-lan | grep -q 2001:db8:1200:80::1'
 	;;
 esac
-[ $bad = 0 ] || { ip -4 addr show lan1; ip rule; ip route show table all | grep -v local; nft list table inet alphawrt_hb; r ip addr show r0; r ip neigh; logread | grep -iE 'halfbridge|dnsmasq-dhcp' | tail -15; cat /tmp/dnsmasq*.d/* 2>/dev/null; }
+[ $bad = 0 ] || { ip -4 addr show lan1; ip rule; ip route show table all | grep -v local; nft list table inet alphawrt_hb; r ip addr show r0; r ip neigh; cat /tmp/dnsmasq*.d/* 2>/dev/null; }
 exit $bad
 IN
