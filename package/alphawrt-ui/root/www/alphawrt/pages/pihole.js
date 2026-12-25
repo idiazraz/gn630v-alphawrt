@@ -5,7 +5,7 @@
  * blocking settings. Works in bridge mode too, once the box has a gateway
  * and the main router hands it out as DNS (issues/0008).
  */
-import { h, icon, badge, rows, card, field, toggle, choice, toast, redraw, fmtTime } from '../lib/ui.js';
+import { h, icon, badge, alert, rows, card, field, toggle, choice, toast, redraw, fmtTime } from '../lib/ui.js';
 import { call, maybe, uci } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 
@@ -29,6 +29,7 @@ export default {
 			pi?.web_installed && h('a', { href: `${location.protocol}//${location.hostname}:${pi.admin_port || 8080}${pi.admin_path || '/admin/'}`,
 				target: '_blank', rel: 'noopener', class: 'btn btn-sm btn-outline btn-primary' }, 'Open Pi-hole admin', icon('external', 'size-4'))));
 		if (!pi) return main.append(h('p', { class: 'text-sm opacity-70' }, 'Pi-hole isn’t in this build.'));
+		if (pi.enabled && !pi.password_set) main.append(alert('bad', 'Pi-hole has no admin password', 'Anyone on your network can open its admin page and change it. Set a password below and save.'));
 		const today = h('div'), settings = this.settings(pi, piPresets?.presets || [], st.mode == 'bridge');
 		const draw = (p, s) => {
 			today.classList.toggle('hidden', !(p.enabled && p.running));
@@ -72,6 +73,7 @@ export default {
 		const badgeOf = pi => pi.updating ? badge('warn', 'Updating lists…')
 			: !pi.enabled ? badge('off', 'Off')
 			: pi.blocking == 'disabled' ? badge('warn', pi.timer ? `Paused (${fmtTime(pi.timer)})` : 'Paused')
+			: pi.blocking == 'enabled' && !pi.domains ? badge('warn', 'No block list yet')
 			: pi.blocking == 'enabled' ? badge('ok', 'Blocking')
 			: Date.now() - this.saved < 40000 ? badge('off', 'Starting…')
 			: badge('bad', 'Not running');
@@ -167,6 +169,7 @@ export default {
 					const msgs = {
 						password_required: 'Set a Pi-hole admin password first.',
 						password_too_short: 'The password needs at least 8 characters.',
+						password_failed: 'The admin password couldn’t be saved, so nothing was changed.',
 						bad_preset: 'Unknown preset.'
 					};
 					return toast('bad', msgs[r.error] || r.error);

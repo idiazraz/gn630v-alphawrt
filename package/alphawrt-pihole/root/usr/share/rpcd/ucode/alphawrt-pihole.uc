@@ -159,8 +159,12 @@ const methods = {
 			if (a.enabled && a.password == null && sh(`${FTL} --config webserver.api.pwhash 2>/dev/null`) == '')
 				return { error: 'password_required' };
 
-			if (a.password != null)
-				sh(`${FTL} --config webserver.api.password ${q(a.password)} >/dev/null 2>&1`);
+			if (a.password != null) {
+				// a new box has no /etc/pihole yet: FTL then says 0 and saves nothing, leaving the admin page open
+				sh(`mkdir -p /etc/pihole; ${FTL} --config webserver.api.password ${q(a.password)} >/dev/null 2>&1; chown -R pihole:pihole /etc/pihole`);
+				if (sh(`${FTL} --config webserver.api.pwhash 2>/dev/null`) == '')
+					return { error: 'password_failed' };
+			}
 
 			const uci = cursor();
 			if (a.enabled != null)
