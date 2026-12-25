@@ -29,9 +29,11 @@
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 IMG=alphawrt-lab
+# apk in the daily snapshot now and then dies (exit 139) on a good feed:
+# three tries before the part counts as failed
 docker build -q -t $IMG --platform linux/amd64 - >/dev/null <<'EOF' || exit 1
 FROM openwrt/rootfs:x86-64
-RUN mkdir -p /var/run /tmp && apk update && apk add ip-full uhttpd
+RUN mkdir -p /var/run /tmp && for i in 1 2 3; do apk update && apk add ip-full uhttpd && exit 0; sleep 5; done; exit 1
 EOF
 if [ $# = 0 ]; then
 	out=$(for p in sync net join; do { sh "$0" $p 2>&1 || echo "FAIL part $p"; } | sed "s/^/$p: /" & done; wait)
