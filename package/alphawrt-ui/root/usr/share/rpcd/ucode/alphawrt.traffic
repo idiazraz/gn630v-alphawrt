@@ -21,6 +21,9 @@
 import { readfile, writefile, lsdir, popen } from 'fs';
 import { connect } from 'ubus';
 
+/* Its own bus connection: hostapd and netifd, never rpcd itself. One for good:
+ * connect() leaves a socket open each time, and rpcd stops at 1024 open files. */
+const bus = connect();
 const HIST = '/tmp/alphawrt-traffic.json', LAST = '/tmp/alphawrt-traffic-now.json', DAY = 86400;
 
 const num = p => { let v = trim(readfile(p) || ''); return v == '' ? 0 : +v; };
@@ -144,8 +147,7 @@ function live(ubus) {
 return {
 	'alphawrt.traffic': {
 		history: { call: () => json(readfile(HIST) || 'null') || { step: 60, points: [] } },
-		/* their own bus connection: hostapd and netifd, never rpcd itself */
-		now: { call: () => live(connect()) },
-		tick: { call: () => tick(connect()) }
+		now: { call: () => live(bus) },
+		tick: { call: () => tick(bus) }
 	}
 };
