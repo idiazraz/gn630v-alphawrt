@@ -341,7 +341,17 @@ for (let u in [ `https://${up.gw}`, `http://${up.gw}` ]) {
 	if (reply) break;
 }
 unlink(body);
-if (type(reply) != 'object') done({ state: 'none', gw: up.gw, port });
+if (type(reply) != 'object') {
+	/* nothing at that address any more, but a main box does hand out addresses: it moved to
+	 * another one. Ask for ours again now, not when the lease is half over (mesh-auto is the script) */
+	if (prev?.state == 'none' && c.get('network', 'lan', 'proto') == 'dhcp' && system(`ping -c 2 -W 1 ${up.gw} >/dev/null 2>&1`) != 0) {
+		let found = '/tmp/alphawrt-mesh-found';
+		unlink(found);
+		system("udhcpc -n -q -f -t 2 -T 1 -O 224 -s /usr/libexec/alphawrt/mesh-auto -i br-lan >/dev/null 2>&1");
+		if (unlink(found)) system('ifup lan');
+	}
+	done({ state: 'none', gw: up.gw, port });
+}
 if (reply.state != 'ok') done({ state: reply.state, gw: up.gw, port });
 if (report.speedtest) unlink('/tmp/alphawrt-mesh-speed.json');
 if (wantkey && match(reply.fwkey || '', /^[0-9a-f]{32}$/s)) {

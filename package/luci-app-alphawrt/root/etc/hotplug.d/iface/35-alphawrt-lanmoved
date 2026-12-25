@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# This box's address on the LAN changed (Network page, Advanced, or by itself
+# in 34-alphawrt-lanclash): a device keeps its old address until half its lease
+# is over, 6 hours, and can't reach anything meanwhile. Restart the LAN ports
+# and drop the Wi-Fi devices once, so that they ask for an address again.
+# A mesh access point gets its address from the main box: only another network
+# counts there, and the port to the main box stays up.
+[ "$ACTION" = ifup ] || [ "$ACTION" = ifupdate ] || exit 0
+[ "$INTERFACE" = lan ] || exit 0
+SAVED=/tmp/alphawrt-lan-net
+
+. /lib/functions/network.sh
+network_flush_cache
+network_get_subnet now lan
+[ -n "$now" ] || exit 0
+[ "$(uci -q get network.lan.proto)" = static ] || eval "$(ipcalc.sh "$now" | grep '^NETWORK=')" && now=${NETWORK:-$now}
+was=$(cat $SAVED 2>/dev/null)
+echo "$now" > $SAVED
+[ -n "$was" ] && [ "$was" != "$now" ] || exit 0
+
+logger -t alphawrt "the LAN moved from $was to $now: devices get a new address"
+uplink=$(cat /tmp/alphawrt-uplink 2>/dev/null)
+(
+	# DHCP answers for the new network first
+	sleep 4
+	ports=
+	for p in /sys/class/net/br-lan/brif/lan*; do
+		p=${p##*/}
+		[ "$p" = "$uplink" ] || [ ! -d "/sys/class/net/$p" ] || ports="$ports $p"
+	done
+	for p in $ports; do ip link set "$p" down; done
+	sleep 3
+	for p in $ports; do ip link set "$p" up; done
+	# not the hidden link between boxes
+	for h in $(ubus list 'hostapd.*' | grep -v '\.bh'); do
+		for m in $(ubus call "$h" get_clients 2>/dev/null | grep -oE '"([0-9a-f]{2}:){5}[0-9a-f]{2}"' | tr -d '"'); do
+			ubus call "$h" del_client "{\"addr\":\"$m\",\"reason\":3,\"deauth\":true,\"ban_time\":0}"
+		done
+	done
+) >/dev/null 2>&1 &
+exit 0
