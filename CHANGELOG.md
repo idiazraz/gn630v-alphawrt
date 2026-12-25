@@ -12,6 +12,7 @@ How this file is kept:
 ## Unreleased
 
 ### Added
+- **Speed test in bridge mode.** Enter your router’s 192.168.100.x address on the Speed test page and the box tests the line through your router. Your router has to let the box out to the internet. The result includes your router’s own speed.
 - **A new box joins the mesh by itself.** Plug a new or reset AlphaWRT box into your main box with a cable: it becomes an access point and joins, in about two minutes from switching on. Before, it stayed a second router, and the two fought over who hands out addresses. Both boxes need this version. Behind another maker's router nothing changes by itself.
 - Home says so when an AlphaWRT box waits for your approval.
 - System page: "Start over" erases all settings, as the reset button does.
