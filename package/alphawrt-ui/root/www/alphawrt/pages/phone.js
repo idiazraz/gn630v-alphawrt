@@ -121,6 +121,7 @@ export default {
 				ops.push([ 'add', 'network', 'device', vd, 'voice_vlan' ]);
 				/* closed: the phone service opens the ports calls come in on (init.d/alphawrt-voice) */
 				if (!zone) ops.push([ 'add', 'firewall', 'zone', { name: 'voice', network: [ 'voice' ], input: 'DROP', output: 'ACCEPT', forward: 'REJECT' } ]);
+				else if (zone.input == 'ACCEPT') ops.push([ 'set', 'firewall', zone['.name'], { input: 'DROP' } ]);
 			} else {
 				if (iface) ops.push([ 'remove', 'network', 'voice' ]);
 				if (dev) ops.push([ 'remove', 'network', 'voice_vlan' ]);

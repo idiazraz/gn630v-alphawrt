@@ -16,8 +16,8 @@
  *   approved AP  -> its report goes to /tmp/alphawrt-mesh/<id>.json for the
  *                   Mesh page; answer "ok" with this box's Wi-Fi by band, the
  *                   hotspot block setting, the 5 GHz backhaul credentials, the
- *                   802.11k neighbour list and, for an AP without one, the
- *                   root password hash
+ *                   802.11k neighbour list and, for an AP without one that
+ *                   was just let in (mesh.newcomer), the root password hash
  * Limit (accepted, user 2026-12-19): a device on a cable, or behind another
  * maker's access point on one, that fakes an AP report gets the Wi-Fi password.
  * What came in on this box's own Wi-Fi, from a device on an AP's Wi-Fi, or by
@@ -28,8 +28,8 @@
  * (alphawrt.mesh fw_offer), an approved AP of this model gets { fw } in the
  * answer and fetches the image with GET ?fw=<offer id>; it reports how that
  * went as fwget. The image is the same public file the owner uploaded. The
- * offer is signed (mesh.fw_sig) with a key the AP gets when it joins, or a new
- * one while a pairing window is open here: without it the AP installs nothing.
+ * offer is signed (mesh.fw_sig) with a key the AP gets just after it joins, or a
+ * new one while a pairing window is open here: without it the AP installs nothing.
  * An approved AP is known by the token it sent when it was approved
  * (uci alphawrt.ap_<id>). Only a box that routes (not AP or bridge mode) answers.
  */
@@ -131,7 +131,11 @@ if (!known) {
 	/* by then every AP has listed a device that got on its Wi-Fi just before.
 	 * Nobody gets on this box's own backhaul without WPS or its key */
 	let waited = mesh.settled(c, since, r.id);
-	let cable = (!again || reset) && r.link == 'cable' && c.get('alphawrt', 'mesh', 'autoapprove') != '0' && waited && !mesh.forgot(c, r.id);
+	/* the wireless link between the boxes counts as a cable (a new box can be
+	 * plugged into an access point), until one was forgotten: that one may still
+	 * have the link's key, and can give itself another id */
+	let link = c.get('alphawrt', 'mesh', 'bh_ask') == '1' && mesh.bh_port(from.port);
+	let cable = (!again || reset) && r.link == 'cable' && c.get('alphawrt', 'mesh', 'autoapprove') != '0' && waited && !link && !mesh.forgot(c, r.id);
 	let paired = r.pair === true && window && (waited || mesh.bh_port(from.port));
 	if (peers < 16 && (cable || paired)) {
 		if (again) c.delete('alphawrt', sec);
@@ -145,6 +149,7 @@ if (!known) {
 		mesh.forgot(c, r.id, false);
 		c.commit('alphawrt');
 		mesh.kick();
+		mesh.newcomer(r.id, from.mac);
 		unlink(`${dir}/${key}.json`);
 		if (window) system(`${mesh.LED} joined </dev/null >/dev/null 2>&1 &`);
 		known = r.token;
@@ -157,11 +162,28 @@ if (!known) {
 }
 if (known != r.token) reply({ state: 'denied' });
 
+/* what only a box just let in gets (mesh.newcomer), or for the key, one that pairs
+ * again: never by way of a router or from a device on Wi-Fi */
+let fresh = mesh.jread(mesh.new_file(r.id)), joining = false, near = false;
+if (fresh && !(fresh.until > mesh.uptime())) {
+	unlink(mesh.new_file(r.id));
+	fresh = null;
+}
+if ((fresh || window) && (r.wantkey === true || r.nopass === true)) {
+	let from = mesh.sender(addr, getenv('REMOTE_PORT'), getenv('SERVER_ADDR'));
+	near = !!from && !from.routed && !mesh.wifi_port(from.port) && !mesh.on_air(from.mac);
+	joining = near && !!fresh?.mac && fresh.mac == from.mac;
+}
+/* it has a password: the hash is never sent again */
+if (fresh && r.nopass === false && !fresh.pass)
+	writefile(mesh.new_file(r.id), sprintf('%J', fresh = { ...fresh, pass: true }));
+
 /* the key that signs firmware offers to this AP: repeated until the AP stops
- * asking (it has it: keyed), then never told again, so a device that overheard
- * the AP's token can't learn it. In a pairing window the AP gets a new one. */
+ * asking (it has it: keyed) or its first minutes are over, then never told again,
+ * so a device that overheard the AP's token can't learn it. In a pairing window
+ * the AP gets a new one. */
 let fwkey = c.get('alphawrt', sec, 'fwkey'), keyed = c.get('alphawrt', sec, 'keyed') == '1', give = null;
-if (r.wantkey === true && (!keyed || window)) {
+if (r.wantkey === true && (joining && !keyed || near && window)) {
 	if (!fwkey || keyed) {
 		fwkey = mesh.rand_hex(16);
 		c.set('alphawrt', sec, 'fwkey', fwkey);
@@ -247,4 +269,4 @@ c.foreach('system', 'system', s => { tz ??= s.zonename || s.timezone ? { zonenam
 reply({ state: 'ok', name: trim(readfile('/proc/sys/kernel/hostname') || ''), wifi, extras, guest, speedtest, tz, fw, fwkey: give,
 	antitether: c.get('alphawrt', 'antitether', 'enabled') == '1',
 	backhaul: c.get('alphawrt', 'mesh', 'bh_key') ? { ssid: c.get('alphawrt', 'mesh', 'bh_ssid'), key: c.get('alphawrt', 'mesh', 'bh_key') } : null,
-	nr, root: r.nopass === true && c.get('alphawrt', sec, 'auto') != '1' && root && root != '*' && root != 'x' ? root : null });
+	nr, root: r.nopass === true && joining && !fresh.pass && c.get('alphawrt', sec, 'auto') != '1' && root && root != '*' && root != 'x' ? root : null });

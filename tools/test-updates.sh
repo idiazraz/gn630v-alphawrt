@@ -151,7 +151,11 @@ new_box; uci delete system.ntp.server; uci add_list system.ntp.server=time.examp
 
 # up to 0.7.0 the phone network's zone was open; the other zones aren't ours to touch
 printf "config zone\n\toption name 'lan'\n\toption input 'ACCEPT'\n\nconfig zone\n\toption name 'voice'\n\toption input 'ACCEPT'\n" > /etc/config/firewall
-run "$W"/package/alphawrt-voice/root/etc/uci-defaults/91-alphawrt-voice-zone
+zone() { ( . "$W"/package/alphawrt-voice/root/etc/init.d/alphawrt-voice-zone; boot ); }
+zone
 is "zones: lan, phone" "$(u firewall.@zone[0].input) $(u firewall.@zone[1].input)" "ACCEPT DROP"
+# a backup from then, restored later
+uci set firewall.@zone[1].input=ACCEPT; uci commit firewall; zone
+is "phone zone after a restore" "$(u firewall.@zone[1].input)" DROP
 
 [ $fail = 0 ] && echo "ok: $n checks" || { echo "$fail of $n failed"; exit 1; }

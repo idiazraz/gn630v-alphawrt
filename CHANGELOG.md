@@ -36,6 +36,9 @@ How this file is kept:
 - **Half-bridge: on a line with a /60 or /62 IPv6 prefix, your router and this box's own LAN and Wi-Fi both get IPv6.** Before, only the router did. A /64 can't be shared, so it still goes to the router. In this mode the box's own LAN has a single /64, so another router on the LAN side gets no prefix of its own.
 
 ### Fixed
+- **Mesh: "Forget" now changes the key of the hidden link between your boxes,** so the forgotten one can't use it any more. If other access points may need that link, you're asked first. After a Forget, a box that comes in over that link waits for your approval.
+- Mesh: a main box gives an access point its admin password and firmware key only in the first minutes after it joins. If a firmware update to an access point says so, hold WPS for 5 seconds on the main box, then on the access point.
+- Phone: the provider's voice network stays closed off after you restore a backup from 0.7.0 or older.
 - **The Speed test works again.** It always said it couldn’t reach Speedtest.net, even with a working line. This was new in 0.7.1.
 - **Quick Setup: a VLAN you typed is no longer lost** when you look at another way of using the box, or come back from "Router only".
 - Quick Setup: with another provider, the box no longer keeps the last provider's ONT model, which could register without giving service.

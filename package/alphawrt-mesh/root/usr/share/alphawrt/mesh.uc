@@ -239,6 +239,15 @@ export function forgot(c, id, on) {
 	return on;
 }
 
+/* A box just let in: for 5 minutes, and only to the device that asked then (mac),
+ * the main box answers with what it tells no one later: the firmware key and the
+ * root password hash. The token alone doesn't get them: an access point sends it
+ * with every report, to whatever answers as its gateway. */
+export const new_file = id => `${DIR}/fresh-${replace(id, /:/g, '')}.json`;
+export function newcomer(id, mac) {
+	writefile(new_file(id), sprintf('%J', { until: uptime() + 300, mac }));
+}
+
 export function rand_hex(n) {
 	let f = open('/dev/urandom'), r = f.read(n), out = '';
 	f.close();

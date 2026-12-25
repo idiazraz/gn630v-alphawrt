@@ -9,7 +9,11 @@
  *            waiting for approval. AP mode: how this box's agent is doing.
  *   approve  { id }       let a waiting AP join
  *   forget   { id }       drop an AP; it shows up as waiting again, on a
- *            cable too, until it is approved or autoapprove is switched on
+ *            cable too, until it is approved or autoapprove is switched on.
+ *            The hidden link between the boxes gets a new key, unless other
+ *            access points may be using it: those are returned as { wireless }
+ *   rekey    give that link a new key anyway: wireless access points have to
+ *            be on a cable for a minute, or be added again
  *   set      { enabled, autoapprove, ft }  answer APs at all; approve cabled
  *            APs by themselves; fast roaming (802.11r) with APs
  *   pair     open the 120 s pairing window (same as holding WPS 5 s)
@@ -88,6 +92,14 @@ function peer(c, id) {
 	return s;
 }
 
+/* a new key for the link between the boxes: without one the agent makes it (bh_creds) */
+function rekey(c) {
+	if (!c.get('alphawrt', 'mesh', 'bh_key')) return;
+	c.delete('alphawrt', 'mesh', 'bh_key');
+	c.commit('alphawrt');
+	mesh.kick();
+}
+
 return {
 	'alphawrt.mesh': {
 		status: {
@@ -109,6 +121,7 @@ return {
 				p.name && c.set('alphawrt', s, 'name', p.name);
 				mesh.forgot(c, id, false);
 				c.commit('alphawrt');
+				mesh.newcomer(id, p.mac);
 				mesh.kick();
 				unlink(`${DIR}/pending/${key(id)}.json`);
 				return { ok: true };
@@ -119,9 +132,29 @@ return {
 			call: function(req) {
 				let id = lc(req.args.id || ''), c = cursor(), s;
 				if (!match(id, mesh.MAC)) return { ok: false };
-				if ((s = peer(c, id))) { c.delete('alphawrt', s); mesh.forgot(c, id, true); c.commit('alphawrt'); mesh.kick(); }
+				let wireless = [];
+				if ((s = peer(c, id))) {
+					c.delete('alphawrt', s);
+					mesh.forgot(c, id, true);
+					/* from now on nobody gets in by itself over that link */
+					c.set('alphawrt', 'mesh', 'bh_ask', '1');
+					c.commit('alphawrt');
+					/* one that is off, or hasn't said, may need the link too */
+					c.foreach('alphawrt', 'meshpeer', x => {
+						let r = read(`${DIR}/${key(x.id)}.json`);
+						if (!(r?.seen > time() - ONLINE && r.link == 'cable')) push(wireless, r?.name || x.name || x.id);
+					});
+					length(wireless) ? mesh.kick() : rekey(c);
+				}
 				unlink(`${DIR}/${key(id)}.json`);
 				unlink(`${DIR}/pending/${key(id)}.json`);
+				unlink(mesh.new_file(id));
+				return { ok: true, wireless };
+			}
+		},
+		rekey: {
+			call: function() {
+				rekey(cursor());
 				return { ok: true };
 			}
 		},

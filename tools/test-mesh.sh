@@ -494,6 +494,8 @@ r0=$(reset cable false); r1=$(reset wireless true); window -1; r2=$(reset wirele
 # on a cable it comes back by itself once the old one is gone, without the password hash
 back() { echo '{"id":"02:00:00:00:02:04","token":"99999999999999999999999999999999","link":"cable","nopass":true}' | jpost main n204 | grep -oE '"state": "[a-z]*"|abcdefgh'; }
 sold; r0=$(back); aged; r1=$(back)
+[ "$r0$r1" = "$W$W" ] && ok "over the wireless link it waits, once any box was forgotten" || bad "reset over the link: $r0 $r1"
+$D mesh-main sh -c 'uci delete alphawrt.mesh.bh_ask; uci commit alphawrt'; r1=$(back)
 [ "$r0$r1" = '"state": "pending""state": "ok"' ] && [ "$($D mesh-main uci get alphawrt.ap_020000000204.auto)" = 1 ] && ok "a reset access point on a cable joins again by itself" || bad "reset on a cable: $r0 $r1"
 window -1; $D mesh-main sh -c 'uci delete alphawrt.ap_020000000204; uci commit alphawrt; rm -f /tmp/alphawrt-mesh/pending/*'
 # a device that was on an AP's Wi-Fi between two reports: in its air list, not in clients
@@ -565,6 +567,34 @@ K1=$(key)
 TOK=$($D mesh-ap uci get alphawrt.meshap.token)
 r=$(echo "{\"id\":\"$ID\",\"token\":\"$TOK\",\"link\":\"cable\",\"wantkey\":true}" | jpost ap)
 echo "$r" | grep -q '"fwkey": null' && [ "$K1" = "$(mainkey)" ] && ok "the key isn't told twice, not even to the AP's token" || bad "key told again"
+# the key and the root password hash only for a box just let in, from its own MAC
+AM=$($D mesh-ap cat /sys/class/net/br-lan/address)
+fresh() { $D mesh-main ucode -e "import * as mesh from '/usr/share/alphawrt/mesh.uc'; mesh.newcomer('$ID', '$1');"; }
+want() { echo "{\"id\":\"$ID\",\"token\":\"$TOK\",\"link\":\"cable\",\"wantkey\":true,\"nopass\":${1:-true}}" | jpost ${2:-ap} ${3:-} | grep -oE '"fwkey": "|abcdefgh' | tr -d '": \n'; }
+$D mesh-main sh -c "uci -q delete alphawrt.$S.keyed; uci -q delete alphawrt.$S.auto; uci commit alphawrt; rm -f /tmp/alphawrt-mesh/fresh-*"
+w0=$(want); fresh "$AM"; w1=$(want true main n203); w2=$(want); w3=$(want false); w4=$(want)
+[ "$w0/$w1/$w2/$w3/$w4" = "//fwkeyabcdefghabcdefgh/fwkey/fwkey" ] && ok "key and password hash: only just after joining, only to that box, the hash never again once it has a password" || bad "fresh: $w0/$w1/$w2/$w3/$w4"
+$D mesh-main sh -c 'sed -i "s/\"until\": [0-9]*/\"until\": 1/" /tmp/alphawrt-mesh/fresh-*'; w5=$(want)
+[ -z "$w5" ] && [ -z "$($D mesh-main sh -c 'ls /tmp/alphawrt-mesh/fresh-* 2>/dev/null')" ] && ok "and not after 5 minutes" || bad "fresh over: $w5"
+window 100; w6=$(want); $D mesh-main sh -c 'echo 0 > /tmp/alphawrt-mesh/pair-until'
+[ "$w6" = fwkey ] && ok "pairing gives the key, not the password hash" || bad "pairing again: $w6"
+$D mesh-main sh -c "uci set alphawrt.$S.keyed=1; uci set alphawrt.$S.fwkey=$K1; uci commit alphawrt"
+# Forget: a new key for the link between the boxes, or a question first
+bhk() { $D mesh-main uci -q get alphawrt.mesh.bh_key; }
+dummy() { $D mesh-main sh -c "uci set alphawrt.ap_0200000005$1=meshpeer; uci set alphawrt.ap_0200000005$1.id=02:00:00:00:05:$1; uci set alphawrt.ap_0200000005$1.token=x; uci commit alphawrt"; }
+forget() { $D mesh-main ucode -e "$RPC print(m.forget.call({ args: { id: '02:00:00:00:05:$1' } }));"; sleep 3; }
+dummy 01; dummy 02; run_ap >/dev/null; b0=$(bhk); f1=$(forget 01); b1=$(bhk)
+echo "$f1" | grep -q '02:00:00:00:05:02' && [ "$b0" = "$b1" ] && ok "Forget names the access points that may need the wireless link, and keeps its key" || bad "forget, one left: $f1 $b0 $b1"
+$D mesh-main sh -c 'uci set alphawrt.mesh.autoapprove=1; uci commit alphawrt; rm -f /tmp/alphawrt-mesh/pending/*'
+late() { echo '{"id":"02:00:00:00:02:0a","token":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","link":"cable"}' | jpost main n204 | grep -o '"state": "[a-z]*"'; }
+late >/dev/null; aged; l1=$(late); $D mesh-main sh -c 'uci delete alphawrt.mesh.bh_ask; uci commit alphawrt'; l2=$(late)
+[ "$l1$l2" = "$W"'"state": "ok"' ] && ok "once a box was forgotten, nobody gets in by itself over that link" || bad "over the link: $l1 $l2"
+$D mesh-main sh -c 'uci delete alphawrt.ap_02000000020a; uci commit alphawrt'
+run_ap >/dev/null; f2=$(forget 02); b2=$(bhk); run_ap >/dev/null
+[ ${#b2} = 32 ] && [ "$b2" != "$b1" ] && [ "$($D mesh-main uci get wireless.alphawrt_bh.key)$($D mesh-main uci get wireless.default_radio1.multi_ap_backhaul_key)$($D mesh-ap uci get wireless.alphawrt_bhsta.key)" = "$b2$b2$b2" ] \
+	&& ok "no other one needs it: Forget changes the key, and the cabled AP takes the new one" || bad "forget, none left: $f2 $b1 $b2"
+$D mesh-main ucode -e "$RPC m.rekey.call({});"; sleep 3; b3=$(bhk)
+[ ${#b3} = 32 ] && [ "$b3" != "$b2" ] && ok "the key can be changed anyway" || bad "rekey: $b2 $b3"
 run_ap >/dev/null; offer '' | grep -q '"ok": true' || bad "fw_offer"
 r=$(echo "{\"id\":\"$ID\",\"token\":\"$TOK\",\"link\":\"cable\"}" | jpost ap)
 echo "$r" | grep -q '"path": "/cgi-bin/alphawrt-mesh?fw=' && ! echo "$r" | grep -q '"sig"' && ok "an AP on 0.7.0 still gets its offer" || bad "offer without nonce: $(echo "$r" | grep -o '"fw": {[^}]*}')"
