@@ -41,6 +41,12 @@ export class NetError extends Error {}
 /* gives up on a request after so many ms. (AbortSignal.timeout() needs iOS 16) */
 export const limit = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 
+/* the box's own time, in epoch seconds: without Internet its clock can be days off, and its records with it */
+let skew = 0;
+export const boxNow = () => (Date.now() + skew) / 1000;
+export const readClock = () => fetch('/alphawrt/favicon.svg', { method: 'HEAD', cache: 'no-store' })
+	.then(r => { skew = Date.parse(r.headers.get('date')) - Date.now() || 0; }, () => {});
+
 /* ubus status codes (libubus) */
 const UBUS = [ 'OK', 'Invalid command', 'Invalid argument', 'Method not found', 'Not found',
 	'No data', 'Permission denied', 'Timeout', 'Not supported', 'Unknown error', 'Connection failed' ];
@@ -153,6 +159,13 @@ export const routerInFront = ip => natted(ip) && !/^100\./.test(ip) && uci.get('
  * for the whole network. ipOk also takes IPv6, as the browser reads it.
  */
 export const ip4Ok = ip => /^((25[0-5]|(2[0-4]|1\d|[1-9]|)\d)\.?\b){4}$/.test(ip);
+const num = ip => ip.split('.').reduce((n, o) => n * 256 + +o, 0) | 0;
+/* this box's address and whether an address is on its network; needs uci 'network' loaded */
+export const lanIp = () => String(list(uci.get('network', 'lan', 'ipaddr'))[0] || '').split('/')[0];
+export const onLan = ip => {
+	const p = String(list(uci.get('network', 'lan', 'ipaddr'))[0] || '').split('/')[1];
+	return !((num(ip) ^ num(lanIp())) & (p ? -1 << 32 - p : num(uci.get('network', 'lan', 'netmask') || '255.255.255.0')));
+};
 export const ipOk = ip => {
 	try { return ip4Ok(ip) || (/^[0-9a-f:]+$/i.test(ip) && !!new URL(`http://[${ip}]/`)); }
 	catch (e) { return false; }

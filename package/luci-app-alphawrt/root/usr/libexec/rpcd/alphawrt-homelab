@@ -185,6 +185,14 @@ set_ssh() {
 		ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-*\ *|sk-*\ *) ;;
 		*) rm -f $KEYS.new; fail "not an SSH public key: ${k%% *}" ;;
 		esac
+		# the key itself: base64 that starts with the length of its type's name
+		b=${k#* }; b=${b%% *}
+		case "$b" in
+		*[!A-Za-z0-9+/=]*) b= ;;
+		AAAA*) ;;
+		*) b= ;;
+		esac
+		[ ${#b} -ge 68 ] || { rm -f $KEYS.new; fail "that key isn't complete: copy the whole line of the .pub file"; }
 		echo "$k" >> $KEYS.new
 		n=$((n + 1))
 	done

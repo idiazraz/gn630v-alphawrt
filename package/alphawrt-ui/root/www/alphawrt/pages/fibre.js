@@ -9,7 +9,7 @@
  * (TR-069) card: status, the refused ISP requests, and its settings.
  */
 import { h, icon, alert, badge, rows, card, field, toggle, toast, fmtTime, portName, MODES, more } from '../lib/ui.js';
-import { maybe, uci } from '../lib/rpc.js';
+import { maybe, uci, boxNow } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 import line from '../lib/line.js';
 import { topology } from '../lib/topology.js';
@@ -87,7 +87,7 @@ const FROM = { setting: 'set here', preset: 'ISP preset', stock: 'stock firmware
 const ASKED = { SetParameterValues: 'Change settings', Download: 'Download a file or firmware', ScheduleDownload: 'Download a file or firmware',
 	Upload: 'Copy a file off the box', Reboot: 'Restart', FactoryReset: 'Factory reset', AddObject: 'Add an entry', DeleteObject: 'Delete an entry',
 	ScheduleInform: 'Schedule a check-in', ChangeDUState: 'Install software' };
-const ago = t => t ? `${fmtTime(Math.max(0, Math.round(Date.now() / 1000 - t)))} ago` : 'never';
+const ago = t => t ? `${fmtTime(Math.max(0, Math.round(boxNow() - t)))} ago` : 'never';
 const shortName = n => n.replace(/^(InternetGatewayDevice|Device)\./, '');
 
 export default {
@@ -188,7 +188,7 @@ export default {
 					[ 'TR-069 VLAN', c.mgmt?.vid ? `${c.mgmt.vid} (${FROM[src.vlan] || '?'})` : 'not known yet' ],
 					[ 'ACS address', c.acs?.url ? h('span', {}, h('span', { class: 'font-mono text-xs break-all' }, c.acs.url), ` (${FROM[src.acs] || '?'})`) : 'not known yet' ],
 					[ 'Last check-in', st?.time ? `${ago(st.time)}, ${st.ok ? 'OK' : 'failed'}` : 'none yet' ],
-					[ 'Next check-in', st?.next && live ? (st.next > Date.now() / 1000 ? `in ${fmtTime(Math.round(st.next - Date.now() / 1000))}` : 'now') : '—' ],
+					[ 'Next check-in', st?.next && live ? (st.next > boxNow() ? `in ${fmtTime(Math.round(st.next - boxNow()))}` : 'now') : '—' ],
 					[ 'Last request to check in', cr.last_ok ? ago(cr.last_ok.time) : 'none yet' ],
 					[ 'Requests refused', String(ref.length) ]
 				]),

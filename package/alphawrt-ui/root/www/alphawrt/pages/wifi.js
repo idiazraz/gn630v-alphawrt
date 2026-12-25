@@ -8,7 +8,7 @@
  * alphawrt.wifi backend (contract v2: side-session notes ws3-wifi-contract.md).
  */
 import { h, icon, badge, card, field, toggle, choice, modal, toast, redraw, fmtTime, more } from '../lib/ui.js';
-import { call, maybe, uci } from '../lib/rpc.js';
+import { call, maybe, uci, boxNow } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 import { qrSvg, wifiQr } from '../lib/qr.js';
 
@@ -79,7 +79,7 @@ export default {
 				p.info.replaceChildren(h('p', { class: 'text-xs opacity-70 mt-1' }, auto
 					? [ 'Picks a quiet channel and moves if it gets crowded, never while you’re using it.',
 						a?.busy_pct != null && b.channel != null && ` Now: channel ${b.channel}, ${a.busy_pct}% busy.`,
-						sw && ` Last moved ${fmtTime(Date.now() / 1000 - sw.time)} ago, ${sw.from} → ${sw.to}: ${sw.reason}.`, lw ]
+						sw && ` Last moved ${fmtTime(boxNow() - sw.time)} ago, ${sw.from} → ${sw.to}: ${sw.reason}.`, lw ]
 					: [ c?.dfs ? 'Radar channel: Wi-Fi starts after a 1-minute radar check.' : '', lw ]));
 			};
 			p.chan.input.addEventListener('change', () => fit(true));

@@ -7,9 +7,10 @@
  * rpcd object "tailscale"; the GN630V's flash is too small for it).
  */
 import { h, icon, badge, alert, card, rows, field, modal, toast, copyText, redraw } from '../lib/ui.js';
-import { call, maybe, uci, list, natted, routerInFront, ddnsStatus } from '../lib/rpc.js';
+import { call, maybe, uci, list, natted, routerInFront, ddnsStatus, boxNow } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 import { qrSvg } from '../lib/qr.js';
+import line from '../lib/line.js';
 
 function fmtBytes(b) {
 	b = +b || 0;
@@ -21,7 +22,7 @@ function fmtBytes(b) {
 
 function fmtAgo(ts) {
 	if (!ts || ts <= 0) return 'Never';
-	const s = Math.floor(Date.now() / 1000) - ts;
+	const s = Math.floor(boxNow()) - ts;
 	if (s < 60) return 'Just now';
 	if (s < 3600) return `${Math.floor(s / 60)} min ago`;
 	if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
@@ -77,7 +78,7 @@ export default {
 			]);
 
 			const wg = uci.get('network', 'wg0');
-			const mode = uci.get('alphawrt', 'setup', 'mode') || 'bridge', isBridge = mode == 'bridge';
+			const [ mode ] = line.mode(), isBridge = mode == 'bridge';
 
 			/* the endpoint: the dynamic DNS name when it's on and works, else the WAN address when it's public, else the
 			 * address this page was opened on. No connection for a moment (net, noaddr) doesn't make it a wrong name */
@@ -179,7 +180,7 @@ export default {
 			!peers.length ? h('p', { class: 'text-sm opacity-70' }, 'None yet. Add one to get a QR code for your phone or laptop.')
 				: h('ul', { class: 'divide-y divide-base-300' }, peers.map(p => {
 					const lp = live[p.public_key] || {}, hs = +lp.latest_handshake || 0;
-					const active = hs > 0 && Date.now() / 1000 - hs < 180;
+					const active = hs > 0 && boxNow() - hs < 180;
 					const rx = +lp.transfer_rx || 0, tx = +lp.transfer_tx || 0;
 					const ip = (list(p.allowed_ips)[0] || '').replace(/\/32$/, '');
 					return h('li', { class: 'flex items-center gap-3 py-2' },

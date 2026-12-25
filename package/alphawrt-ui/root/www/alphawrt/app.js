@@ -7,7 +7,7 @@
  * that runs every 5 s while the page is open and the tab is visible.
  */
 import { h, icon, logo, alert, toast, MODES } from './lib/ui.js';
-import { call, login, logout, loggedIn, onLogout, uci, AuthError, NetError } from './lib/rpc.js';
+import { call, login, logout, loggedIn, onLogout, uci, readClock, AuthError, NetError } from './lib/rpc.js';
 
 const LUCI = '/cgi-bin/luci/';
 /* [ id, label, icon, group ]: the menu is grouped so the everyday pages come first */
@@ -227,6 +227,7 @@ async function refresh(tick, main, mine) {
 
 async function show() {
 	const mine = ++shown, page = route();
+	readClock();
 	drawn = typed = false;
 	if (page == 'logout') {
 		await logout();

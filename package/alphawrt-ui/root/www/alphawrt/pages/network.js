@@ -8,7 +8,7 @@
  * Home lab.
  */
 import { h, icon, card, badge, field, choice, toggle, modal, busy, toast, redraw, fmtTime, more } from '../lib/ui.js';
-import { uci, list, call, maybe, hintName, natted, routerInFront, ip4Ok, ipOk, keptFor, hostOk, ddnsStatus } from '../lib/rpc.js';
+import { uci, list, call, maybe, hintName, natted, routerInFront, ip4Ok, onLan, lanIp, ipOk, keptFor, hostOk, ddnsStatus } from '../lib/rpc.js';
 import { save } from '../lib/apply.js';
 
 const net3 = ip => ip.split('.').slice(0, 3).join('.');
@@ -276,6 +276,11 @@ export default {
 				dest: 'lan', dest_ip: ip.input.value.trim(), dest_port: port.input.value.trim() || ext.input.value.trim(), target: 'DNAT' };
 			if (!portOk(v.src_dport) || !portOk(v.dest_port)) return toast('warn', 'Ports are numbers from 1 to 65535.');
 			if (!ip4Ok(v.dest_ip)) return toast('warn', 'Enter the device’s address, like 192.168.1.50.');
+			if (!onLan(v.dest_ip) || v.dest_ip == lanIp()) return toast('warn', `Enter a device on your network, like ${net3(lanIp())}.50.`);
+			const span = p => { const [ a, b = a ] = String(p || '').split(/[-:]/).map(Number); return [ a, b ]; }, [ a, b ] = span(v.src_dport);
+			const protos = r => { const p = list(r.proto).join(' '); return p && !/all|any/.test(p) ? p.split(' ') : [ 'tcp', 'udp' ]; };
+			const taken = fwds.find(r => r.enabled != '0' && !r.src_dip && !r.src_ip && protos(r).some(p => protos(v).includes(p)) && (([ c, d ]) => a <= d && c <= b)(span(r.src_dport)));
+			if (taken) return toast('warn', `“${taken.name || 'Forward'}” already uses that outside port.`);
 			const ops = [ [ 'add', 'firewall', 'redirect', v ] ];
 			let note = '';
 			if (keep.input.checked && !keptFor(v.dest_ip)) {

@@ -12,7 +12,7 @@
  */
 import { h, icon, badge, field, toggle, modal, toast, redraw, fmtTime, portName } from '../lib/ui.js';
 import { mbps } from '../lib/chart.js';
-import { call, maybe, uci, list, hintName, ip4Ok, keptFor, cabled } from '../lib/rpc.js';
+import { call, maybe, uci, list, hintName, ip4Ok, onLan, lanIp, keptFor, cabled } from '../lib/rpc.js';
 import { online } from '../lib/online.js';
 import { save } from '../lib/apply.js';
 
@@ -22,7 +22,7 @@ export default {
 	title: 'Devices',
 
 	async render(main) {
-		await uci.load('wireless', 'dhcp', 'alphawrt', 'firewall');
+		await uci.load('network', 'wireless', 'dhcp', 'alphawrt', 'firewall');
 		/* where another box routes, it does the blocking: this one's rule sees routed traffic only */
 		const mode = uci.get('alphawrt', 'setup', 'mode'), bridge = mode == 'bridge', noBlock = bridge || mode == 'ap';
 		const head = h('h1', { class: 'text-2xl font-bold' }, 'Devices'), box = h('div');
@@ -120,6 +120,9 @@ export default {
 		if (name != (d.name || '') || fixed != !!host?.ip || (fixed && addr != host?.ip)) {
 			if (!name) return toast('warn', 'Use letters, digits or dashes.');
 			if (fixed && !ap && !ip4Ok(addr)) return toast('warn', 'Enter an address like 192.168.1.50.');
+			/* a guest's address is on the guest network */
+			const net = ip => ip.replace(/\d+$/, '');
+			if (fixed && !ap && (addr == lanIp() || !onLan(addr) && net(addr) != net(d.ip || ''))) return toast('warn', `Pick a free address on your network, like ${net(d.ip || lanIp())}50.`);
 			const other = fixed && !ap && keptFor(addr, d.mac);
 			if (other) return toast('warn', `${addr} is already kept for ${other.name || list(other.mac)[0] || 'another device'}.`);
 			const v = { name, ...(fixed ? { ip: addr } : {}) };

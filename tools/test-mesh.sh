@@ -617,5 +617,8 @@ offer '' >/dev/null; run_ap >/dev/null; s1=$(fetched); run_ap >/dev/null; offer 
 [ "$s1/$s2/$(flashed)" = ready/installing/1 ] && same && ok "installed on go, and only that one" || bad "install: $s1/$s2/$(flashed)"
 fi
 
+# mesh-ap takes this lock itself: a caller that holds it hangs both, and the access point drops out
+grep -rlE '^[^#]*lock[^#]*/var/lock/alphawrt-mesh-ap' "$(dirname "$0")/../package/alphawrt-mesh/root" | grep -v '/mesh-ap$' >&2 && bad "something holds mesh-ap's lock while it runs mesh-ap" || ok "nothing but mesh-ap takes its lock"
+
 [ $fail = 0 ] && echo "ALL PASS" || echo "SOME FAILED"
 exit $fail

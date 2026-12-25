@@ -9,7 +9,7 @@
  * Backend: rpcd alphawrt.mesh (alphawrt-mesh package), refreshed every 5 s.
  */
 import { h, icon, badge, alert, rows, card, toast, modal, toggle, portName, redraw } from '../lib/ui.js';
-import { call, maybe, hintName } from '../lib/rpc.js';
+import { call, maybe, hintName, boxNow } from '../lib/rpc.js';
 
 /* bit/s, as people read it on speed tests */
 function rate(b) {
@@ -63,7 +63,7 @@ export default {
 			card('mesh', 'This access point', null, rows([
 				[ 'Main box', main || '—' ],
 				[ 'Connected through', ap.port ? portName(ap.port) : '—' ],
-				[ 'Last check', ap.time ? ago(Math.max(0, Date.now() / 1000 - ap.time)) : '—' ]
+				[ 'Last check', ap.time ? ago(Math.max(0, boxNow() - ap.time)) : '—' ]
 			]))
 		];
 	},
@@ -90,7 +90,7 @@ export default {
 		const kids = id => st.aps.filter(a => (a.parent || null) == id);
 		const apNode = a => h('li', { class: 'mt-3' },
 			this.node(a.online ? 'mesh' : 'off', a.name || 'Access point',
-				a.online ? badge('ok', 'Online') : badge('warn', a.seen ? `Offline, seen ${ago(Date.now() / 1000 - a.seen)}` : 'Not seen yet'),
+				a.online ? badge('ok', 'Online') : badge('warn', a.seen ? `Offline, seen ${ago(boxNow() - a.seen)}` : 'Not seen yet'),
 				[ a.model, a.fw && `AlphaWRT ${a.fw}`, a.link == 'wireless' ? `Wireless${a.signal != null ? `, ${a.signal} dBm` : ''}` : a.via && !/^bh/.test(a.via) && `on this box’s ${portName(a.via)}`,
 					a.link != 'wireless' && a.speed && `${a.speed >= 1000 ? a.speed / 1000 + ' Gbps' : a.speed + ' Mbps'} cable` ].filter(Boolean).join(' · '),
 				a.online && traffic(a.rate),
@@ -149,12 +149,12 @@ export default {
 	},
 
 	/* the link speed test: running, or its last result (iperf3, TCP, one stream each way) */
-	testing: t => !!t && [ 'asked', 'running' ].includes(t.state) && Date.now() / 1000 - t.at < 70,
+	testing: t => !!t && [ 'asked', 'running' ].includes(t.state) && boxNow() - t.at < 70,
 	speedLine(t) {
 		if (!t) return null;
 		const mb = b => b == null ? '—' : `${Math.round(b / 1e6)} Mbit/s`;
 		const text = this.testing(t) ? 'Speed test running…'
-			: t.state == 'done' ? `Link speed ${ago(Math.max(0, Date.now() / 1000 - t.at))}: ↓ ${mb(t.down)} to it, ↑ ${mb(t.up)} from it`
+			: t.state == 'done' ? `Link speed ${ago(Math.max(0, boxNow() - t.at))}: ↓ ${mb(t.down)} to it, ↑ ${mb(t.up)} from it`
 			: t.state == 'failed' ? `Speed test failed: ${t.error || 'no result'}` : null;
 		return text && h('p', { class: 'text-sm tabular-nums' + (t.state == 'failed' ? ' text-error' : '') }, text);
 	},
