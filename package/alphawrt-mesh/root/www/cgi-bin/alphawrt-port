@@ -1,0 +1,23 @@
+#!/usr/bin/ucode -S
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Razman Zaidi
+'use strict';
+
+/*
+ * The port of the home network the browser that asks is on: { "port": "lan3" },
+ * a Wi-Fi interface's name, or null when that can't be told. Quick Setup asks
+ * before it takes a port off the home network: a browser on that port would
+ * lose the box, and has confirmed the change by the time it does.
+ * It tells a device only about itself, so it needs no login.
+ */
+
+import { stdout, popen } from 'fs';
+import * as mesh from '/usr/share/alphawrt/mesh.uc';
+
+let addr = replace(getenv('REMOTE_ADDR') || '', /^::ffff:/, ''), port = null;
+if (match(addr, /^[0-9a-fA-F.:]+$/s)) {
+	let p = popen(`ip neigh show ${addr} dev br-lan`), mac = match(p.read('all') || '', /lladdr ([0-9a-f:]{17})/);
+	p.close();
+	if (mac) port = filter(mesh.fdb('br-lan'), e => e.mac == mac[1] && !e.local)[0]?.port;
+}
+stdout.write(sprintf('Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n%J\n', { port }));

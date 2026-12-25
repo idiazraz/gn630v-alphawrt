@@ -13,7 +13,7 @@
  * apply without the check and names the address to open, as LuCI did.
  */
 import { h, icon, rows, field, toggle, choice, modal, busy, toast } from '../lib/ui.js';
-import { call, maybe, uci, list, noPassword as hasNoPassword, sessionId } from '../lib/rpc.js';
+import { call, maybe, uci, list, noPassword as hasNoPassword, sessionId, limit } from '../lib/rpc.js';
 import { save, awaitReconnect } from '../lib/apply.js';
 import line from '../lib/line.js';
 
@@ -22,6 +22,8 @@ const IDENTITY = [ 'serial', 'password', 'equipment_id', 'hardware_version', 'so
 const ONT_FIELDS = [ 'equipment_id', 'hardware_version', 'software_version_0', 'software_version_1', 'traffic_management_option' ];
 /* the board's LAN ports, read from its devices at load (the SK-G7220 Black has lan1-lan5) */
 let LAN_PORTS = [ 'lan1', 'lan2', 'lan3', 'lan4' ];
+/* the port this browser is on (cgi-bin/alphawrt-port); on Wi-Fi, or not known: none of LAN_PORTS */
+let myPort;
 const PORT_LABEL = p => [ p, p.replace(/^lan/, 'LAN ') ];
 let PORTS = LAN_PORTS.map(PORT_LABEL);
 /* combo mode can give this port to the ISP's IPTV box (br-iptv), as stock does for Unifi */
@@ -159,6 +161,12 @@ const modeVlan = m => {
 	d.vlan = same && m == was.mode ? was.now
 		: m == 'router' && !(p?.router_vlan && d.proto == 'pppoe') ? '' : String(same && was.vlan || p?.vlan || '');
 	if (t) useOnt(t);
+};
+
+/* behind the provider's own box its VLAN goes with the login only: without one the Internet comes untagged */
+const loginVlan = proto => {
+	const p = preset();
+	if (d.mode == 'router' && p?.router_vlan) d.vlan = proto == 'pppoe' ? String(p.vlan) : '';
 };
 
 const apNote = () => note('alert-warning', 'warn', [ h('b', {}, 'This page loses the box, and it can’t undo this by itself. '),
@@ -364,7 +372,7 @@ const STEPS = {
 					!first && routerPick() ],
 				d.mode == 'router' && !wanPort() && [ pick('Plug your provider’s fibre box into', 'port', PORTS),
 					h('p', { class: 'text-xs opacity-70 mt-1 mb-3' }, 'Not the port your computer is on.') ],
-				h('div', { class: 'grid grid-cols-2 gap-2 mb-2' }, card('proto', 'pppoe', 'PPPoE', 'Username and password'), card('proto', 'dhcp', 'Automatic', 'No login (DHCP)')),
+				h('div', { class: 'grid grid-cols-2 gap-2 mb-2' }, card('proto', 'pppoe', 'PPPoE', 'Username and password', null, loginVlan), card('proto', 'dhcp', 'Automatic', 'No login (DHCP)', null, loginVlan)),
 				d.proto == 'pppoe' && [
 					text('PPPoE username', 'username', { placeholder: 'name@unifi', autocomplete: 'username', hint: 'From your provider’s welcome email or self-care portal.' }),
 					text('PPPoE password', 'ppp_password', { password: true, autocomplete: 'current-password', hint: 'Capital letters matter.' })
@@ -384,6 +392,10 @@ const STEPS = {
 			if (d.mode != 'bridge' && d.proto == 'pppoe' && !d.username) return 'Enter the PPPoE username.';
 			if (d.mode == 'halfbridge' && d.proto != 'pppoe') return 'Half-bridge needs the PPPoE login.';
 			if (d.mode == 'halfbridge' && d.iptv && d.iptv_vlan && d.port == IPTV_PORT) return 'LAN 4 is the IPTV port. Pick another port for your router.';
+			/* this page would lose the box, after it has confirmed the change: no undo */
+			const left = lanPorts(d.mode, d.port, routed() && d.iptv && d.iptv_vlan);
+			if (LAN_PORTS.length > 1 && LAN_PORTS.includes(myPort) && !left.includes(myPort))
+				return `This computer is on ${PORT_LABEL(myPort)[1]} of this box. Pick another port, or move this computer’s cable to another port and reload this page.`;
 		}
 	},
 
@@ -939,6 +951,7 @@ export default {
 		phPresets = phPr.presets || [];
 		first = uci.get('alphawrt', 'setup', 'done') != '1';
 		noPassword = await hasNoPassword();
+		myPort = await fetch('/cgi-bin/alphawrt-port', { cache: 'no-store', signal: limit(5000) }).then(r => r.json()).then(r => r.port, () => null);
 		const [ mode, port ] = line.mode(), wan = uci.get('network', 'wan', 'device') || '', m = /^(pon0|wan|lan\d)(?:\.(\d+))?$/.exec(wan);
 
 		/* each agent reads its own file: omci-agent omci, xpon-agent xpon */
