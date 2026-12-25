@@ -348,7 +348,8 @@ if (type(reply) != 'object') {
 		let found = '/tmp/alphawrt-mesh-found';
 		unlink(found);
 		system("udhcpc -n -q -f -t 2 -T 1 -O 224 -s /usr/libexec/alphawrt/mesh-auto -i br-lan >/dev/null 2>&1");
-		if (unlink(found)) system('ifup lan');
+		/* not ifup: that reloads the Wi-Fi too */
+		if (unlink(found)) system('ubus call network.interface.lan down; ubus call network.interface.lan up');
 	}
 	done({ state: 'none', gw: up.gw, port });
 }

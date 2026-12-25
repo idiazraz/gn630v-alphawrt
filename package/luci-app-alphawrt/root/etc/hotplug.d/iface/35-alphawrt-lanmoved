@@ -21,11 +21,13 @@ echo "$now" > $SAVED
 [ -n "$was" ] && [ "$was" != "$now" ] || exit 0
 
 logger -t alphawrt "the LAN moved from $was to $now: devices get a new address"
-uplink=$(cat /tmp/alphawrt-uplink 2>/dev/null)
 (
-	# DHCP answers for the new network first
+	# DHCP answers for the new network first, and mesh-ap finds the way up again
 	sleep 4
+	uplink=$(cat /tmp/alphawrt-uplink 2>/dev/null)
 	ports=
+	# an access point that doesn't know yet which port that is leaves them all up
+	[ "$(uci -q get network.lan.proto)" = static ] || [ -n "$uplink" ] &&
 	for p in /sys/class/net/br-lan/brif/lan*; do
 		p=${p##*/}
 		[ "$p" = "$uplink" ] || [ ! -d "/sys/class/net/$p" ] || ports="$ports $p"

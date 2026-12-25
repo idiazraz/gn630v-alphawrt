@@ -146,7 +146,12 @@ export default {
 					!together.input.checked && p.b.enabled && h('div', { class: 'card-actions justify-end mt-3' }, qrButton(p.b.ssid, p.b.key))))),
 			!together.input.checked && guestCard()
 		].flat().filter(Boolean));
-		together.input.addEventListener('change', draw);
+		/* what was just changed for both bands stays when they are set apart */
+		const was = Object.fromEntries(Object.entries(shared).map(([ k, f ]) => [ k, f.input.value ]));
+		together.input.addEventListener('change', () => {
+			if (!together.input.checked) for (const [ k, f ] of Object.entries(shared)) if (f.input.value != was[k]) for (const p of per) p[k].input.value = f.input.value;
+			draw();
+		});
 		draw();
 
 		const button = h('button', { class: 'btn btn-primary w-full sm:w-auto sm:px-8' }, 'Save');
