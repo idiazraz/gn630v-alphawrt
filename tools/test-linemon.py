@@ -178,7 +178,7 @@ for l in green:status-6 red:alarm-10 green:wan-online-1; do mkdir -p $S/leds/$l;
 ln -s /t/cur $S/xpon/xpon0/hw; ln -s /t/cur/tx $S/net/pon0/statistics/tx_packets
 for i in 0 1; do mkdir -p $S/net/pon0/queues/tx-$i/byte_queue_limits; ln -s /t/cur/q/$i $S/net/pon0/queues/tx-$i/byte_queue_limits/inflight; done
 for f in sbin/alphawrt-linemon libexec/alphawrt-counters; do
-	sed 's#/sys/#/t/sys/#g; s#/etc/alphawrt#/t/etc#g; s#^D=.*#D=/t/run#; s#/usr/libexec/alphawrt-counters#/t/alphawrt-counters#g; s#/usr/share/rpcd/ucode/xpon.agent#/t/xpon.agent#' /usr-src/$f > /t/${f#*/}
+	sed 's#/sys/#/t/sys/#g; s#/proc/uptime#/w/uptime#; s#/etc/alphawrt#/t/etc#g; s#^D=.*#D=/t/run#; s#/usr/libexec/alphawrt-counters#/t/alphawrt-counters#g; s#/usr/share/rpcd/ucode/xpon.agent#/t/xpon.agent#' /usr-src/$f > /t/${f#*/}
 done
 chmod +x /t/alphawrt-*; PATH=/w/b:$PATH; mkdir -p /t/etc; cat /w/old > /t/etc/events.log
 sh /t/alphawrt-linemon 2>/dev/null
@@ -199,6 +199,9 @@ def main():
             Path("b", name).chmod(0o755)
         Path("run.sh").write_text(RUN)
         Path("old").write_text(OLD + "\n")
+        # the restarted monitor takes the driver lines after the box's uptime. The made-up
+        # lines have their own kernel times, and a runner booted seconds ago is still under them
+        Path("uptime").write_text(f"{uptime + 60:.2f} 0.00\n")
         out = subprocess.run(["docker", "run", "--rm", "--platform", "linux/amd64", "-v", f"{tmp}:/w:ro", "-v", f"{ROOT}:/usr-src:ro",
                               image, "sh", "/w/run.sh"], capture_output=True, text=True)
         os.chdir("/")
