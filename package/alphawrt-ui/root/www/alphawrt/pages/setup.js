@@ -5,12 +5,8 @@
  * Quick Setup, one question per screen (the layout of ui-draft/setup.html):
  *   welcome -> password (only while there is none) -> country -> how you'll use it -> provider -> fibre identity
  *   -> Internet login / your router -> Wi-Fi -> plug in the fibre -> review.
- * Port of luci-app-alphawrt's alphawrt/quicksetup.js: the same uci writes,
- * the password and fibre identity applied at their own steps (Finish saves
- * the identity if that step's button wasn't used), the rest staged and
- * applied at the end with rollback. If the computer's connection
- * moves with the new mode, the box undoes the change and the page offers to
- * apply without the check and names the address to open, as LuCI did.
+ * The password and fibre identity are applied at their own steps, the rest at
+ * the end with rollback. A box that undid it: the page offers to apply without.
  */
 import { h, icon, rows, field, toggle, choice, modal, busy, toast } from '../lib/ui.js';
 import { call, maybe, uci, list, noPassword as hasNoPassword, sessionId, limit } from '../lib/rpc.js';
@@ -22,7 +18,7 @@ const IDENTITY = [ 'serial', 'password', 'equipment_id', 'hardware_version', 'so
 const ONT_FIELDS = [ 'equipment_id', 'hardware_version', 'software_version_0', 'software_version_1', 'traffic_management_option' ];
 /* the board's LAN ports, read from its devices at load (the SK-G7220 Black has lan1-lan5) */
 let LAN_PORTS = [ 'lan1', 'lan2', 'lan3', 'lan4' ];
-/* the port this browser is on (cgi-bin/alphawrt-port); on Wi-Fi, or not known: none of LAN_PORTS */
+/* the port this browser is on */
 let myPort;
 const PORT_LABEL = p => [ p, p.replace(/^lan/, 'LAN ') ];
 let PORTS = LAN_PORTS.map(PORT_LABEL);
@@ -163,7 +159,7 @@ const modeVlan = m => {
 	if (t) useOnt(t);
 };
 
-/* behind the provider's own box its VLAN goes with the login only: without one the Internet comes untagged */
+/* behind TM's own box the VLAN goes with the login only */
 const loginVlan = proto => {
 	const p = preset();
 	if (d.mode == 'router' && p?.router_vlan) d.vlan = proto == 'pppoe' ? String(p.vlan) : '';
@@ -392,7 +388,7 @@ const STEPS = {
 			if (d.mode != 'bridge' && d.proto == 'pppoe' && !d.username) return 'Enter the PPPoE username.';
 			if (d.mode == 'halfbridge' && d.proto != 'pppoe') return 'Half-bridge needs the PPPoE login.';
 			if (d.mode == 'halfbridge' && d.iptv && d.iptv_vlan && d.port == IPTV_PORT) return 'LAN 4 is the IPTV port. Pick another port for your router.';
-			/* this page would lose the box, after it has confirmed the change: no undo */
+			/* it confirms before the port is gone: no undo */
 			const left = lanPorts(d.mode, d.port, routed() && d.iptv && d.iptv_vlan);
 			if (LAN_PORTS.length > 1 && LAN_PORTS.includes(myPort) && !left.includes(myPort))
 				return `This computer is on ${PORT_LABEL(myPort)[1]} of this box. Pick another port, or move this computer’s cable to another port and reload this page.`;
@@ -671,17 +667,7 @@ function networkOps() {
 	const dm = uci.get('dhcp', '@dnsmasq[0]');
 	if (!v6off && dm?.filter_aaaa) ops.push([ 'unset', 'dhcp', dm['.name'], 'filter_aaaa' ]);
 
-	/* half-bridge: the router's port. 32-alphawrt-halfbridge gives it the PPPoE
-	 * address over DHCP and SNATs the box's own traffic, so the wan zone's
-	 * masquerade is off. IPv6: odhcpd delegates to the router (DHCPv6-PD) from
-	 * the port's own prefix only, so the port asks for half of a /56. netifd
-	 * gives out what has a hint first, HB_LAN6: one /64 for this box's own LAN.
-	 * That leaves the port a /61 of a /60, or a /63 of a /62. A /64 has no
-	 * subnet 3: all of it is the port's, the router comes before this box's LAN.
-	 * The router may have a /60 of the port's part (odhcpd stops at /62), of the
-	 * ISP's prefix only, not of the box's private one. With a short lease, as for
-	 * IPv4, a router that didn't see its port restart (a switch in between) asks
-	 * again soon.
+	/* half-bridge: the router's port, its DHCP and IPv6: ui/NOTES.md.
 	 * 98_alphawrt_halfbridge_ipv6 has the same values. */
 	if (d.mode == 'halfbridge') {
 		setOrAdd('network', 'halfbridge', 'interface', { proto: 'static', device: d.port, ip6assign: '57' });

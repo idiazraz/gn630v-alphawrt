@@ -5,11 +5,10 @@
  * [ 'unset', config, section, option ] | [ 'add', config, type, values, name? ] |
  * [ 'remove', config, section ].
  *
- * With rollback (the default) the box undoes the change by itself if this
- * page can't confirm it within 30 s, as LuCI's Save & Apply does: nothing
- * can lock you out. Wi-Fi saves pass rollback: false, because a browser on
- * the Wi-Fi it just changed can never confirm, and the user has the new
- * name and password on screen.
+ * With rollback (the default) the box undoes the change if this page can't
+ * confirm it within 30 s. Wi-Fi saves pass rollback: false: a browser on the
+ * Wi-Fi it just changed can never confirm.
+ * Limit: it confirms after 2 s, so a port that goes later isn't undone.
  */
 import { call, maybe, limit, sessionId, AuthError, NetError } from './rpc.js';
 import { busy, toast } from './ui.js';

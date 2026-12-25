@@ -72,6 +72,16 @@ How this file is kept:
 - Half-bridge: a phone on the USB port that was already plugged in when you turn the mode on works as backup at once.
 - Half-bridge: your router gets only the provider's IPv6 prefix, no longer one of the box's private ones as well, and asks for it again within minutes when a switch hides the port's restart.
 - Half-bridge: the line's packet size (MTU) reaches routers that don't ask for it, and is always right for IPv6.
+- **Pi-hole: the admin password you set is really saved.** On a box that never had Pi-hole on before, it wasn't, and Pi-hole's own admin page stayed open to everyone on your network. **If you use Pi-hole, open its page after this update: it says so when no password is set. Set one there and save.**
+- Pi-hole: the page says when no block list has been downloaded yet, instead of "Blocking".
+- **Changing the box's address no longer leaves your access points and devices behind.** An access point follows within about a minute; it could stay offline for up to 6 hours. Devices plugged straight into the box or on its Wi-Fi are asked to reconnect. Behind a switch, unplug and replug a device that lost its connection.
+- **Quick Setup can't cut you off any more.** If you give your router or your provider's box the port that your own computer is on, the page says so and asks for another one. Before, the computer lost the box and the change wasn't undone.
+- Port forwards: the page refuses a device outside your network, the box itself, and an outside port that another forward already uses.
+- Devices: a fixed address has to be in your network, and can't be the box's own.
+- Wi-Fi: a password or security you just changed stays when you give the two bands their own names.
+- VPN: the page no longer talks about bridge mode on a box where Quick Setup was skipped.
+- Home lab: an SSH key that was only partly copied is refused, instead of saved without working.
+- "Ago" times are right when the box's clock is wrong, as on a box without internet.
 
 ### Known issues
 - Dynamic DNS from the Network page covers IPv4 only, and needs a public address. For IPv6 or another provider, use Advanced settings, Services, Dynamic DNS. A Dynu password can only have letters, digits and . _ ~ - in it: Dynu lets you set a separate one for updates.

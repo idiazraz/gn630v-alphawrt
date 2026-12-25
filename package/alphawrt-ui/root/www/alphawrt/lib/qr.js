@@ -2,14 +2,8 @@
 // Copyright (C) 2026 Razman Zaidi
 /*
  * Minimal QR code encoder for Wi-Fi and VPN join codes: byte mode, error
- * correction L, versions 1-13 (up to 425 bytes), drawn as SVG in the
- * browser so keys never leave the page. Follows the structure of Nayuki's
- * QR generator. Checked 2026-10-28: versions 1-10, Wi-Fi strings with every
- * escaped character, an open network and Unicode all decode with Chrome's
- * BarcodeDetector.
- * Limit: one fixed mask (0); any mask decodes, the penalty-based choice
- * only makes some codes slightly easier to scan.
- * A VPN device's code takes about 315 bytes: ui/check-qr.mjs keeps it fitting.
+ * correction L, versions 1-13 (up to 425 bytes), one fixed mask, drawn as SVG
+ * in the browser so keys never leave the page. More: ui/NOTES.md.
  */
 
 /* ECC level L, by version: data codewords, EC codewords per block, blocks */
