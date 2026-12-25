@@ -36,7 +36,7 @@ const FWSTATE = '/tmp/alphawrt-mesh-fw.json', FWFILE = '/tmp/alphawrt-mesh-fw.bi
 const SINCE = '/tmp/alphawrt-mesh-since', KEYTIME = 3600;
 const WIRED = '/tmp/alphawrt-mesh-wired', LASTUP = '/tmp/alphawrt-mesh-lastup', BR = '/sys/class/net/br-lan/bridge';
 const ubus = connect(), c = cursor();
-const prev = json(readfile(STATE) || 'null');
+const prev = mesh.jread(STATE);
 let wifi_changed = false;
 
 function done(st) {
@@ -67,17 +67,26 @@ if (mode != 'ap') {
 		for (let k in [ 'fwkey', 'nokey' ]) c.delete('alphawrt', 'meshap', k);
 		c.commit('alphawrt');
 	}
+	/* the main box's guest network, copied as an access point: a bridge without an
+	 * address here, and the Wi-Fi page can't make a guest network of its own over it */
+	let net_changed = false;
+	if (c.get('network', 'guest', 'proto') == 'none' && c.get('network', 'guest_dev')) {
+		for (let s in [ 'guest', 'guest_dev' ]) c.delete('network', s);
+		for (let s in [ 'guest_2g', 'guest_5g' ]) if (c.get('wireless', s)) { c.delete('wireless', s); wifi_changed = true; }
+		net_changed = true;
+	}
 	let main = mode != 'bridge' && c.get('alphawrt', 'mesh', 'enabled') != '0';
 	let cr = main && mesh.bh_creds(c);
 	/* fast roaming (802.11r) once an access point is approved, unless turned off */
 	let ft = false;
 	c.foreach('alphawrt', 'meshpeer', s => { if (s.token) ft = true; });
 	ft = ft && main && c.get('alphawrt', 'mesh', 'ft') != '0';
-	wifi_changed = mesh.wifi_main(c, main, ft) | mesh.bh_bss(c, cr, main);
+	wifi_changed = mesh.wifi_main(c, main, ft) || wifi_changed;
+	wifi_changed = mesh.bh_bss(c, cr, main) || wifi_changed;
 	/* the guest network reaches the access points (same test as ft, without the setting) */
 	let peers = false;
 	c.foreach('alphawrt', 'meshpeer', s => { if (s.token) peers = true; });
-	if (mesh.guest_vlan(c, main && peers && !!c.get('network', 'guest'))) {
+	if (mesh.guest_vlan(c, main && peers && !!c.get('network', 'guest')) || net_changed) {
 		c.commit('network');
 		system('ubus call network reload');
 	}
@@ -194,7 +203,7 @@ function hold_table(ports) {
 	system('nft -f /tmp/alphawrt-hold.nft');
 }
 function hold(live, gw) {
-	let h = json(readfile(HOLD) || 'null') || {}, seen = h.seen || {}, held = h.held || {}, found = null;
+	let h = mesh.jread(HOLD) || {}, seen = h.seen || {}, held = h.held || {}, found = null;
 	for (let p in lan_ports) {
 		if (!match(p, /^[A-Za-z0-9_.-]+$/s)) continue;
 		let cup = trim(readfile(`/sys/class/net/${p}/carrier_up_count`) || '');
@@ -296,9 +305,9 @@ let report = {
 	clients: slice(mesh.clients(ubus), 0, 128),
 	down, air,
 	/* a finished link speed test (mesh-speed), sent until the main box answers */
-	speedtest: json(readfile('/tmp/alphawrt-mesh-speed.json') || 'null'),
+	speedtest: mesh.jread('/tmp/alphawrt-mesh-speed.json'),
 	/* how fetching the offered firmware went (mesh-fw) */
-	fwget: json(readfile(FWSTATE) || 'null')
+	fwget: mesh.jread(FWSTATE)
 };
 let body = '/tmp/alphawrt-mesh-report.json';
 writefile(body, sprintf('%J', report));

@@ -46,5 +46,18 @@ out=/tmp/cwmp/refused.json
 want 'refusals logged: SPV names'  'PeriodicInformInterval'
 want 'refusals logged: Reboot'     '"method": "Reboot"'
 ! grep -q hunter2 "$out" && echo "ok   refusal log has no values" || { echo "FAIL refusal log has values"; bad=1; }
+out=/tmp/cwmp/rpc.log
+want 'exchange log: has the requests' '@example.invalid/fw.bin</URL>'
+! grep -q 'hunter2\|setssid\|fileuser\|filepass\|urluser\|urlpass' "$out" && echo "ok   exchange log: no set values, no file server login" || { echo "FAIL secrets in the exchange log"; bad=1; }
+
+echo "== a reply that breaks off"
+python3 -u "$T/mock_acs.py" 18089 cut > /tmp/cwmp-mock.out 2>&1 & M=$!
+sleep 1
+if CWMP_URL=http://127.0.0.1:18089/acs "$UC" $L "$R/usr/sbin/cwmpd" --once 2>/dev/null
+then echo "FAIL counts as a good session"; bad=1; else echo "ok   the session failed"; fi
+sleep 1; kill $M
+out=/tmp/cwmp-mock.out
+want 'and got no answer'           'reply to \[Inform\]'
+! grep -q 'reply to \[GetRPC\|reply to \[GPN' "$out" || { echo "FAIL answered half a request"; bad=1; }
 rm -f "$CWMP_FIXTURE" "$CWMP_ISP_JSON" "$CWMP_ONT_JSON"
 exit $bad

@@ -31,8 +31,8 @@ SCRIPT = [
     ('GPA flood (refused)', f'<cwmp:GetParameterAttributes>{strings(*[""] * 9000)}</cwmp:GetParameterAttributes>'),
     ('SPV flood (refused)', '<cwmp:SetParameterValues><ParameterList>' + '<ParameterValueStruct><Name>x</Name><Value>1</Value></ParameterValueStruct>' * 9000 + '</ParameterList></cwmp:SetParameterValues>'),
     ('SPV interval (refused)', f'<cwmp:SetParameterValues><ParameterList soap-enc:arrayType="cwmp:ParameterValueStruct[1]"><ParameterValueStruct><Name>{IGD}ManagementServer.PeriodicInformInterval</Name><Value xsi:type="xsd:unsignedInt">3600</Value></ParameterValueStruct></ParameterList><ParameterKey>mock-1</ParameterKey></cwmp:SetParameterValues>'),
-    ('SPV password (refused)', f'<cwmp:SetParameterValues><ParameterList soap-enc:arrayType="cwmp:ParameterValueStruct[2]"><ParameterValueStruct><Name>{IGD}ManagementServer.ConnectionRequestPassword</Name><Value xsi:type="xsd:string">hunter2</Value></ParameterValueStruct><ParameterValueStruct><Name>{IGD}LANDevice.1.WLANConfiguration.1.SSID</Name><Value xsi:type="xsd:string">x</Value></ParameterValueStruct></ParameterList><ParameterKey>mock-2</ParameterKey></cwmp:SetParameterValues>'),
-    ('Download (refused)', '<cwmp:Download><CommandKey>fw</CommandKey><FileType>1 Firmware Upgrade Image</FileType><URL>http://example.invalid/fw.bin</URL><Username/><Password/><FileSize>1</FileSize><TargetFileName/><DelaySeconds>0</DelaySeconds><SuccessURL/><FailureURL/></cwmp:Download>'),
+    ('SPV password (refused)', f'<cwmp:SetParameterValues><ParameterList soap-enc:arrayType="cwmp:ParameterValueStruct[2]"><ParameterValueStruct><Name>{IGD}ManagementServer.ConnectionRequestPassword</Name><Value xsi:type="xsd:string">hunter2</Value></ParameterValueStruct><ParameterValueStruct><Name>{IGD}LANDevice.1.WLANConfiguration.1.SSID</Name><Value xsi:type="xsd:string"><![CDATA[a<b]setssid]]></Value></ParameterValueStruct></ParameterList><ParameterKey>mock-2</ParameterKey></cwmp:SetParameterValues>'),
+    ('Download (refused)', '<cwmp:Download><CommandKey>fw</CommandKey><FileType>1 Firmware Upgrade Image</FileType><URL>ftp://urluser:urlpass@example.invalid/fw.bin</URL><Username xsi:type="xsd:string">fileuser</Username><Password><![CDATA[filepass]]></Password><FileSize>1</FileSize><TargetFileName/><DelaySeconds>0</DelaySeconds><SuccessURL/><FailureURL/></cwmp:Download>'),
     ('Reboot (refused)', '<cwmp:Reboot><CommandKey>r</CommandKey></cwmp:Reboot>'),
     ('FactoryReset (refused)', '<cwmp:FactoryReset/>'),
     ('AddObject (refused)', f'<cwmp:AddObject><ObjectName>{IGD}WANDevice.1.WANConnectionDevice.</ObjectName><ParameterKey/></cwmp:AddObject>'),
@@ -70,7 +70,10 @@ class H(http.server.BaseHTTPRequestHandler):
         data = out.encode()
         self.send_response(200)
         self.send_header('Content-Type', 'text/xml; charset="utf-8"')
-        self.send_header('Content-Length', str(len(data)))
+        # "cut": the first request breaks off before its end
+        cut = step == 1 and sys.argv[2:] == ['cut']
+        self.send_header('Content-Length', str(len(data) + (500 if cut else 0)))
         self.end_headers(); self.wfile.write(data)
+        if cut: self.close_connection = True
 
 http.server.HTTPServer(('127.0.0.1', int(sys.argv[1]) if len(sys.argv) > 1 else 18080), H).serve_forever()

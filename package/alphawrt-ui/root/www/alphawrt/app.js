@@ -111,32 +111,58 @@ function shell(page, main) {
 		})));
 }
 
-function loginView(error) {
+/* the password form; done runs once the box has accepted it */
+function loginForm(title, text, done) {
 	const pw = h('input', { type: 'password', name: 'password', class: 'grow min-w-0', autocomplete: 'current-password', autofocus: true });
+	const error = h('div'), btn = h('button', { class: 'btn btn-primary' }, 'Log in');
 	const form = h('form', { class: 'card bg-base-100 border border-base-300 w-full max-w-sm' },
 		h('div', { class: 'card-body gap-4' },
 			logo('h-9 w-auto self-center mb-2'),
-			h('h1', { class: 'text-xl font-bold text-center' }, 'Log in to this box'),
+			h('h1', { class: 'text-xl font-bold text-center' }, title),
+			text && h('p', { class: 'text-sm opacity-80' }, text),
 			h('fieldset', { class: 'fieldset' },
 				h('legend', { class: 'fieldset-legend' }, 'Password'),
 				h('label', { class: 'input w-full' }, pw,
 					h('button', { type: 'button', class: 'btn btn-ghost btn-xs btn-square -mr-2', 'aria-label': 'Show or hide password',
 						onclick: () => { pw.type = pw.type == 'password' ? 'text' : 'password'; } }, icon('eye', 'size-4'))),
 				h('p', { class: 'label text-xs whitespace-normal' }, 'The same password as Advanced settings and SSH (user “root”).')),
-			error && h('div', { role: 'alert', class: 'alert alert-error alert-soft text-sm' }, icon('bad'), error),
-			h('button', { class: 'btn btn-primary' }, 'Log in')));
+			error, btn));
 	form.addEventListener('submit', async e => {
 		e.preventDefault();
-		form.querySelector('.btn-primary').classList.add('btn-disabled');
+		btn.classList.add('btn-disabled');
 		const ok = await login(pw.value).catch(e => e.message);
-		if (ok === true) {
-			sessionStorage.removeItem('alphawrt-setup-offered');	// each login offers Quick Setup until it's done
-			start();
-		}
-		else
-			app.replaceChildren(loginView(ok ? `${ok} Try again in a moment.` : 'That password didn’t work.'));
+		btn.classList.remove('btn-disabled');
+		if (ok === true) return done();
+		error.replaceChildren(h('div', { role: 'alert', class: 'alert alert-error alert-soft text-sm' }, icon('bad'), ok ? `${ok} Try again in a moment.` : 'That password didn’t work.'));
+		pw.select();
 	});
-	return h('main', { class: 'min-h-dvh grid place-items-center p-4' }, form);
+	return form;
+}
+
+const loginView = () => h('main', { class: 'min-h-dvh grid place-items-center p-4' }, loginForm('Log in to this box', null, () => {
+	sessionStorage.removeItem('alphawrt-setup-offered');	// each login offers Quick Setup until it's done
+	start().catch(fail);
+}));
+
+/* what is typed on the page and not saved yet stays when the login ends: then
+ * the password is asked over it. On Quick Setup most choices are buttons, so
+ * there everything counts; its first run keeps the answers by itself. */
+let drawn = false, typed = false, asking = null;
+document.addEventListener('input', () => { typed = true; });
+const unsaved = () => drawn && (route() == 'setup' ? uci.get('alphawrt', 'setup', 'done') == '1' : typed);
+function askAgain() {
+	const at = location.hash;
+	asking = h('dialog', { class: 'modal' }, h('div', { class: 'modal-box p-0 max-w-sm' },
+		loginForm('You’ve been logged out', 'Log in, then save again: what you typed is still here.', () => {
+			asking.remove();
+			asking = null;
+			if (location.hash != at) show();
+		})));
+	/* it stays until the login: a browser lets a page refuse the first Esc (or Back on a phone), not the second */
+	asking.addEventListener('cancel', e => e.preventDefault());
+	asking.addEventListener('close', e => e.target.isConnected && e.target.showModal());
+	document.body.append(asking);
+	asking.showModal();
 }
 
 /* More (phone): everything the dock has no room for */
@@ -165,6 +191,7 @@ const LATER = {};
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const noAnswer = () => alert('warn', 'The box isn’t answering', 'Trying again every few seconds…');
+const wentWrong = e => h('div', { role: 'alert', class: 'alert alert-error alert-soft' }, icon('bad'), `Something went wrong: ${e.message}`);
 
 /* no answer while a page was being drawn: wait for the box, then load all of it
  * again (it may come back with other firmware) */
@@ -180,25 +207,27 @@ async function waitForBox(main, mine) {
 /* run the page's refresh every 5 s, one at a time (a slow answer must not pile
  * up) and only while the page is open. A refresh that fails is tried again. */
 async function refresh(tick, main, mine) {
-	const note = noAnswer();
+	let note = null;
 	for (;;) {
 		await sleep(5000);
 		if (mine != shown) return;
-		if (document.hidden) continue;
+		if (document.hidden || asking) continue;
 		try {
 			/* a request the box never answers must not end the refreshing */
-			await Promise.race([ tick(), new Promise((_, no) => setTimeout(no, 20000, new Error('no answer in 20 s'))) ]);
-			note.remove();
+			await Promise.race([ tick(), new Promise((_, no) => setTimeout(no, 20000, new NetError('no answer in 20 s'))) ]);
+			note?.remove();
 		} catch (e) {
-			if (e instanceof AuthError) throw e;
+			if (e instanceof AuthError) continue;   // onLogout has it: another page, or this one goes on after the login
 			console.error(e);
-			main.prepend(note);
+			note?.remove();
+			main.prepend(note = e instanceof NetError ? noAnswer() : wentWrong(e));
 		}
 	}
 }
 
 async function show() {
 	const mine = ++shown, page = route();
+	drawn = typed = false;
 	if (page == 'logout') {
 		await logout();
 		location.hash = '#/home';
@@ -212,9 +241,13 @@ async function show() {
 	try {
 		const mod = page == 'more' ? more : LATER[page] || (await import(`./pages/${PAGES.includes(page) ? page : 'home'}.js`)
 			.catch(async e => { await call('system', 'board'); throw e; })).default;   // not loaded: no answer, or a broken page?
+		/* another page was opened meanwhile */
+		if (mine != shown) return;
 		document.title = `${mod.title} · AlphaWRT`;
 		const tick = await mod.render(main, { uci, call });
 		spinner.remove();
+		if (mine != shown) return;
+		drawn = true;
 		if (typeof tick == 'function') await refresh(tick, main, mine);
 	}
 	catch (e) {
@@ -225,17 +258,21 @@ async function show() {
 
 /* the page behind the login view stops refreshing itself */
 onLogout(async () => {
-	const mine = ++shown;
+	const keep = unsaved(), mine = keep ? shown : ++shown;
 	/* a restart ends every login. After an update this page's files are gone too: load the new ones */
 	const id = await fetch('/alphawrt/build.txt', { cache: 'no-store' }).then(r => r.ok ? r.text() : '').catch(() => '');
 	if (id && !import.meta.url.includes(`/b/${id.trim()}/`)) return location.reload();
-	if (mine == shown) loggedIn() ? show() : app.replaceChildren(loginView());
+	if (mine != shown) return;
+	if (keep) return loggedIn() || asking || askAgain();
+	/* an open dialog would hide the login view. Not the one that waits for a restart: the page reloads itself after it */
+	for (const d of document.querySelectorAll('dialog[open]')) if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close();
+	loggedIn() ? show() : app.replaceChildren(loginView());
 });
 
 function fail(e) {
 	if (e instanceof AuthError) return;
 	console.error(e);
-	document.getElementById('main')?.append(h('div', { role: 'alert', class: 'alert alert-error alert-soft' }, icon('bad'), `Something went wrong: ${e.message}`));
+	document.getElementById('main')?.append(wentWrong(e));
 }
 
 /*
@@ -273,8 +310,10 @@ async function start() {
 }
 
 addEventListener('hashchange', () => loggedIn() && show());
-/* a button whose request got no answer */
-addEventListener('unhandledrejection', e => { if (e.reason instanceof NetError) toast('bad', e.reason.message); });
+/* a button whose request failed, and that says nothing about it itself */
+addEventListener('unhandledrejection', ({ reason: e }) => {
+	if (!(e instanceof AuthError)) toast('bad', e instanceof NetError ? e.message : `Something went wrong: ${e?.message || e}`);
+});
 if (loggedIn())
 	start().catch(fail);
 else

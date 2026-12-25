@@ -584,6 +584,7 @@ function networkOps() {
 	const hbZone = uci.sections('firewall', 'zone').find(z => z.name == 'halfbridge'), wanZone = uci.sections('firewall', 'zone').find(z => z.name == 'wan');
 	const hbRules = [ ...uci.sections('firewall', 'forwarding').filter(f => f.src == 'halfbridge' && f.dest == 'wan'),
 		...uci.sections('firewall', 'rule').filter(r => r.src == 'wan' && r.dest == 'halfbridge') ];
+	const HB_LAN6 = { ip6assign: '64', ip6hint: '3' }, lan6 = uci.get('network', 'lan') || {};
 	/* leaving half-bridge, bridge mode included: drop its port, zone and rules */
 	if (d.mode != 'halfbridge') {
 		if (has('halfbridge')) ops.push([ 'remove', 'network', 'halfbridge' ]);
@@ -592,6 +593,8 @@ function networkOps() {
 		for (const x of hbRules) ops.push([ 'remove', 'firewall', x['.name'] ]);
 		if (hbZone && wanZone) ops.push([ 'set', 'firewall', wanZone['.name'], { masq: '1' } ]);
 		if (String(uci.get('network', 'lan', 'ip6class')) == 'local') ops.push([ 'unset', 'network', 'lan', 'ip6class' ]);
+		if (has('halfbridge') && lan6.ip6assign == HB_LAN6.ip6assign && lan6.ip6hint == HB_LAN6.ip6hint)
+			ops.push([ 'set', 'network', 'lan', { ip6assign: '60' } ], [ 'unset', 'network', 'lan', 'ip6hint' ]);
 	}
 	/* bridge mode puts 192.168.100.1 on br-wan (gnmgmt): any other interface
 	 * with it (a second LAN-side management address) is off meanwhile */
@@ -647,11 +650,19 @@ function networkOps() {
 	/* half-bridge: the router's port. 32-alphawrt-halfbridge gives it the PPPoE
 	 * address over DHCP and SNATs the box's own traffic, so the wan zone's
 	 * masquerade is off. IPv6: odhcpd delegates to the router (DHCPv6-PD) from
-	 * the port's own prefix only, so the port takes half of a /56, and all of
-	 * a /60 or /64: the router comes before this box's own LAN. */
+	 * the port's own prefix only, so the port asks for half of a /56. netifd
+	 * gives out what has a hint first, HB_LAN6: one /64 for this box's own LAN.
+	 * That leaves the port a /61 of a /60, or a /63 of a /62. A /64 has no
+	 * subnet 3: all of it is the port's, the router comes before this box's LAN.
+	 * The router may have a /60 of the port's part (odhcpd stops at /62), of the
+	 * ISP's prefix only, not of the box's private one. With a short lease, as for
+	 * IPv4, a router that didn't see its port restart (a switch in between) asks
+	 * again soon.
+	 * 98_alphawrt_halfbridge_ipv6 has the same values. */
 	if (d.mode == 'halfbridge') {
 		setOrAdd('network', 'halfbridge', 'interface', { proto: 'static', device: d.port, ip6assign: '57' });
-		setOrAdd('dhcp', 'halfbridge', 'dhcp', { interface: 'halfbridge', dhcpv4: 'disabled', dhcpv6: 'server', ra: 'server' });
+		setOrAdd('dhcp', 'halfbridge', 'dhcp', { interface: 'halfbridge', dhcpv4: 'disabled', dhcpv6: 'server', dhcpv6_pd_min_len: '60', prefix_filter: '2000::/3', leasetime: '10m', ra: 'server' });
+		if (LAN_PORTS.length > 1 && lan6.ip6assign == '60' && !lan6.ip6hint) ops.push([ 'set', 'network', 'lan', HB_LAN6 ]);
 		const zv = { name: 'halfbridge', network: [ 'halfbridge' ], input: 'ACCEPT', output: 'ACCEPT', forward: 'REJECT' };
 		ops.push(hbZone ? [ 'set', 'firewall', hbZone['.name'], zv ] : [ 'add', 'firewall', 'zone', zv ]);
 		if (!hbRules.length) {
@@ -680,8 +691,8 @@ function allOps() {
 		if (!w || fromMain()) continue;
 		if (d.mode == 'bridge' && !d.wifi_keep) { ops.push([ 'set', 'wireless', sid, { disabled: '1' } ]); continue; }
 		const ssid = d.same ? d.ssid0 : d[`ssid${r}`], key = d.same ? d.key0 : d[`key${r}`];
-		/* a security type chosen on the Wi-Fi page (WPA2 only for a printer) stays */
-		const encryption = /^(psk2|sae)/.test(w.encryption) ? w.encryption : 'sae-mixed';
+		/* a security type chosen before (WPA2 only for a printer, in Advanced also an older one) stays */
+		const encryption = /^(psk|sae|wpa)/.test(w.encryption) ? w.encryption : 'sae-mixed';
 		ops.push([ 'set', 'wireless', sid, { ...(wake ? { disabled: '0' } : {}), ...(ssid ? { ssid } : {}), ...(key ? { key, encryption } : {}) } ]);
 		/* the radio too: a fresh config can leave it off */
 		if (wake) ops.push([ 'unset', 'wireless', w.device, 'disabled' ]);
@@ -806,17 +817,19 @@ async function savePage(ev) {
 	const btn = ev.currentTarget;
 	btn.disabled = true;
 	err = null;
-	for (const id of sections()) {
-		err = (await STEPS[id].check?.()) || null;
-		if (err) {
-			cur = id;
-			btn.disabled = false;
-			draw();
-			return document.getElementById(`setup-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	try {
+		for (const id of sections()) {
+			err = (await STEPS[id].check?.()) || null;
+			if (err) {
+				cur = id;
+				draw();
+				return document.getElementById(`setup-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+			}
 		}
+		err = (await STEPS.finish.check?.()) || null;
 	}
-	err = (await STEPS.finish.check?.()) || null;
-	btn.disabled = false;
+	/* a check that asks the box can fail: the login has ended, or no answer */
+	finally { btn.disabled = false; }
 	if (err) return draw();
 	finish();
 }
@@ -851,8 +864,8 @@ async function go(delta, ev) {
 	const steps = visible(), i = steps.indexOf(cur), s = STEPS[cur], btn = ev?.currentTarget;
 	if (delta > 0) {
 		if (btn) btn.disabled = true;
-		err = (await s.check?.()) || null;
-		if (btn) btn.disabled = false;
+		try { err = (await s.check?.()) || null; }
+		finally { if (btn) btn.disabled = false; }
 		if (err) return draw();
 		if (cur == 'finish') return finish();
 	}

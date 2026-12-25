@@ -20,9 +20,9 @@ let sid = null, seq = 0;
 try { sid = localStorage.getItem(KEY); } catch (e) {}
 
 /* the login ended: an hour without a request, or the box restarted. Whoever
- * asked, and whatever it does with the error, app.js brings up the login view,
- * or the page again if there is a newer login from another tab or Advanced */
-export class AuthError extends Error { constructor() { super('You’ve been logged out. Log in again.'); } }
+ * asked, and whatever it does with the error, app.js asks for the password, or
+ * goes on with the newer login if there is one from another tab or Advanced */
+export class AuthError extends Error { constructor() { super(sid ? 'You’ve logged in again somewhere else. Please try that once more.' : 'You’ve been logged out. Log in again.'); } }
 let ended = () => {};
 export const onLogout = f => { ended = f; };
 const loggedOut = session => {

@@ -42,6 +42,7 @@ const RUN = '/tmp/cwmp';
 const IFACE = 'tr069';
 const LOG = RUN + '/rpc.log';
 const LOG_MAX = 262144;
+const BODY_MAX = 65536;   // of one message in the log
 
 let cfg = {};
 let last_err = null;
@@ -83,12 +84,24 @@ function load_cfg() {
 	if (getenv('CWMP_URL')) { cfg.url = getenv('CWMP_URL'); cfg.enabled = true; cfg.mock = true; }
 }
 
+// *** for the text of the elements that match name: what comes before the next
+// tag, and CDATA sections (the last one may be cut off)
+function redact(body, name) {
+	return replace(body, regexp('(<([A-Za-z0-9_-]+:)?' + name + '([[:space:]][^>]*)?>)([^<]|<!\\[CDATA\\[([^]]|][^]]|]]+[^]>])*(]]+>|]*$))*', 'gi'), '$1***');
+}
+
 function log_rpc(dir, body) {
 	let st = fs.stat(LOG);
 	if (st && st.size > LOG_MAX)
 		fs.rename(LOG, LOG + '.1');
+	body = substr(body ?? '', 0, BODY_MAX);
 	// redact the value that follows any password/key-like parameter name
-	body = replace(body ?? '', /(<Name>[^<]*(Password|Passwd|Key|Secret|PSK|Passphrase)[^<]*<\/Name>[[:space:]]*<Value[^>]*>)[^<]*/gi, '$1***');
+	body = replace(body, /(<Name>[^<]*(Password|Passwd|Key|Secret|PSK|Passphrase)[^<]*<\/Name>[[:space:]]*<Value[^>]*>)[^<]*/gi, '$1***');
+	// a Download's file server login, also one in its address, and every value the ACS tries to set
+	body = redact(body, '(Username|Password)');
+	body = replace(body, /:\/\/[^\/<[:space:]]*@/g, '://***@');
+	if (substr(dir, 0, 3) == 'ACS' && match(body, /SetParameterValues/))
+		body = redact(body, 'Value');
 	let f = fs.open(LOG, 'a');
 	f.write(sprintf('--- %s %s\n%s\n', time_iso(), dir, body));
 	f.close();
@@ -543,7 +556,8 @@ function post(body) {
 		RUN, RUN, req, resp, codef, RUN);
 	let p = fs.popen(cmd, 'w');
 	p.write(opts);
-	p.close();
+	// curl prints the HTTP code of a reply it didn't get whole, too
+	if (p.close() != 0) return { code: 0, body: '' };
 	return { code: int(trim(fs.readfile(codef) ?? '0')), body: fs.readfile(resp) ?? '' };
 }
 
@@ -605,6 +619,18 @@ let boot = !fs.access(RUN + '/booted');
 let retry = 0;
 let periodic = false;
 while (true) {
+	// The OLT (OMCI) and DHCP option 43 can fill in the URL and login after this
+	// started: read them again before each session. Not while the connection is
+	// down, a fibre drop empties the OMCI entries.
+	let was_up = iface_up(cfg.iface);
+	if (was_up) {
+		let was = cfg;
+		load_cfg();
+		// gone isn't changed: a DHCP server can leave option 43 out of a renewal
+		if (!cfg.ok || !cfg.url) cfg = was;
+		if (cfg.mgmt?.vid != was.mgmt?.vid && !once && !dry) exit(0);   // procd starts us again, and cwmp-net moves the VLAN
+		if (cfg.url == was.url) cfg.acs_ip = was.acs_ip;
+	}
 	let ev = [];
 	if (boot) push(ev, '1 BOOT');
 	if (!boot && periodic) push(ev, '2 PERIODIC');
@@ -612,7 +638,7 @@ while (true) {
 	if (!length(ev)) push(ev, '2 PERIODIC');
 	state.retry = retry;
 	last_err = null;
-	let ok = iface_up(cfg.iface) && session(ev);
+	let ok = was_up && session(ev);
 	if (!ok && !last_err) last_err = sprintf('interface %s is down', cfg.iface);
 	if (once || dry) exit(ok ? 0 : 1);
 	let wait;
@@ -625,10 +651,16 @@ while (true) {
 		wait = min(5 * math.pow(2, min(retry, 9)), cfg.interval);
 	}
 	write_status({ time: time(), ok, events: ev, error: last_err, next: time() + wait, retry });
-	// wake early on a connection request (cwmpd-connreq touches the file)
+	// wake early on a connection request (cwmpd-connreq touches the file), or
+	// when the connection is back after a failed session
 	periodic = true;
 	for (let t = 0; t < wait; t += 5) {
 		if (fs.access(RUN + '/connreq')) { periodic = false; break; }
 		sleep(5000);
+		if (!ok) {
+			let up = iface_up(cfg.iface);
+			if (up && !was_up) { retry = 0; break; }
+			was_up = up;
+		}
 	}
 }

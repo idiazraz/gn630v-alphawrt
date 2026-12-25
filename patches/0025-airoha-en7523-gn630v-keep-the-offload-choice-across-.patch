@@ -7,20 +7,22 @@ Subject: [PATCH] airoha: en7523: gn630v: keep the offload choice across
 The defaults script runs again after each upgrade and switched software
 flow offload back on for someone who turned it off to shape traffic.
 ---
- .../en7523/base-files/etc/uci-defaults/96_alphawrt_offload     | 3 +++
- 1 file changed, 3 insertions(+)
+ .../en7523/base-files/etc/uci-defaults/96_alphawrt_offload     | 5 +++++
+ 1 file changed, 5 insertions(+)
 
 diff --git a/target/linux/airoha/en7523/base-files/etc/uci-defaults/96_alphawrt_offload b/target/linux/airoha/en7523/base-files/etc/uci-defaults/96_alphawrt_offload
-index 9941fbec9f..93ad39477c 100755
+index 9941fbec9f..c0c893606f 100755
 --- a/target/linux/airoha/en7523/base-files/etc/uci-defaults/96_alphawrt_offload
 +++ b/target/linux/airoha/en7523/base-files/etc/uci-defaults/96_alphawrt_offload
-@@ -15,6 +15,9 @@ rm -f /etc/nftables.d/20-alphawrt-hw-offload.nft
+@@ -15,6 +15,11 @@ rm -f /etc/nftables.d/20-alphawrt-hw-offload.nft
  	cp /usr/share/alphawrt/gn630v-hw-offload.nft /usr/share/nftables.d/ruleset-post/20-alphawrt-hw-offload.nft
  }
  
-+# First boot only (packet_steering is set from then on): a later change on
-+# the firewall page is kept across upgrades.
-+[ -n "$(uci -q get network.globals.packet_steering)" ] && exit 0
++# First boot only: a later change on the firewall page is kept across upgrades.
++# From then on packet_steering is set, and since 0.7.0 also the mark of
++# 97_alphawrt_ntp_server, which runs after this script.
++[ -n "$(uci -q get network.globals.packet_steering; uci -q get alphawrt.setup.ntp_server)" ] && exit 0
++
  uci -q batch <<UCI
  set firewall.@defaults[0].flow_offloading=1
  set firewall.@defaults[0].flow_offloading_hw=0

@@ -164,6 +164,11 @@ return view.extend({
 		o.placeholder = _('automatic');
 		o = s.option(form.Value, 'url', _('ACS URL'), _('Leave empty to use the stock firmware\'s, the OLT\'s or DHCP\'s.'));
 		o.placeholder = _('automatic');
+		// as cwmp/config.uc: it refuses any other address, and TR-069 then waits
+		o.validate = function(section_id, value) {
+			return !value || /^https?:\/\/[A-Za-z0-9._-]+(:[0-9]{1,5})?([\/?][A-Za-z0-9._~:\/?#@!$&()*+,;=%|^-]*)?$/.test(value) ||
+				_('A web address like http://acs.example.net:7547/path');
+		};
 		o = s.option(form.Value, 'username', _('ACS username'));
 		o.depends({ url: '', '!reverse': true });
 		o = s.option(form.Value, 'password', _('ACS password'));
@@ -185,7 +190,7 @@ return view.extend({
 				]),
 				E('div', { 'class': 'cbi-section' }, [
 					E('h3', {}, _('ACS exchange log')),
-					E('p', { 'class': 'cbi-section-descr' }, _('The last 300 lines. Values of password-like parameters are hidden.')),
+					E('p', { 'class': 'cbi-section-descr' }, _('The last 300 lines. Passwords and the values the ISP tried to set are hidden.')),
 					logBox
 				])
 			]);

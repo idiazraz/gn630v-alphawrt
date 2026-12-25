@@ -28,11 +28,19 @@ function now() {
 	let c = clock(true);
 	return c[0] + c[1] / 1e9;
 }
+/* seconds since the start: the box has no clock battery, so the internet's time
+ * can move its clock by days in the middle of a pairing window */
+export const uptime = () => clock(true)[0];
+
+/* a JSON file. null when it isn't there or was cut short (json() would end the script) */
+export function jread(path) {
+	try { return json(readfile(path) || 'null'); } catch (e) { return null; }
+}
 
 /* [ down, up ] in bit/s for a counter pair, against the last reading of key */
 let cache, fresh = {};
 export function rate(key, down_bytes, up_bytes) {
-	cache ??= json(readfile(RATES) || '{}') || {};
+	cache ??= jread(RATES) || {};
 	let t = now(), p = cache[key], r = [ 0, 0 ];
 	fresh[key] = [ down_bytes, up_bytes, t ];
 	if (p && t > p[2] && down_bytes >= p[0] && up_bytes >= p[1])
@@ -158,13 +166,14 @@ export function sender(addr, sport, self) {
 		? { mac: hit[0][2], port: hit[0][3], routed: length(mine(set.routed)) > 0 } : null;
 }
 /* is this device on an access point's Wi-Fi, as that one last reported? A full
- * list may have left it out: then nobody new gets in.
+ * list may have left it out, and so may a report cut short: then nobody new gets in.
  * Limit: one that moves between two APs in step with their reports isn't seen */
 export const AIR_MAX = 512;
 export function on_air(mac) {
 	for (let f in lsdir(DIR) || []) {
-		let a = match(f, /^[0-9a-f]{12}\.json$/s) && json(readfile(`${DIR}/${f}`) || 'null'), air = a?.air || [];
-		if (length(air) >= AIR_MAX || index(air, mac) >= 0 || length(filter(a?.clients || [], x => x.mac == mac))) return true;
+		if (!match(f, /^[0-9a-f]{12}\.json$/s)) continue;
+		let a = jread(`${DIR}/${f}`), air = a?.air || [];
+		if (!a || length(air) >= AIR_MAX || index(air, mac) >= 0 || length(filter(a?.clients || [], x => x.mac == mac))) return true;
 	}
 	return false;
 }
@@ -236,7 +245,7 @@ export function fw_sig(key, nonce, fw) {
 /* seconds left in this box's pairing window (WPS button or "Add access point"),
  * or in REKEY: an access point's, after WPS was held on it, for a new fw_sig key */
 export function pair_left(file) {
-	let t = +(trim(readfile(file ?? PAIR) || '') || 0) - time();
+	let t = +(trim(readfile(file ?? PAIR) || '') || 0) - uptime();
 	return t > 0 ? t : 0;
 }
 

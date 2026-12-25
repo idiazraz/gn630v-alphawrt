@@ -22,11 +22,37 @@ How this file is kept:
 - **Devices and Home count the devices that are really on.** Before, a device counted for as long as its address was reserved, up to 12 hours after it left. Devices that are off stay on the Devices page, at the end, and you can still rename, block or wake them. The Fibre page's picture no longer shows a number of devices.
 - Mesh page: "Forget" says that the access point still knows your Wi-Fi passwords, and what to do if you give it away or lost it.
 - Phone (TEL port): the SIP software is now baresip and libre 4.14.0 instead of 3.16.0, which closes published security holes in the old one. Your phone settings stay as they are.
+- The TR-069 exchange log leaves out the values your provider tried to set and the login of its file server, so it is safer to share.
+- Half-bridge: the router's port restarts once when the first public address arrives after a start, or when the mode or the port was just changed, so your router asks for it right away.
+- Half-bridge: your router can get a /60 (16 networks with IPv6) when it asks for one and the line has a /56. It got four networks at most before.
+- **Half-bridge: on a line with a /60 or /62 IPv6 prefix, your router and this box's own LAN and Wi-Fi both get IPv6.** Before, only the router did. A /64 can't be shared, so it still goes to the router. In this mode the box's own LAN has a single /64, so another router on the LAN side gets no prefix of its own.
 
 ### Fixed
 - **VPN: the QR code of a device shows again.** It never appeared, because the page couldn't draw a code that long.
 - Devices page and Home: a device with a fixed address of its own is listed and counted, on a cable or on the Wi-Fi. An access point linked to the main box over Wi-Fi no longer shows a second time on the Devices page, as an unnamed device.
 - The fibre report no longer contains what the provider's login server said word for word, which could include your internet username.
+- **What you typed stays when the login ends.** After an hour without use, or a restart of the box, the page asks for the password over what you were filling in; log in and save again. It used to start over with an empty form, also in a later run of Quick Setup.
+- The login page no longer hides behind an open window, and keeps the password you typed when the box doesn't answer.
+- A button that fails says so (creating a VPN device closed the window without a word), and a page that fails to refresh says why instead of "The box isn't answering".
+- Opening another page before the last one has loaded no longer leaves the wrong title on the browser tab.
+- A later run of Quick Setup no longer changes a Wi-Fi security type that was set in Advanced (WPA/WPA2 mixed, for an old device).
+- **ISP management (TR-069): changed settings are used at once.** A new server address, VLAN or login, or another provider in Quick Setup, only counted after a restart. So did a login the provider's side sent late. After an outage, the box now reports again as soon as that connection is back.
+- TR-069: a reply that breaks off no longer counts as a good check-in, and the pages refuse an address the box can't use.
+- **The Fibre page works after a refused internet login.** A quote or a backslash in the provider's answer (User "x" is already logged in) left the Fibre pages and Home's line check without counters, graphs and events, also after a restart.
+- **An access point that was reset joins again with the WPS button,** without pressing Forget on the main box first.
+- A box that was an access point and is a router again no longer shows a guest Wi-Fi that gives its guests no address.
+- Mesh: the 120 seconds for pairing no longer end early when the box gets the time from the internet meanwhile, two link speed tests in a row no longer fail, and a state file cut short no longer stops an access point until it restarts.
+- An update keeps two more choices made by hand: an encrypted DNS server that an older AlphaWRT used too, and flow offloading "None" when the packet steering setting was cleared.
+- Half-bridge: your router keeps IPv6 when its port restarts after an outage or a new public address. With some providers it was gone until the next renewal.
+- Half-bridge: a short reconnect no longer interrupts DNS for your home network.
+- Half-bridge: your router also notices an outage when the provider refuses the login at once.
+- **Half-bridge: turning the mode on gives your router IPv6 without a restart of the box.** A router that was already plugged in also no longer keeps its old address from the home network.
+- **Half-bridge: turning the mode off no longer blocks IPv6 for your home network** for up to two hours.
+- Half-bridge: when the box puts the old settings back while your router's port restarts, the internet works again at once.
+- Half-bridge: when you pick another port for your router, IPv6 works there too, and nothing is left behind on the old port.
+- Half-bridge: a phone on the USB port that was already plugged in when you turn the mode on works as backup at once.
+- Half-bridge: your router gets only the provider's IPv6 prefix, no longer one of the box's private ones as well, and asks for it again within minutes when a switch hides the port's restart.
+- Half-bridge: the line's packet size (MTU) reaches routers that don't ask for it, and is always right for IPv6.
 
 ### Known issues
 - Dynamic DNS from the Network page covers IPv4 only, and needs a public address. For IPv6 or another provider, use Advanced settings, Services, Dynamic DNS. A Dynu password can only have letters, digits and . _ ~ - in it: Dynu lets you set a separate one for updates.

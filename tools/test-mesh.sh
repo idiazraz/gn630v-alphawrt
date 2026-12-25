@@ -305,6 +305,17 @@ p=$($D mesh-main ucode -e "$RPC for (let a in m.status.call({}).aps) print(a.id,
 echo "$p" | grep -q "aa > main" && echo "$p" | grep -q "bb > 00:00:00:00:00:aa" && echo "$p" | grep -q "cc > 00:00:00:00:00:bb" \
 	&& ok "daisy chain: main > A > B > C" || bad "chain parents: $p"
 
+# 6b. link speed test: one at a time, each with a server of its own
+$D mesh-main sh -c 'printf "#!/bin/sh\nexec sleep 60\n" > /usr/bin/iperf3; chmod +x /usr/bin/iperf3'
+sp() { $D mesh-main ucode -e "$RPC print(m.speedtest.call({ args: { id: '00:00:00:00:00:$1' } }), '\n');"; sleep 1; $D mesh-main cat /var/run/alphawrt-mesh-iperf3.pid; }
+r1=$(sp aa); r2=$(sp bb); $D mesh-main sh -c 'echo "{\"state\":\"done\",\"at\":$(date +%s)}" > /tmp/alphawrt-mesh/speed-0000000000aa.json'; r3=$(sp bb)
+P1=$(echo "$r1" | tail -1); P3=$(echo "$r3" | tail -1)
+echo "$r1" | grep -q '"ok": true' && echo "$r2" | grep -q '"busy"' && echo "$r3" | grep -q '"ok": true' && [ "$P1" != "$P3" ] && ! $D mesh-main test -d "/proc/$P1" && $D mesh-main test -d "/proc/$P3" \
+	&& ok "link speed test: one at a time, with a fresh server" || bad "speed test: $r1 | $r2 | $r3"
+# 6c. a state file cut short doesn't stop the agent
+$D mesh-ap sh -c 'printf "{\"state\":" > /tmp/alphawrt-mesh-ap.json; printf "{" > /tmp/alphawrt-mesh-rates.json'
+run_ap 2>&1 | grep -q '"state": "ok"' && ok "a state file cut short: the round goes on" || bad "cut state file"
+
 # 7. WPS button: a short press does nothing (and stops client WPS); a 5 s hold pairs
 $D mesh-ap sh -c 'ACTION=released SEEN=1 /etc/rc.wps/10-alphawrt-mesh; echo $?' | grep -qx 0 && sleep 1 \
 	&& ! $D mesh-ap test -e /tmp/alphawrt-mesh/pair-until && ok "short WPS press: nothing" || bad "short press"
@@ -355,10 +366,13 @@ r=$($D mesh-ap ucode -e 'import * as m from "/usr/share/alphawrt/mesh.uc"; print
 $D mesh-ap ip link set br-lan address "$BRM"
 [ "$r" = "$E0" ] && ok "box id stays the base MAC when br-lan's MAC changes" || bad "box id: $r (eth0 $E0)"
 
-# 9. leaving AP mode: STP off again, wireless link removed
+# 9. leaving AP mode: STP off again, wireless link and the main box's guest network removed
+$D mesh-ap sh -c 'uci set network.guest_dev=device; uci set network.guest_dev.type=bridge; uci set network.guest_dev.name=br-guest; uci set network.guest=interface; uci set network.guest.proto=none; uci set network.guest.device=br-guest; uci commit network
+	uci set wireless.guest_5g=wifi-iface; uci set wireless.guest_5g.network=guest; uci commit wireless'
 $D mesh-ap sh -c 'uci set alphawrt.setup.mode=router; uci commit alphawrt; /usr/libexec/alphawrt/mesh-ap'
 [ "$($D mesh-ap cat /sys/class/net/br-lan/bridge/stp_state)" = 0 ] && [ -z "$($D mesh-ap uci -q get network.brlan.stp)" ] \
 	&& [ -z "$($D mesh-ap uci -q get wireless.alphawrt_bhsta)" ] && ok "leaving AP mode: STP off, wireless link gone" || bad "leave AP"
+[ -z "$($D mesh-ap uci -q get network.guest)$($D mesh-ap uci -q get network.guest_dev)$($D mesh-ap uci -q get wireless.guest_5g)" ] && ok "leaving AP mode: the main box's guest network gone" || bad "leave AP: guest"
 fi
 
 if [ $PART = net ]; then
@@ -457,13 +471,19 @@ $D mesh-main sh -c 'rm -f /tmp/alphawrt-mesh/pending/*'; o0=$(listed); r0=$(clai
 $D mesh-main nft list set bridge alphawrt_mesh from | grep -q "${MAIN%.*}\.201 .*\"lan3\"" || bad "the routed post didn't come in on lan3"
 [ "$o0$r0$r1$o1" = "false $W${W}true " ] && [ -z "$(waiting 020000000201)" ] && ok "by way of a router on a cable: refused, and the page tells about older boxes" || bad "routed: $o0 $r0 $r1 $o1"
 # the same while this box pairs: that's when an AP gets the root password hash
-window() { $D mesh-main sh -c "echo \$((\$(date +%s) + $1)) > /tmp/alphawrt-mesh/pair-until"; }
+window() { $D mesh-main sh -c "echo \$((\$(cut -d. -f1 /proc/uptime) + $1)) > /tmp/alphawrt-mesh/pair-until"; }
 pclaim() { echo "{\"id\":\"02:00:00:00:02:0$1\",\"token\":\"7777777777777777777777777777777$1\",\"link\":\"wireless\",\"pair\":true,\"nopass\":true}" | jpost main n20$1 | grep -oE '"state": "[a-z]*"|abcdefgh'; }
 window 100; r0=$(pclaim 1); r1=$(pclaim 3); aged; r2=$(pclaim 1)
 [ "$r0$r1$r2" = "$W$W$W" ] && ok "in the pairing window: nobody by way of a router, nobody before the wait" || bad "pairing: $r0 $r1 $r2"
 $D mesh-main sh -c "ip -n n201 route del $MAIN/32; ip netns add n204; ip link add w0 netns n204 type veth peer name bh0.sta1; ip link set bh0.sta1 master br-lan; ip link set bh0.sta1 up
 	ip -n n204 link set lo up; ip -n n204 link set w0 up; ip -n n204 addr add ${MAIN%.*}.204/16 dev w0; ip netns exec n204 sh -c 'echo 255 > /proc/sys/net/ipv4/ip_default_ttl'"
 r=$(pclaim 4); echo "$r" | grep -q '"ok"' && echo "$r" | grep -q abcdefgh && ok "a box on the backhaul joins at once and gets the root password hash" || bad "backhaul pairing: $r"
+# that box was reset: another token. Only while both are pairing, and its old entry goes
+reset() { echo "{\"id\":\"02:00:00:00:02:04\",\"token\":\"88888888888888888888888888888888\",\"link\":\"$1\",\"pair\":$2}" | jpost main n204 | grep -oE '"state": "[a-z]*"'; }
+$D mesh-main sh -c 'uci set alphawrt.ap_020000000204.keyed=1; uci commit alphawrt'
+r0=$(reset cable false); r1=$(reset wireless true); window -1; r2=$(reset wireless true); r3=$(pclaim 4)
+[ "$r0$r1$r2$r3" = '"state": "denied""state": "ok""state": "ok""state": "denied"' ] && [ -z "$($D mesh-main uci -q get alphawrt.ap_020000000204.keyed)" ] \
+	&& ok "an access point that was reset joins again while pairing, and only then" || bad "reset AP: $r0 $r1 $r2 $r3"
 window -1; $D mesh-main sh -c 'uci delete alphawrt.ap_020000000204; uci commit alphawrt; rm -f /tmp/alphawrt-mesh/pending/*'
 # a device that was on an AP's Wi-Fi between two reports: in its air list, not in clients
 M3=$($D mesh-main ip -n n203 -o link show w0 | sed 's/.*ether \([0-9a-f:]*\).*/\1/'); F=/tmp/alphawrt-mesh/$(echo "$ID" | tr -d :).json

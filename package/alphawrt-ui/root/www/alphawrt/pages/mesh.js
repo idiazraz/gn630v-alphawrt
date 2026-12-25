@@ -54,7 +54,7 @@ export default {
 		const msg = {
 			ok: [ 'ok', 'Connected to the main box', `Wi-Fi name, password and the hotspot block come from ${main}. Change them there.` ],
 			pending: [ 'warn', 'Waiting to join', `On a cable this box joins by itself within a minute. If it doesn’t, approve it on the Mesh page of ${ap.gw}.` ],
-			denied: [ 'bad', 'The main box doesn’t know this box any more', 'Forget it on the main box’s Mesh page, then approve it again.' ],
+			denied: [ 'bad', 'The main box doesn’t know this box any more', 'Was it reset? Hold WPS for 5 seconds on the main box, then on this one. Or forget it on the main box’s Mesh page, then approve it again.' ],
 			none: [ 'warn', 'No main AlphaWRT box above this one', `${ap.gw} isn’t an AlphaWRT box running as the router, so this box keeps its own Wi-Fi settings.` ],
 			nogw: [ 'warn', 'Not connected to a router', 'Plug one of this box’s ports into your main router or another AlphaWRT box.' ]
 		}[ap.state] || [ 'off', 'Starting', 'Looking for the main router.' ];
@@ -102,7 +102,8 @@ export default {
 					a.online && h('button', { class: 'btn btn-xs btn-ghost', disabled: this.testing(a.speedtest), onclick: async ev => {
 						ev.currentTarget.disabled = true;
 						const r = await call('alphawrt.mesh', 'speedtest', { id: a.id }).catch(() => ({}));
-						toast(r.ok ? 'ok' : 'bad', r.ok ? `Testing the link to ${a.name || 'the access point'}: about 30 seconds.` : 'Couldn’t start the speed test.');
+						toast(r.ok ? 'ok' : 'bad', r.ok ? `Testing the link to ${a.name || 'the access point'}: about 30 seconds.`
+							: r.error == 'busy' ? 'Another access point is being tested. Try again in a minute.' : 'Couldn’t start the speed test.');
 						redraw();
 					} }, icon('speed', 'size-4'), 'Test speed'),
 					h('button', { class: 'btn btn-xs btn-ghost text-error', onclick: () => this.forget(a) }, icon('trash', 'size-4'), 'Forget'))),
