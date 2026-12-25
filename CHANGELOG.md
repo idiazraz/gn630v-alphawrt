@@ -57,7 +57,7 @@ How this file is kept:
 ### Known issues
 - Dynamic DNS from the Network page covers IPv4 only, and needs a public address. For IPv6 or another provider, use Advanced settings, Services, Dynamic DNS. A Dynu password can only have letters, digits and . _ ~ - in it: Dynu lets you set a separate one for updates.
 
-## 0.7.2 (2026-12-25)
+## 0.7.2 (2026-12-26)
 
 ### Fixed
 - **The web page stopped working after about 16 hours.** It refused the right password, and pages stayed empty until the box restarted. Internet and Wi-Fi kept running. This was new in 0.7.1.
