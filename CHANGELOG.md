@@ -11,6 +11,9 @@ How this file is kept:
 
 ## Unreleased
 
+### Fixed
+- **The web page stopped working after about 16 hours.** It refused the right password, and pages stayed empty until the box restarted. Internet and Wi-Fi kept running. This was new in 0.7.1.
+
 ## 0.7.1 (2026-12-24)
 
 ### Added
