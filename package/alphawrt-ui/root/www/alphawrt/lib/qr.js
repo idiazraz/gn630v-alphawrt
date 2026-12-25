@@ -2,20 +2,21 @@
 // Copyright (C) 2026 Razman Zaidi
 /*
  * Minimal QR code encoder for Wi-Fi and VPN join codes: byte mode, error
- * correction L, versions 1-10 (up to 271 bytes), drawn as SVG in the
+ * correction L, versions 1-13 (up to 425 bytes), drawn as SVG in the
  * browser so keys never leave the page. Follows the structure of Nayuki's
  * QR generator. Checked 2026-10-28: versions 1-10, Wi-Fi strings with every
  * escaped character, an open network and Unicode all decode with Chrome's
  * BarcodeDetector.
  * Limit: one fixed mask (0); any mask decodes, the penalty-based choice
  * only makes some codes slightly easier to scan.
+ * A VPN device's code takes about 315 bytes: ui/check-qr.mjs keeps it fitting.
  */
 
 /* ECC level L, by version: data codewords, EC codewords per block, blocks */
-const DATA = [ 0, 19, 34, 55, 80, 108, 136, 156, 194, 232, 274 ];
-const ECB = [ 0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18 ];
-const BLOCKS = [ 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4 ];
-const ALIGN = [ [], [], [ 6, 18 ], [ 6, 22 ], [ 6, 26 ], [ 6, 30 ], [ 6, 34 ], [ 6, 22, 38 ], [ 6, 24, 42 ], [ 6, 26, 46 ], [ 6, 28, 50 ] ];
+const DATA = [ 0, 19, 34, 55, 80, 108, 136, 156, 194, 232, 274, 324, 370, 428 ];
+const ECB = [ 0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26 ];
+const BLOCKS = [ 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4 ];
+const ALIGN = [ [], [], [ 6, 18 ], [ 6, 22 ], [ 6, 26 ], [ 6, 30 ], [ 6, 34 ], [ 6, 22, 38 ], [ 6, 24, 42 ], [ 6, 26, 46 ], [ 6, 28, 50 ], [ 6, 30, 54 ], [ 6, 32, 58 ], [ 6, 34, 62 ] ];
 
 /* GF(256) with the QR polynomial 0x11D */
 function mul(x, y) {
@@ -44,8 +45,8 @@ function rsRemainder(data, degree) {
 export function qrMatrix(text) {
 	const bytes = [ ...new TextEncoder().encode(text) ];
 	let v = 1;
-	while (v <= 10 && 4 + (v < 10 ? 8 : 16) + bytes.length * 8 > DATA[v] * 8) v++;
-	if (v > 10) throw new Error('Too long for a QR code');
+	while (DATA[v] && 4 + (v < 10 ? 8 : 16) + bytes.length * 8 > DATA[v] * 8) v++;
+	if (!DATA[v]) throw new Error('Too long for a QR code');
 
 	/* bit stream: byte mode, count, data, terminator, padding */
 	const bits = [];

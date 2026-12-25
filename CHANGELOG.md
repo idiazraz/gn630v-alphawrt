@@ -15,6 +15,7 @@ How this file is kept:
 - **Dynamic DNS on the Network page:** a name such as myhome.duckdns.org that keeps leading to your home when your public address changes. Works with DuckDNS, Dynu and Cloudflare, shows the last update and says what is wrong when one fails. Names set up in Advanced settings stay as they are.
 - **Download report covers the whole box**, not only the fibre: internet, Wi-Fi, mesh, hardware offload, memory, settings that matter and the logs. It's on the System page too. Passwords, names, serial numbers, MAC addresses and public IP addresses are taken out on the box; placeholders such as mac-1 stand for them. Read it through before you post it.
 - **The box carries the AlphaWRT release key** (`/usr/share/alphawrt/release.pub`), so it can check by itself that a firmware list comes from us. A later version will use it for updates.
+- **Turn the VPN off, or remove it.** Off closes its port and keeps your devices, so turning it on again needs no new codes. Remove deletes the server and all its devices. Before, a VPN that was set up could only be stopped in Advanced settings.
 
 ### Changed
 - VPN: new device codes use your dynamic name when it is on. Devices added before that still have the old address: show their code and scan it again.
@@ -23,6 +24,7 @@ How this file is kept:
 - Phone (TEL port): the SIP software is now baresip and libre 4.14.0 instead of 3.16.0, which closes published security holes in the old one. Your phone settings stay as they are.
 
 ### Fixed
+- **VPN: the QR code of a device shows again.** It never appeared, because the page couldn't draw a code that long.
 - Devices page and Home: a device with a fixed address of its own is listed and counted, on a cable or on the Wi-Fi. An access point linked to the main box over Wi-Fi no longer shows a second time on the Devices page, as an unnamed device.
 - The fibre report no longer contains what the provider's login server said word for word, which could include your internet username.
 

@@ -28,7 +28,7 @@ function fmtAgo(ts) {
 	return `${Math.floor(s / 86400)} d ago`;
 }
 
-function makeClientConf({ clientPriv, clientIp, serverPub, endpoint, psk, dns }) {
+export function makeClientConf({ clientPriv, clientIp, serverPub, endpoint, psk, dns }) {
 	let conf = `[Interface]
 PrivateKey = ${clientPriv}
 Address = ${clientIp}/32
@@ -106,7 +106,7 @@ export default {
 					`To reach this VPN from outside your home, forward ${listenPort} UDP on that router to ${wanIp}.`)),
 				!isBridge && mode != 'halfbridge' && wanIp && natted(wanIp) && !routerInFront(wanIp) && h('div', { class: 'lg:col-span-2' }, alert('warn', 'This VPN can’t be reached from outside your home',
 					`Your provider gave this box ${wanIp}, an address that isn’t reachable from the internet (CGNAT). Ask your provider for a public IP address${ts?.status && ts.status != 'not_installed' ? ', or use Tailscale below, which works without one' : ''}.`)),
-				...(wg ? [ this.serverCard(wg, serverPub, endpoint), this.peersCard(serverPub, endpoint, instances?.wg0?.peers || [], named) ] : [ this.setupCard() ]),
+				...(wg ? [ this.serverCard(wg, serverPub, endpoint, !!instances?.wg0), this.peersCard(serverPub, endpoint, wg.disabled == '1' ? null : instances?.wg0?.peers || [], named) ] : [ this.setupCard() ]),
 				ts?.status && ts.status != 'not_installed' && this.tailscaleCard(ts)
 			].filter(Boolean));
 		};
@@ -122,21 +122,58 @@ export default {
 				h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => this.enableServer() }, 'Set up WireGuard'))));
 	},
 
-	serverCard(wg, serverPub, endpoint) {
+	serverCard(wg, serverPub, endpoint, running) {
+		const off = wg.disabled == '1';
 		const copy = async () => await copyText(serverPub) ? toast('ok', 'Public key copied.') : toast('warn', 'Select the key and copy it.');
-		return card('vpn', 'WireGuard server', badge('ok', 'On'), rows([
+		return card('vpn', 'WireGuard server', off ? badge('off', 'Off') : running ? badge('ok', 'On') : badge('warn', 'Not running'), h('div', { class: 'space-y-3' }, off ? h('p', { class: 'text-sm opacity-80' }, 'Nobody can connect. Your devices and their codes are kept for when you turn it on again.') : rows([
 			[ 'Tunnel network', list(wg.addresses)[0] || '10.8.0.1/24' ],
 			[ 'Listen port', `${wg.listen_port || '51820'} UDP` ],
 			[ 'Endpoint', endpoint ],
 			serverPub && [ 'Public key', h('span', { class: 'inline-flex items-center gap-1 max-w-full' },
 				h('span', { class: 'font-mono text-xs truncate', title: serverPub }, serverPub),
 				h('button', { type: 'button', class: 'btn btn-ghost btn-xs btn-square -mr-1', 'aria-label': 'Copy public key', onclick: copy }, icon('copy', 'size-3.5'))) ]
-		]));
+		]), h('div', { class: 'card-actions justify-end' },
+			h('button', { type: 'button', class: 'btn btn-ghost btn-sm text-error', onclick: () => this.removeServer() }, 'Remove'),
+			h('button', { type: 'button', class: `btn btn-sm ${off ? 'btn-primary' : 'btn-outline'}`, onclick: () => this.power(off) }, off ? 'Turn on' : 'Turn off'))));
+	},
+
+	async commit(ops, what, done) {
+		const ok = await save(ops, { what }).catch(e => { toast('bad', e.message); return null; });
+		if (ok === false) return toast('warn', 'The box didn’t confirm the change, so it was undone.');
+		if (ok) {
+			toast('ok', done);
+			redraw();
+		}
+	},
+
+	/* off keeps the keys and the devices; the tunnel goes away and its port closes */
+	async power(on) {
+		if (!on && !await modal('Turn off the VPN?', h('p', { class: 'text-sm' }, 'Devices using it are cut off until you turn it on again. If you’re connected through it right now, turn it off from home instead.'),
+			[ [ 'Cancel', 'btn-ghost', false ], [ 'Turn off', 'btn-warning', true ] ])) return;
+		const rules = uci.sections('firewall', 'rule').filter(r => r.name == 'Allow-WireGuard');
+		await this.commit(on
+			? [ [ 'unset', 'network', 'wg0', 'disabled' ], ...rules.map(r => [ 'unset', 'firewall', r['.name'], 'enabled' ]) ]
+			: [ [ 'set', 'network', 'wg0', { disabled: '1' } ], ...rules.map(r => [ 'set', 'firewall', r['.name'], { enabled: '0' } ]) ],
+		on ? 'Turning the VPN on' : 'Turning the VPN off', on ? 'The VPN is on.' : 'The VPN is off.');
+	},
+
+	/* everything enableServer() and addPeer() made; a zone somebody put another network in stays */
+	async removeServer() {
+		if (!await modal('Remove the VPN?', h('p', { class: 'text-sm' }, 'This deletes the server and all its devices. Their codes never work again: setting it up later makes new ones. To stop it for a while, turn it off instead.'),
+			[ [ 'Cancel', 'btn-ghost', false ], [ 'Remove', 'btn-error', true ] ])) return;
+		const fw = (type, f) => uci.sections('firewall', type).filter(f), drop = (config, all) => all.map(s => [ 'remove', config, s['.name'] ]);
+		const zone = fw('zone', z => z.name == 'vpn')[0], others = list(zone?.network).filter(n => n != 'wg0');
+		await this.commit([
+			...drop('network', uci.sections('network', 'wireguard_wg0')), [ 'remove', 'network', 'wg0' ],
+			...drop('firewall', fw('rule', r => r.name == 'Allow-WireGuard')),
+			...(others.length ? [ [ 'set', 'firewall', zone['.name'], { network: others } ] ]
+				: drop('firewall', [ ...fw('forwarding', f => f.src == 'vpn' || f.dest == 'vpn'), ...(zone ? [ zone ] : []) ]))
+		], 'Removing the VPN', 'The VPN is removed.');
 	},
 
 	peersCard(serverPub, endpoint, livePeers, named) {
 		const peers = uci.sections('network', 'wireguard_wg0');
-		const live = Object.fromEntries(livePeers.filter(p => p.public_key).map(p => [ p.public_key, p ]));
+		const live = Object.fromEntries((livePeers || []).filter(p => p.public_key).map(p => [ p.public_key, p ]));
 		const add = h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => this.addPeer(serverPub, endpoint) }, icon('plus', 'size-4'), 'Add device');
 		return card('devices', 'Devices', null, h('div', { class: 'space-y-3' },
 			!peers.length ? h('p', { class: 'text-sm opacity-70' }, 'None yet. Add one to get a QR code for your phone or laptop.')
@@ -148,7 +185,7 @@ export default {
 					return h('li', { class: 'flex items-center gap-3 py-2' },
 						h('span', { class: 'flex-1 min-w-0' },
 							h('span', { class: 'flex items-center gap-2' }, h('span', { class: 'font-medium truncate' }, p.description || 'Device'),
-								active ? badge('ok', 'Active') : badge('off', fmtAgo(hs))),
+								livePeers && (active ? badge('ok', 'Active') : badge('off', fmtAgo(hs)))),
 							h('span', { class: 'block text-sm opacity-70 truncate tabular-nums' }, ip, (rx || tx) ? ` · ↓ ${fmtBytes(rx)} · ↑ ${fmtBytes(tx)}` : '')),
 						h('button', { type: 'button', class: 'btn btn-ghost btn-sm btn-square text-primary', 'aria-label': 'Show QR code', title: 'Show QR code',
 							onclick: () => this.showPeerConfig(p, serverPub, endpoint) }, icon('qr', 'size-4')),
@@ -214,12 +251,7 @@ export default {
 			} ]);
 		}
 
-		const ok = await save(ops, { what: 'Setting up WireGuard VPN' }).catch(e => { toast('bad', e.message); return null; });
-		if (ok === false) return toast('warn', 'The box didn’t confirm the change, so it was undone.');
-		if (ok) {
-			toast('ok', 'WireGuard VPN server enabled.');
-			redraw();
-		}
+		await this.commit(ops, 'Setting up WireGuard VPN', 'WireGuard VPN server enabled.');
 	},
 
 	async addPeer(serverPub, endpoint) {
@@ -387,12 +419,6 @@ export default {
 		]);
 		if (!ok) return;
 
-		const ops = [ [ 'remove', 'network', sectionName ] ];
-		const saved = await save(ops, { what: 'Removing device' }).catch(e => { toast('bad', e.message); return null; });
-		if (saved === false) return toast('warn', 'The box didn’t confirm the change, so it was undone.');
-		if (saved) {
-			toast('ok', `${desc} removed.`);
-			redraw();
-		}
+		await this.commit([ [ 'remove', 'network', sectionName ] ], 'Removing device', `${desc} removed.`);
 	}
 };

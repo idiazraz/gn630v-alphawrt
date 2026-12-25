@@ -51,6 +51,7 @@ jobs:
       - run: package/alphawrt-ui/ui/build.sh --check
       - run: node package/alphawrt-ui/ui/check-line.mjs
       - run: node package/alphawrt-ui/ui/check-save.mjs
+      - run: node package/alphawrt-ui/ui/check-qr.mjs
 
   lint:
     # fast syntax checks for JS, shell scripts, and Python helpers
