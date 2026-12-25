@@ -6,10 +6,11 @@
 /*
  * The main box's end of the AlphaWRT mesh. An AP in AP mode posts its report
  * here every 10 s (/usr/libexec/alphawrt/mesh-ap).
- *   unknown AP   -> approved by itself after 30 s on a cable (Mesh page
+ *   unknown AP   -> approved by itself on a cable, once every AP has
+ *                   reported who is on its Wi-Fi (mesh.settled) (Mesh page
  *                   toggle, on by default) or when it asks while this box's
  *                   pairing window is open (WPS button, "Add access point";
- *                   on this box's own backhaul without the 30 s); else
+ *                   on this box's own backhaul without that wait); else
  *                   kept in /tmp/alphawrt-mesh/pending (16 at most) until
  *                   the owner approves it on the Mesh page; answer "pending"
  *   approved AP  -> its report goes to /tmp/alphawrt-mesh/<id>.json for the
@@ -80,7 +81,12 @@ mkdir(DIR);
 let known = c.get('alphawrt', sec, 'token');
 let window = mesh.pair_left() > 0;
 /* an approved box that was reset has a new token: while both are pairing it joins anew */
-let again = known && known != r.token && window && r.pair === true;
+let again = known && known != r.token && window && r.pair === true, reset = false;
+/* or on a cable, once the box it was is gone (not just unheard since a restart here) */
+if (known && known != r.token && !again) {
+	let seen = mesh.jread(`${DIR}/${key}.json`)?.seen;
+	again = reset = r.link == 'cable' && (seen ? time() - seen > 35 : mesh.uptime() > 180);
+}
 if (again) known = null;
 /* an approved box whose id changed (older firmware took br-lan's MAC, which
  * moved when its wireless link joined) is known by its token: move its entry */
@@ -122,10 +128,10 @@ if (!known) {
 	}
 	let same = was?.token == r.token, since = same && was.mac == from.mac && now - was.seen <= 60 ? was.since : now;
 
-	/* 30 s: by then an AP has listed a device that got on its Wi-Fi just before.
+	/* by then every AP has listed a device that got on its Wi-Fi just before.
 	 * Nobody gets on this box's own backhaul without WPS or its key */
-	let waited = now - since >= 30;
-	let cable = !again && r.link == 'cable' && c.get('alphawrt', 'mesh', 'autoapprove') != '0' && waited && !mesh.forgot(c, r.id);
+	let waited = mesh.settled(c, since);
+	let cable = (!again || reset) && r.link == 'cable' && c.get('alphawrt', 'mesh', 'autoapprove') != '0' && waited && !mesh.forgot(c, r.id);
 	let paired = r.pair === true && window && (waited || mesh.bh_port(from.port));
 	if (peers < 16 && (cable || paired)) {
 		if (again) c.delete('alphawrt', sec);

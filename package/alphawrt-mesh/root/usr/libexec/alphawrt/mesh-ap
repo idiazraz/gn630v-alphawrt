@@ -90,6 +90,14 @@ if (mode != 'ap') {
 		c.commit('network');
 		system('ubus call network reload');
 	}
+	/* a box nobody set up yet isn't a main box to join: two of them would swap roles */
+	if (mesh.advertise(c, main && (!!mode || c.get('alphawrt', 'setup', 'done') == '1'))) {
+		c.commit('dhcp');
+		system('/etc/init.d/dnsmasq reload >/dev/null 2>&1');
+	}
+	/* note who sends what from now on, or the first box to ask has to ask twice */
+	let own = main && (ubus.call('network.interface.lan', 'status') || {})['ipv4-address']?.[0]?.address;
+	if (own) mesh.sender('', 0, own);
 	if (!main && c.get('wireless', 'alphawrt_bh')) wifi_changed = mesh.ensure(c, 'wireless', 'alphawrt_bh', 'wifi-iface', { disabled: '1' }) || wifi_changed;
 	if (c.get('wireless', 'alphawrt_bhsta')) { c.delete('wireless', 'alphawrt_bhsta'); wifi_changed = true; }
 	done({ state: 'off' });
@@ -98,12 +106,16 @@ if (mode != 'ap') {
 c.get('alphawrt', 'meshap') || c.set('alphawrt', 'meshap', 'meshap');
 
 /* just switched to AP mode: bounce the LAN ports 3 s so computers on them
- * drop their old lease and ask the main box for a new address */
+ * drop their old lease and ask the main box for a new address. Not the port
+ * to the main box, if it shows within 20 s: that link is what we wait for */
 let lan_ports = filter(lsdir('/sys/class/net/br-lan/brif') || [], p => !mesh.wifi_port(p) && !match(p, /^bh/));
 if (prev?.state == 'off') {
-	for (let p in lan_ports) system(`ip link set ${p} down`);
+	let to;
+	for (let i = 0; i < 20 && !(to = mesh.uplink(ubus)?.port); i++) sleep(1000);
+	let others = filter(lan_ports, p => p != to);
+	for (let p in others) system(`ip link set ${p} down`);
 	sleep(3000);
-	for (let p in lan_ports) system(`ip link set ${p} up`);
+	for (let p in others) system(`ip link set ${p} up`);
 	unlink(SINCE);
 }
 

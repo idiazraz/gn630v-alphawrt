@@ -1,0 +1,35 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# A box nobody has set up yet, plugged into an AlphaWRT main box: become its
+# access point, instead of a second router with a second DHCP server.
+# Asks for an address every few seconds. A main box answers with DHCP option 224
+# "AlphaWRT" (mesh.advertise); any other router doesn't, and nothing changes.
+# Run by /etc/init.d/alphawrt-mesh, and by udhcpc as its script ("bound").
+FOUND=/tmp/alphawrt-mesh-found
+
+if [ -n "$1" ]; then
+	# "AlphaWRT", as udhcpc hands over an option it has no name for
+	[ "$1" = bound ] && [ "$opt224" = 416c706861575254 ] && touch $FOUND
+	exit 0
+fi
+
+rm -f $FOUND
+while [ "$(uci -q get alphawrt.setup.done)" = 0 ] && [ -z "$(uci -q get alphawrt.setup.mode)" ]; do
+	if grep -q '^root::' /etc/shadow && grep -qs 1 /sys/class/net/lan*/carrier; then
+		udhcpc -n -q -f -t 2 -T 1 -O 224 -s "$0" -i br-lan >/dev/null 2>&1
+		if [ -e $FOUND ]; then
+			rm -f $FOUND
+			# not with fibre light or a WAN: that one is a main box itself
+			ucode -e 'import * as m from "/usr/share/alphawrt/mesh.uc"; import { cursor } from "uci"; import { connect } from "ubus";
+				let c = cursor(), u = connect();
+				if (m.role(c, u) != "ap") exit(1);
+				m.apmode(c, u.call("system", "board"));' && {
+				logger -t alphawrt-mesh "main AlphaWRT box found: this box is now its access point"
+				reload_config
+				exit 0
+			}
+		fi
+	fi
+	sleep 3
+done

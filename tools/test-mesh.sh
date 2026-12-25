@@ -158,7 +158,7 @@ sleep 1"
 run_ap() { $D mesh-ap /usr/libexec/alphawrt/mesh-ap; $D mesh-ap cat /tmp/alphawrt-mesh-ap.json; }
 RPC='let m = loadfile("/usr/share/rpcd/ucode/alphawrt.mesh")()["alphawrt.mesh"];'
 ID=$($D mesh-ap cat /sys/class/net/eth0/address)
-# past the 20 s a box on a cable waits before it joins by itself
+# past the wait for the other APs' reports (30 s at most)
 aged() { $D mesh-main sh -c 'sed -i "s/\"since\": [0-9]*/\"since\": 1/" /tmp/alphawrt-mesh/pending/*.json' 2>/dev/null; }
 waiting() { $D mesh-main cat "/tmp/alphawrt-mesh/pending/$1.json" 2>/dev/null; }
 # the parts that start from an AP already on the network
@@ -192,9 +192,7 @@ echo "$st" | grep -q '"state": "pending"' && ok "AP waits for approval" || bad "
 echo "$st" | grep -q '"port": "eth0"' && ok "uplink port found (eth0)" || bad "uplink: $st"
 run_ap >/dev/null   # the first request after a boot only turns on the watch for who sends what
 pend=$($D mesh-main ucode -e "$RPC print(m.status.call({}).pending);")
-echo "$pend" | grep -q id && bad "listed before the 30 s: $pend"
-aged; pend=$($D mesh-main ucode -e "$RPC print(m.status.call({}).pending);")
-echo "$pend" | grep -q "$($D mesh-ap cat /sys/class/net/br-lan/address)" && ok "main lists it as waiting" || bad "pending list: $pend"
+echo "$pend" | grep -q "$($D mesh-ap cat /sys/class/net/br-lan/address)" && ok "main lists it as waiting, at once: no other AP to hear from" || bad "pending list: $pend"
 ID=$($D mesh-ap cat /sys/class/net/br-lan/address)
 echo "$pend" | grep -q 'AlphaWRT-GN630V-4D36' && ok "AP named by network.lan.hostname" || bad "AP name: $pend"
 
@@ -262,8 +260,7 @@ $D mesh-main ucode -e "$RPC m.forget.call({ args: { id: '$ID' } });"
 $D mesh-ap sh -c 'uci delete alphawrt.meshap.token; uci commit alphawrt'
 $D mesh-main ucode -e "$RPC m.set.call({ args: { autoapprove: true } });"
 [ "$($D mesh-main uci get alphawrt.mesh.enabled)" = 1 ] && ok "set autoapprove leaves enabled alone" || bad "set enabled"
-st=$(run_ap); echo "$st" | grep -q '"state": "pending"' || bad "auto-approve without the wait: $st"
-aged; st=$(run_ap); echo "$st" | grep -q '"state": "ok"' && ok "cabled AP approved by itself, after 30 s" || bad "auto-approve: $st"
+st=$(run_ap); echo "$st" | grep -q '"state": "ok"' && ok "the first cabled AP is approved by itself, at once" || bad "auto-approve: $st"
 TOK2=$($D mesh-ap uci get alphawrt.meshap.token)
 r=$($D mesh-ap sh -c "echo '{\"id\":\"$ID\",\"token\":\"$TOK2\",\"link\":\"cable\",\"nopass\":true}' > /tmp/np.json; uclient-fetch -q -O - --post-file=/tmp/np.json http://$MAIN/cgi-bin/alphawrt-mesh")
 echo "$r" | grep -q '"state": "ok"' && ! echo "$r" | grep -q 'abcdefgh' && ok "a box approved for its cable never gets the root password hash" || bad "root hash leak: $(echo $r | grep -o '"root[^,]*')"
@@ -433,6 +430,15 @@ gwon; run_ap >/dev/null; s5=$(bhs)
 fi
 
 if [ $PART = join ]; then
+# a box nobody set up: an access point only where a main box says it is one
+$D mesh-main sh -c 'uci set dhcp.lan=dhcp; uci add_list dhcp.lan.dhcp_option=6,1.1.1.1; uci commit dhcp; /usr/libexec/alphawrt/mesh-ap; /usr/libexec/alphawrt/mesh-ap'
+[ "$($D mesh-main uci get dhcp.lan.dhcp_option)/$($D mesh-main uci get dhcp.lan.force)" = "6,1.1.1.1 224,AlphaWRT/1" ] && ok "main box: its DHCP server says what it is, own options kept" || bad "advertise: $($D mesh-main uci show dhcp.lan)"
+auto() { $D mesh-ap sh -c "cp -r /etc/config /tmp/keep; cp /etc/shadow /tmp/shadow.keep; sed -i 's/^root:[^:]*:/root::/' /etc/shadow
+	uci delete alphawrt.setup.mode; uci set alphawrt.setup.done=0; uci commit alphawrt; printf '#!/bin/sh\nopt224=$1 /usr/libexec/alphawrt/mesh-auto bound\n' > /tmp/udhcpc; printf '#!/bin/sh\n:\n' > /tmp/reload_config; chmod +x /tmp/udhcpc /tmp/reload_config
+	PATH=/tmp:\$PATH timeout 6 /usr/libexec/alphawrt/mesh-auto; uci -q get alphawrt.setup.mode; uci -q get network.brlan.stp
+	rm -rf /etc/config; mv /tmp/keep /etc/config; cp /tmp/shadow.keep /etc/shadow" | tr '\n' ' '; }
+a0=$(auto ''); a1=$(auto 416c706861575254)
+[ "$a0/$a1" = "/ap 1 " ] && ok "a new box: another maker's router changes nothing, an AlphaWRT main box makes it an access point" || bad "mesh-auto: '$a0' '$a1'"
 joined
 # nothing in a report is taken on trust. jpost <box> [namespace] [address]: post
 # the JSON on stdin, again if it never got out (an AP tries again after 10 s too)
@@ -481,9 +487,14 @@ r=$(pclaim 4); echo "$r" | grep -q '"ok"' && echo "$r" | grep -q abcdefgh && ok 
 # that box was reset: another token. Only while both are pairing, and its old entry goes
 reset() { echo "{\"id\":\"02:00:00:00:02:04\",\"token\":\"88888888888888888888888888888888\",\"link\":\"$1\",\"pair\":$2}" | jpost main n204 | grep -oE '"state": "[a-z]*"'; }
 $D mesh-main sh -c 'uci set alphawrt.ap_020000000204.keyed=1; uci commit alphawrt'
+sold() { $D mesh-main sed -i "s/\"seen\": [0-9]*/\"seen\": 5/" /tmp/alphawrt-mesh/020000000204.json; }
 r0=$(reset cable false); r1=$(reset wireless true); window -1; r2=$(reset wireless true); r3=$(pclaim 4)
 [ "$r0$r1$r2$r3" = '"state": "denied""state": "ok""state": "ok""state": "denied"' ] && [ -z "$($D mesh-main uci -q get alphawrt.ap_020000000204.keyed)" ] \
 	&& ok "an access point that was reset joins again while pairing, and only then" || bad "reset AP: $r0 $r1 $r2 $r3"
+# on a cable it comes back by itself once the old one is gone, without the password hash
+back() { echo '{"id":"02:00:00:00:02:04","token":"99999999999999999999999999999999","link":"cable","nopass":true}' | jpost main n204 | grep -oE '"state": "[a-z]*"|abcdefgh'; }
+sold; r0=$(back); aged; r1=$(back)
+[ "$r0$r1" = '"state": "pending""state": "ok"' ] && [ "$($D mesh-main uci get alphawrt.ap_020000000204.auto)" = 1 ] && ok "a reset access point on a cable joins again by itself" || bad "reset on a cable: $r0 $r1"
 window -1; $D mesh-main sh -c 'uci delete alphawrt.ap_020000000204; uci commit alphawrt; rm -f /tmp/alphawrt-mesh/pending/*'
 # a device that was on an AP's Wi-Fi between two reports: in its air list, not in clients
 M3=$($D mesh-main ip -n n203 -o link show w0 | sed 's/.*ether \([0-9a-f:]*\).*/\1/'); F=/tmp/alphawrt-mesh/$(echo "$ID" | tr -d :).json

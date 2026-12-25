@@ -177,6 +177,17 @@ export function on_air(mac) {
 	}
 	return false;
 }
+/* has every access point said who is on its Wi-Fi since this time? Then on_air
+ * can be trusted. A report is up to 6 s old when it gets here. At once without
+ * access points; after 30 s in any case (one can be switched off) */
+export function settled(c, since) {
+	let now = time(), all = true;
+	if (now - since >= 30) return true;
+	c.foreach('alphawrt', 'meshpeer', s => {
+		if (s.token && !(jread(`${DIR}/${replace(s.id || '', /:/g, '')}.json`)?.seen >= since + 6)) all = false;
+	});
+	return all;
+}
 /* the wireless link between boxes, and the Wi-Fi ports devices use: known by
  * the kernel's own mark too, for an owner can give an interface any name */
 export const bh_port = p => !!match(p || '', /^bh(0(\.sta[0-9]+)?|sta)$/s);
@@ -260,6 +271,18 @@ export function ensure(c, conf, sec, stype, vals) {
 		ch = true;
 	}
 	return ch;
+}
+
+/* the main box's DHCP server says it is one (option 224, sent to who asks for
+ * it: mesh-auto), and doesn't go quiet because another box's server answered.
+ * True if changed */
+export function advertise(c, on) {
+	if (!c.get('dhcp', 'lan')) return false;
+	let mark = '224,AlphaWRT', old = c.get('dhcp', 'lan', 'dhcp_option') ?? [];
+	if (type(old) != 'array') old = [ old ];
+	let l = filter(old, x => x != mark);
+	on && push(l, mark);
+	return ensure(c, 'dhcp', 'lan', 'dhcp', { dhcp_option: length(l) ? l : null, ...(on ? { force: '1' } : {}) });
 }
 
 const lan_ap = s => s.mode == 'ap' && (s.network == 'lan' || type(s.network) == 'array' && index(s.network, 'lan') >= 0);
@@ -399,7 +422,13 @@ export function apmode(c, board) {
 	ensure(c, 'network', 'apbackup', 'interface', { proto: 'static', device: 'br-lan', ipaddr: '192.168.254.1', netmask: '255.255.255.0' });
 	if (c.get('dhcp', 'lan')) ensure(c, 'dhcp', 'lan', 'dhcp', { ignore: '1', dhcpv6: 'disabled', ra: 'disabled' });
 	let ports = sort(filter(lsdir('/sys/class/net') || [], n => match(n, /^lan[0-9]+$/s)));
-	c.foreach('network', 'device', s => { if (s.name == 'br-lan' && length(ports)) c.set('network', s['.name'], 'ports', ports); });
+	/* STP too, as mesh-ap does: one network reload instead of two */
+	c.foreach('network', 'device', s => {
+		if (s.name != 'br-lan') return;
+		if (length(ports)) c.set('network', s['.name'], 'ports', ports);
+		ensure(c, 'network', s['.name'], 'device', { stp: '1', forward_delay: '4' });
+		ensure(c, 'alphawrt', 'meshap', 'meshap', { stp: '1' });
+	});
 	for (let i in [ 'wan', 'wan6' ]) if (c.get('network', i)) c.set('network', i, 'disabled', '1');
 	c.foreach('wireless', 'wifi-iface', s => { if (s.network == 'guest') c.set('wireless', s['.name'], 'disabled', '1'); });
 	ensure(c, 'alphawrt', 'setup', 'setup', { mode: 'ap', done: '1' });
