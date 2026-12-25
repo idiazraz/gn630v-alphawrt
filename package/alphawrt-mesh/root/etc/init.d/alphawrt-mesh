@@ -18,18 +18,15 @@ start_service() {
 		procd_close_instance
 		return
 	fi
-	# one round at a time: the loop (10 s, 2 s while it waits to join) and the link
-	# watcher share a lock. On a descriptor, so it goes with a killed round, and
-	# closed for the round, so its background jobs don't hold it
-	local round='( flock 9; /usr/libexec/alphawrt/mesh-ap 9>&- ) 9>/var/lock/alphawrt-mesh-ap'
+	# a round every 10 s, every 2 s while it waits to join (one at a time: mesh-ap has a lock)
 	procd_open_instance
-	procd_set_param command /bin/sh -c "while :; do $round; grep -qE 'pending|nogw' /tmp/alphawrt-mesh-ap.json && sleep 2 || sleep 10; done"
+	procd_set_param command /bin/sh -c "while :; do /usr/libexec/alphawrt/mesh-ap; grep -qE 'pending|nogw' /tmp/alphawrt-mesh-ap.json && sleep 2 || sleep 10; done"
 	procd_set_param respawn
 	procd_close_instance
 	# and a round as soon as a LAN port changes (link, STP state): the cable's
 	# return must turn the wireless link off before the port forwards (8 s)
 	procd_open_instance link
-	procd_set_param command /bin/sh -c "ip monitor link | while read -r l; do case \"\$l\" in *' lan'[0-9]*) $round ;; esac; done"
+	procd_set_param command /bin/sh -c "ip monitor link | while read -r l; do case \"\$l\" in *' lan'[0-9]*) /usr/libexec/alphawrt/mesh-ap ;; esac; done"
 	procd_set_param respawn
 	procd_close_instance
 }

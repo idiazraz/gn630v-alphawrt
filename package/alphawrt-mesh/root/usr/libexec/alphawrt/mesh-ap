@@ -26,7 +26,7 @@
  * the gateway could hand APs another Wi-Fi setting (never firmware).
  */
 
-import { readfile, writefile, popen, unlink, lsdir } from 'fs';
+import { readfile, writefile, popen, unlink, lsdir, open } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as mesh from '/usr/share/alphawrt/mesh.uc';
@@ -35,6 +35,11 @@ const STATE = '/tmp/alphawrt-mesh-ap.json', UPLINK = '/tmp/alphawrt-uplink', BAC
 const FWSTATE = '/tmp/alphawrt-mesh-fw.json', FWFILE = '/tmp/alphawrt-mesh-fw.bin';
 const SINCE = '/tmp/alphawrt-mesh-since', KEYTIME = 3600;
 const WIRED = '/tmp/alphawrt-mesh-wired', LASTUP = '/tmp/alphawrt-mesh-lastup', BR = '/sys/class/net/br-lan/bridge';
+/* one round at a time, before any setting is read: two at once each made a token,
+ * and the main box refused the second. Held by this process itself, so a killed
+ * round lets go; 'e': its background jobs don't keep it */
+const only = open('/var/lock/alphawrt-mesh-ap', 'we');
+only?.lock('x');
 const ubus = connect(), c = cursor();
 const prev = mesh.jread(STATE);
 let wifi_changed = false;

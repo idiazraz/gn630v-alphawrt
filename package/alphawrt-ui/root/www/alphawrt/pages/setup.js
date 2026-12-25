@@ -151,8 +151,18 @@ function card(key, value, title, textLine, tag, onpick) {
 
 const note = (cls, ic, kids) => h('div', { role: 'status', class: `alert alert-soft ${cls} items-start text-sm mt-4` }, icon(ic, 'size-5 shrink-0'), h('div', {}, kids));
 
-/* the provider's box handles the VLAN in Router only; the preset's VLAN is for the fibre */
-const modeVlan = m => { d.vlan = m == 'router' ? '' : String(preset()?.vlan || ''); };
+/* the provider's box handles the VLAN in Router only, but for TM's, which passes the login
+ * tagged (router_vlan). A VLAN typed by hand comes back with the mode it was for; coming
+ * from Router only the provider's own ONT model is still to be filled in */
+const modeVlan = m => {
+	const p = preset(), same = d.isp == was.isp, t = m != 'router' && m != 'ap' && !d.equipment_id && ispOnt(p, onts);
+	d.vlan = same && m == was.mode ? was.now
+		: m == 'router' && !(p?.router_vlan && d.proto == 'pppoe') ? '' : String(same && was.vlan || p?.vlan || '');
+	if (t) useOnt(t);
+};
+
+const apNote = () => note('alert-warning', 'warn', [ h('b', {}, 'This page loses the box, and it can’t undo this by itself. '),
+	'It stops handing out addresses and takes one from your main box instead. Then plug it into the main box: it joins by itself within a minute. If it doesn’t, approve it on the main box’s Mesh page. A computer plugged straight into this box can still open it at 192.168.254.1 (set the computer to 192.168.254.2).' ]);
 
 /* --- the steps --- */
 const STEPS = {
@@ -213,7 +223,7 @@ const STEPS = {
 			(wanSwitch.supported || LAN_PORTS.length > 1 || wifiRadios().length > 0 || was.mode == 'router') && card('mode', 'router', MODES.router, wanSwitch.supported
 				? 'Keep your provider’s fibre box. Plug it into the 2.5G WAN port, and this box works as your router. It restarts when setup finishes, and the fibre port is off in this mode.'
 				: 'Keep your provider’s fibre box. Plug it into a LAN port of this box, which then works as your router.', null, modeVlan),
-			wifiRadios().length && card('mode', 'ap', MODES.ap, 'Extend the Wi-Fi of your main AlphaWRT box. Plug any port of this box into the main box (or into another access point) with a cable. It takes the main box’s Wi-Fi name, password and hotspot block once you approve it there.', null, modeVlan))
+			wifiRadios().length && card('mode', 'ap', MODES.ap, 'Extend the Wi-Fi of your main AlphaWRT box. Plug any port of this box into the main box (or into another access point) with a cable. It takes the main box’s Wi-Fi name, password and hotspot block. A new box does all this by itself: just plug it in.', null, modeVlan))
 	},
 
 	pihole: {
@@ -275,12 +285,13 @@ const STEPS = {
 				: [ p.proto == 'pppoe' ? 'PPPoE' : 'Automatic IP', p.vlan ? `VLAN ${p.vlan}` : '' ].filter(Boolean).join(' · '),
 			null, id => {
 				const q = presets.find(x => x.id == id);
-				Object.assign(d, { proto: q.proto, vlan: q.vlan && d.mode != 'router' ? String(q.vlan) : '', omcc_version: q.omcc_version || d.omcc_version,
+				/* the last provider's ONT model must not go to this one; back to it, its own returns */
+				const own = ispOnt(q, onts), t = own || (first || !was.isp || id == was.isp ? was.ont : { id: '' });
+				useOnt(own || { ...t, omcc_version: '' });
+				Object.assign(d, { proto: q.proto, vlan: q.vlan && (d.mode != 'router' || q.router_vlan) ? String(q.vlan) : '', omcc_version: own?.omcc_version || q.omcc_version || t.omcc_version || '',
 					olt_profile: q.olt_profile || '', trunk: !!q.bridge_trunk, iptv_vlan: q.iptv_vlan ? String(q.iptv_vlan) : '' });
 				if (!q.iptv_vlan) d.iptv = false;
 				d.prefilled = [];
-				const t = ispOnt(q, onts);
-				if (t) useOnt(t);
 				if (q.stock_prefill) prefillFromStock();
 			}))),
 		check: () => d.isp ? null : 'Choose your provider, or Other.'
@@ -363,7 +374,7 @@ const STEPS = {
 				h('details', { class: 'collapse collapse-arrow bg-base-100 border border-base-300 mt-4' },
 					h('summary', { class: 'collapse-title text-sm font-medium' }, `VLAN: ${d.vlan || 'none'}${p.vlan && d.vlan == String(p.vlan) ? ` (from ${p.name})` : ''}`),
 					h('div', { class: 'collapse-content' }, text('Internet VLAN', 'vlan', { hint: d.mode == 'router'
-						? 'Usually empty: the provider’s box sends the Internet untagged. Only set it if your provider says so.'
+						? p.router_vlan ? `${p.name}’s own box passes the login on VLAN ${p.vlan}. Leave it empty if the box in front does the login itself.` : 'Usually empty: the provider’s box sends the Internet untagged. Only set it if your provider says so.'
 						: 'Once the fibre registers, the VLAN your provider’s equipment sends replaces this.' })))
 			];
 		},
@@ -380,7 +391,7 @@ const STEPS = {
 		rail: 'Wi-Fi',
 		title: 'Your Wi-Fi',
 		skip: () => !wifiRadios().length,
-		lead: () => d.mode == 'bridge' || fromMain() ? null : 'Use the name and password of your old Wi-Fi and your phones and TV reconnect by themselves.',
+		lead: () => d.mode == 'bridge' || fromMain() ? null : d.mode == 'ap' ? 'Only used when your main router isn’t an AlphaWRT box. An AlphaWRT one replaces these with its own.' : 'Use the name and password of your old Wi-Fi and your phones and TV reconnect by themselves.',
 		body() {
 			if (fromMain()) return note('alert-info', 'info', 'This box is a mesh access point: its Wi-Fi names and passwords come from the main box. Change them there.');
 			const fields = [
@@ -447,13 +458,12 @@ const STEPS = {
 					d.mode != 'ap' && [ 'VLAN', d.mode == 'bridge' && d.trunk ? 'All, passed to your router' : d.vlan || 'none' ],
 					wifiRadios().length && [ 'Country', countryName(d.country) ],
 					wifiRadios().length && [ 'Wi-Fi', wifi ],
-					phStatus && [ 'Ad blocking', d.pihole == '1' ? `On · Pi-hole (${phPresets.find(p => p.id == d.pihole_preset)?.name || 'Normal'})` : 'Off' ]
+					phStatus && d.mode != 'ap' && [ 'Ad blocking', d.pihole == '1' ? `On · Pi-hole (${phPresets.find(p => p.id == d.pihole_preset)?.name || 'Normal'})` : 'Off' ]
 				]))),
 				tzShown() && h('div', { class: 'mt-4' }, sw(tzLabel(), 'tz')),
 				!noFibre() && !saved() && note('alert-warning', 'warn', [ h('b', {}, 'Have the fibre unplugged until this finishes. '),
 					'Finish saves the fibre identity first, so your provider never sees an unknown box. The identity stays saved even if the other settings are undone.' ]),
-				d.mode == 'ap' ? note('alert-warning', 'warn', [ h('b', {}, 'This page loses the box when you finish. '),
-					'It stops handing out addresses and takes one from your main box instead. Then plug it into the main box: it joins by itself within a minute. If it doesn’t, approve it on the main box’s Mesh page. A computer plugged straight into this box can still open it at 192.168.254.1 (set the computer to 192.168.254.2).' ])
+				d.mode == 'ap' ? apNote()
 					: note('alert-info', 'info', `Finish applies everything with a safety net: if this page can’t reach the box afterwards, the old settings come back by themselves within ${SETUP_TIMEOUT} seconds.`),
 				h('p', { class: 'text-xs opacity-70 mt-4' }, 'The stock firmware stays in the other flash bank. System → Firmware banks switches back to it.')
 			];
@@ -565,6 +575,8 @@ function networkOps() {
 		ops.push([ 'set', 'network', 'lan', { proto: 'static', ipaddr: uci.get('network', 'lan', 'ipaddr') || '192.168.1.1', netmask: uci.get('network', 'lan', 'netmask') || '255.255.255.0' } ]);
 		ops.push([ 'unset', 'network', 'lan', 'hostname' ]);
 		if (has('apbackup')) ops.push([ 'remove', 'network', 'apbackup' ]);
+		/* the main box's extra Wi-Fi names, copied while it had joined */
+		if (joined) for (const w of uci.sections('wireless', 'wifi-iface').filter(w => /^extra[1-4]_/.test(w['.name']))) ops.push([ 'remove', 'wireless', w['.name'] ]);
 		if (lanDhcp) {
 			ops.push([ 'unset', 'dhcp', 'lan', 'ignore' ]);
 			ops.push([ 'set', 'dhcp', 'lan', { dhcpv6: 'server', ra: 'server' } ]);
@@ -679,10 +691,11 @@ function networkOps() {
 
 function allOps() {
 	const ops = networkOps();
-	/* guest Wi-Fi is routed out of this box's WAN, which AP mode turns off */
-	if (d.mode == 'ap')
-		for (const w of uci.sections('wireless', 'wifi-iface').filter(w => w.network == 'guest'))
-			ops.push([ 'set', 'wireless', w['.name'], { disabled: '1' } ]);
+	/* guest Wi-Fi is routed out of this box's WAN, which AP and bridge mode turn off.
+	 * Bridge mode without this box's Wi-Fi: the extra names go off too */
+	const noWifi = d.mode == 'bridge' && !d.wifi_keep;
+	for (const w of uci.sections('wireless', 'wifi-iface').filter(w => [ 'ap', 'bridge' ].includes(d.mode) && w.network == 'guest' || noWifi && /^extra/.test(w['.name'])))
+		ops.push([ 'set', 'wireless', w['.name'], { disabled: '1' } ]);
 	/* Wi-Fi on: the first setup, and leaving a bridge mode that had it off. A
 	 * band switched off on the Wi-Fi page stays off. */
 	const wake = first || was.mode == 'bridge' && was.wifiOff;
@@ -711,6 +724,8 @@ function allOps() {
 		} ]);
 	}
 	ops.push([ 'set', 'alphawrt', 'setup', { isp: d.isp || '', mode: d.mode, port: wanPort() ? '' : d.port || '', done: '1',
+		/* the fibre's VLAN, for the way back from a mode that doesn't use it */
+		...(noFibre() ? {} : { vlan: d.vlan || '' }),
 		hb_router: d.mode == 'halfbridge' ? d.hb_router || '' : '',
 		/* read by the bridge hotplug: trunk passes tagged frames only */
 		trunk: d.mode == 'bridge' && d.trunk ? '1' : '' } ]);
@@ -723,6 +738,11 @@ const newAddress = () => d.mode == 'ap' ? `the address your main box gives ${d.a
 async function finish() {
 	clearInterval(fibre.timer);
 	if (d.mode == 'ap') return finishAp();
+	const leaving = was.mode == 'ap', id0 = !first && fibre.saved;
+	if (leaving && !await modal('Stop being an access point?', h('div', { class: 'space-y-2 text-sm' },
+		h('p', {}, h('b', {}, 'Unplug the cable to your main box as soon as this has saved. '), 'This box becomes a router of its own, and two routers on one network cut each other’s devices off.'),
+		h('p', {}, 'Then open ', h('b', {}, newAddress()), ' from a device on this box. The change can’t undo itself.')),
+		[ [ 'Cancel', 'btn-ghost', false ], [ 'Change it', 'btn-warning', true ] ])) return;
 	/* once registered, the VLAN the OLT provisioned beats the preset */
 	if (d.mode != 'router') {
 		const pon = await maybe('alphawrt', 'pon_info');
@@ -734,14 +754,18 @@ async function finish() {
 		}
 	}
 	const ops = allOps();
-	let unsure, ok = await save(ops, { timeout: SETUP_TIMEOUT, what: 'Applying your settings' }).catch(e => { if ((unsure = e.unsure)) return false; toast('bad', e.message); return null; });
+	let unsure, ok = await save(ops, { ...(leaving ? { rollback: false } : { timeout: SETUP_TIMEOUT }), what: 'Applying your settings' }).catch(e => { if ((unsure = e.unsure)) return false; toast('bad', e.message); return null; });
 	if (ok == null) return;
 	if (!ok) {
 		const again = await modal(unsure ? 'The box isn’t answering' : 'The box undid the change', h('div', { class: 'space-y-2 text-sm' },
 			h('p', {}, `This page couldn’t reach the box after the change, so it ${unsure ? 'should have gone' : 'went'} back to the old settings. That’s expected when the new mode moves the port this computer is on.`),
 			h('p', {}, 'Apply without the safety net if you’re sure, then open ', h('b', {}, newAddress()), '.')),
 			[ [ 'Keep the old settings', 'btn-ghost', false ], [ 'Apply anyway', 'btn-warning', true ] ]);
-		if (!again) return draw();
+		if (!again) {
+			/* the fibre identity is outside the safety net: put the old one back too */
+			if (id0 && fibre.saved != id0) await call('alphawrt', 'set_identity', JSON.parse(id0)).then(() => { fibre.saved = id0; }, e => toast('bad', e.message));
+			return draw();
+		}
 		ok = await save(ops, { rollback: false, what: 'Applying your settings' }).catch(e => { toast('bad', e.message); return null; });
 		if (ok == null) return;
 	}
@@ -779,9 +803,13 @@ async function finish() {
 /* AP mode: the page can't follow the box to its new address, so no safety net.
  * The box names itself AlphaWRT-<model>-<last 4 of its MAC> to the main box. */
 async function finishAp() {
+	if (!first && was.mode != 'ap' && !await modal('Make this box an access point?', apNote(),
+		[ [ 'Cancel', 'btn-ghost', false ], [ 'Change it', 'btn-warning', true ] ])) return;
 	const [ board, br ] = await Promise.all([ maybe('system', 'board'), maybe('network.device', 'status', { name: 'br-lan' }) ]);
 	const model = (String(board.model || '').split(' ').pop() || 'Router').replace(/[^A-Za-z0-9-]/g, '');
 	d.ap_host = `AlphaWRT-${model}-${String(br.macaddr || '').replace(/:/g, '').slice(-4).toUpperCase() || '0000'}`;
+	/* its DNS server sits in front of the box's own: only this puts that back */
+	if (phStatus?.enabled) await call('alphawrt-pihole', 'set', { enabled: false }).catch(() => {});
 	const ok = await save(allOps(), { rollback: false, what: 'Switching to access point' }).catch(e => { toast('bad', e.message); return null; });
 	if (!ok) return;
 	cur = 'done';
@@ -808,7 +836,7 @@ function drawPage() {
 				err && cur == id && h('div', { role: 'alert', class: 'alert alert-soft alert-error text-sm mt-2' }, icon('bad', 'size-5'), err)));
 		}),
 		tzShown() && sw(tzLabel(), 'tz'),
-		note('alert-info', 'info', `Saving applies everything with a safety net: if this page can’t reach the box afterwards, the old settings come back by themselves within ${SETUP_TIMEOUT} seconds.`),
+		d.mode == 'ap' ? apNote() : note('alert-info', 'info', `Saving applies everything with a safety net: if this page can’t reach the box afterwards, the old settings come back by themselves within ${SETUP_TIMEOUT} seconds.`),
 		h('div', { class: 'sticky bottom-16 lg:bottom-0 lg:static -mx-4 px-4 py-3 bg-base-200 lg:bg-transparent lg:mx-0 lg:px-0 flex lg:justify-end' },
 			h('button', { type: 'button', class: 'btn btn-primary flex-1 lg:flex-none lg:px-8', onclick: savePage }, 'Save and apply'))));
 }
@@ -841,7 +869,7 @@ function draw() {
 		return root.replaceChildren(h('div', { class: 'text-center py-12' },
 			h('span', { class: 'inline-grid place-items-center size-20 rounded-full bg-base-100 text-success' }, icon('ok', 'size-10')),
 			h('h1', { class: 'text-2xl font-bold mt-6' }, 'All set'),
-			h('p', { class: 'opacity-70 mt-2' }, d.mode == 'ap' ? `Now plug this box into your main box. It joins by itself within a minute; if it doesn’t, approve ${d.ap_host} on the main box’s Mesh page. Its address there: ${newAddress()}.` : d.mode == 'bridge' ? `Plug your router into ${d.port.replace(/^lan/, 'LAN ')}. This box stays reachable at ${newAddress()}.` : 'Home shows whether the fibre and the Internet are up.'),
+			h('p', { class: 'opacity-70 mt-2' }, d.mode == 'ap' ? `Now plug this box into your main box. It joins by itself within a minute; if it doesn’t, approve ${d.ap_host} on the main box’s Mesh page. Its address there: ${newAddress()}.` : d.mode == 'bridge' ? `Plug your router into ${d.port.replace(/^lan/, 'LAN ')}. This box stays reachable at ${newAddress()}.` : was.mode == 'ap' ? `Unplug the cable to your main box now, then open ${newAddress()}.` : 'Home shows whether the fibre and the Internet are up.'),
 			h('a', { href: '#/home', class: 'btn btn-primary mt-8' }, 'Go to Home', icon('chevron', 'size-4'))));
 
 	const steps = visible(), i = steps.indexOf(cur), s = STEPS[cur], n = steps.length - 1;
@@ -959,7 +987,8 @@ export default {
 			d[`ssid${r}`] = uci.get('wireless', `default_radio${r}`, 'ssid') || '';
 			d[`key${r}`] = uci.get('wireless', `default_radio${r}`, 'key') || '';
 		}
-		was = { mode, port: d.port, iptv: !!d.iptv, wifiOff };
+		was = { mode, port: d.port, iptv: !!d.iptv, wifiOff, isp: d.isp, now: d.vlan, vlan: uci.get('alphawrt', 'setup', 'vlan') || (mode == 'router' ? '' : d.vlan),
+			ont: { id: '', omcc_version: d.omcc_version, ...Object.fromEntries(ONT_FIELDS.map(k => [ k, d[k] ])) } };
 		joined = mode == 'ap' && (await maybe('alphawrt.mesh', 'status', {}, {})).ap?.state == 'ok';
 		d.same = d.ssid0 == d.ssid1 && d.key0 == d.key1;
 		/* the out-of-box names ("AlphaWRT <model> 2.4G" / "… 5G"): one name for both */

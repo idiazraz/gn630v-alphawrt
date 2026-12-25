@@ -53,7 +53,7 @@ export default {
 		const open = ap.gw && h('a', { href: `http://${ap.gw}/#/mesh`, class: 'btn btn-sm btn-primary mt-2' }, 'Open the main box’s Mesh page');
 		const msg = {
 			ok: [ 'ok', 'Connected to the main box', `Wi-Fi name, password and the hotspot block come from ${main}. Change them there.` ],
-			pending: [ 'warn', 'Waiting to join', `On a cable this box joins by itself within a minute. If it doesn’t, approve it on the Mesh page of ${ap.gw}.` ],
+			pending: [ 'warn', 'Waiting to join', `On a cable this box joins by itself in a few seconds. If it doesn’t, approve it on the Mesh page of ${ap.gw}.` ],
 			denied: [ 'bad', 'The main box doesn’t know this box any more', 'Was it reset? Hold WPS for 5 seconds on the main box, then on this one. Or forget it on the main box’s Mesh page, then approve it again.' ],
 			none: [ 'warn', 'No main AlphaWRT box above this one', `${ap.gw} isn’t an AlphaWRT box running as the router, so this box keeps its own Wi-Fi settings.` ],
 			nogw: [ 'warn', 'Not connected to a router', 'Plug one of this box’s ports into your main router or another AlphaWRT box.' ]
@@ -126,7 +126,7 @@ export default {
 		out.push(st.pair > 0
 			? alert('ok', `Pairing open, ${st.pair} s left`, 'Hold the WPS button on the new box for 5 seconds. Every box that joins now is let in without approving it here. It uses a cable if one is plugged in, else 5 GHz Wi-Fi.')
 			: alert('off', st.aps.length ? 'Add another access point' : 'No access points yet',
-				'Plug an AlphaWRT box into this box (or into an access point) with a cable: it joins by itself. Without a cable: press “Add access point”, then hold WPS on the new box for 5 seconds.', st.enabled && add));
+				'Plug an AlphaWRT box into this box (or into an access point) with a cable. A new or reset one joins by itself in about two minutes. One that is already set up: choose “Mesh access point” in its Quick Setup first. Without a cable: press “Add access point”, then hold WPS on the new box for 5 seconds.', st.enabled && add));
 
 		const on = toggle('Let access points join', st.enabled, 'Off: access points keep running with their last settings, but don’t report or update.');
 		on.input.addEventListener('change', async () => {

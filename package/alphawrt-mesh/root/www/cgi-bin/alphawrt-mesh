@@ -130,7 +130,7 @@ if (!known) {
 
 	/* by then every AP has listed a device that got on its Wi-Fi just before.
 	 * Nobody gets on this box's own backhaul without WPS or its key */
-	let waited = mesh.settled(c, since);
+	let waited = mesh.settled(c, since, r.id);
 	let cable = (!again || reset) && r.link == 'cable' && c.get('alphawrt', 'mesh', 'autoapprove') != '0' && waited && !mesh.forgot(c, r.id);
 	let paired = r.pair === true && window && (waited || mesh.bh_port(from.port));
 	if (peers < 16 && (cable || paired)) {

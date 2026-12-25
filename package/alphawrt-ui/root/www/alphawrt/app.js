@@ -314,7 +314,6 @@ addEventListener('hashchange', () => loggedIn() && show());
 addEventListener('unhandledrejection', ({ reason: e }) => {
 	if (!(e instanceof AuthError)) toast('bad', e instanceof NetError ? e.message : `Something went wrong: ${e?.message || e}`);
 });
-if (loggedIn())
-	start().catch(fail);
-else
-	app.replaceChildren(loginView());
+/* a new or reset box has no password: straight in, Quick Setup asks for one */
+(loggedIn() ? Promise.resolve(true) : login('').catch(() => false))
+	.then(ok => ok === true ? start() : app.replaceChildren(loginView())).catch(fail);

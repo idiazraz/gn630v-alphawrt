@@ -12,12 +12,19 @@ How this file is kept:
 ## Unreleased
 
 ### Added
+- **A new box joins the mesh by itself.** Plug a new or reset AlphaWRT box into your main box with a cable: it becomes an access point and joins, in about two minutes from switching on. Before, it stayed a second router, and the two fought over who hands out addresses. Both boxes need this version. Behind another maker's router nothing changes by itself.
+- Home says so when an AlphaWRT box waits for your approval.
+- System page: "Start over" erases all settings, as the reset button does.
 - **Dynamic DNS on the Network page:** a name such as myhome.duckdns.org that keeps leading to your home when your public address changes. Works with DuckDNS, Dynu and Cloudflare, shows the last update and says what is wrong when one fails. Names set up in Advanced settings stay as they are.
 - **Download report covers the whole box**, not only the fibre: internet, Wi-Fi, mesh, hardware offload, memory, settings that matter and the logs. It's on the System page too. Passwords, names, serial numbers, MAC addresses and public IP addresses are taken out on the box; placeholders such as mac-1 stand for them. Read it through before you post it.
 - **The box carries the AlphaWRT release key** (`/usr/share/alphawrt/release.pub`), so it can check by itself that a firmware list comes from us. A later version will use it for updates.
 - **Turn the VPN off, or remove it.** Off closes its port and keeps your devices, so turning it on again needs no new codes. Remove deletes the server and all its devices. Before, a VPN that was set up could only be stopped in Advanced settings.
 
 ### Changed
+- **Mesh: approval is quick.** A box that asks to join on a cable shows up or gets in within seconds when there is no other access point, and at most 30 seconds later when there is. It took a minute or more.
+- An access point that was reset and is back on its cable joins again by itself, once its old self has been gone for 35 seconds.
+- A box without a password no longer asks for one: it opens on Quick Setup, which sets one.
+- Quick Setup asks before a box becomes an access point or stops being one, and says that this can't undo itself. It promised an undo that wasn't there.
 - VPN: new device codes use your dynamic name when it is on. Devices added before that still have the old address: show their code and scan it again.
 - **Devices and Home count the devices that are really on.** Before, a device counted for as long as its address was reserved, up to 12 hours after it left. Devices that are off stay on the Devices page, at the end, and you can still rename, block or wake them. The Fibre page's picture no longer shows a number of devices.
 - Mesh page: "Forget" says that the access point still knows your Wi-Fi passwords, and what to do if you give it away or lost it.
@@ -28,6 +35,13 @@ How this file is kept:
 - **Half-bridge: on a line with a /60 or /62 IPv6 prefix, your router and this box's own LAN and Wi-Fi both get IPv6.** Before, only the router did. A /64 can't be shared, so it still goes to the router. In this mode the box's own LAN has a single /64, so another router on the LAN side gets no prefix of its own.
 
 ### Fixed
+- **Quick Setup: a VLAN you typed is no longer lost** when you look at another way of using the box, or come back from "Router only".
+- Quick Setup: with another provider, the box no longer keeps the last provider's ONT model, which could register without giving service.
+- Quick Setup, "Router only" behind Unifi's fibre box: VLAN 500 stays set, as that box expects it.
+- Quick Setup: after "Keep the old settings" the old serial number is back too, not only the network settings.
+- Bridge mode without this box's Wi-Fi turns off the guest and extra Wi-Fi names as well.
+- A box that stops being an access point no longer keeps the main box's extra Wi-Fi names, and one that becomes one turns ad blocking off properly.
+- Restoring a backup refuses a file that isn't a settings backup.
 - **VPN: the QR code of a device shows again.** It never appeared, because the page couldn't draw a code that long.
 - Devices page and Home: a device with a fixed address of its own is listed and counted, on a cable or on the Wi-Fi. An access point linked to the main box over Wi-Fi no longer shows a second time on the Devices page, as an unnamed device.
 - The fibre report no longer contains what the provider's login server said word for word, which could include your internet username.

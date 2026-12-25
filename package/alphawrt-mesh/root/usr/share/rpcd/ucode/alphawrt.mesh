@@ -62,7 +62,7 @@ function status(ubus) {
 	for (let f in lsdir(DIR + '/pending') || []) {
 		let p = read(`${DIR}/pending/${f}`);
 		/* not at once: an access point first has to report who is on its Wi-Fi */
-		if (p?.seen > now - 300 && mesh.settled(c, p.since) && !mesh.on_air(p.mac)) push(pending, { id: p.id, name: p.name, model: p.model, addr: p.addr });
+		if (p?.seen > now - 300 && mesh.settled(c, p.since, p.id) && !mesh.on_air(p.mac)) push(pending, { id: p.id, name: p.name, model: p.model, addr: p.addr });
 	}
 	let st = { role: 'main', mode, name: trim(readfile('/proc/sys/kernel/hostname') || ''), enabled: c.get('alphawrt', 'mesh', 'enabled') != '0',
 		autoapprove: c.get('alphawrt', 'mesh', 'autoapprove') != '0', ft: c.get('alphawrt', 'mesh', 'ft') != '0', pair: mesh.pair_left(),

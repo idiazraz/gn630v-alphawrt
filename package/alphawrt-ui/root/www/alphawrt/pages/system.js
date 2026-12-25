@@ -8,7 +8,7 @@
  * --force (issue 0005).
  */
 import { h, icon, rows, card, field, toggle, modal, busy, toast, redraw, fmtTime, MODES } from '../lib/ui.js';
-import { call, maybe, uci, upload, sessionId } from '../lib/rpc.js';
+import { call, maybe, uci, upload, sessionId, NetError } from '../lib/rpc.js';
 import { awaitReconnect } from '../lib/apply.js';
 import { usage } from '../lib/stats.js';
 import { update } from '../lib/update.js';
@@ -30,6 +30,16 @@ async function restart(title = 'Restart the box?', text = 'Internet and Wi-Fi go
 	if (!await modal(title, h('p', {}, text), [ [ 'Cancel', 'btn-ghost', false ], [ 'Restart', 'btn-warning', true ] ]))
 		return;
 	awaitReconnect(busy('Restarting', 'This page comes back by itself when the box is up again.'), call('system', 'reboot'));
+}
+
+async function reset() {
+	if (!await modal('Erase all settings?', h('div', { class: 'space-y-2 text-sm' },
+		h('p', {}, 'The internet login, Wi-Fi, passwords and fibre identity go, and can’t be brought back without a backup. The firmware stays.'),
+		h('p', {}, 'The box restarts with its first Wi-Fi name (AlphaWRT …, password 12345678). Join it, or use a cable, and open ', h('b', {}, '192.168.1.1'), '.')),
+		[ [ 'Cancel', 'btn-ghost', false ], [ 'Erase and restart', 'btn-error', true ] ])) return;
+	const r = await exec('/sbin/firstboot', [ '-r', '-y' ]).catch(e => e instanceof NetError ? {} : { code: 1, stderr: e.message });
+	if (r.code) return toast('bad', r.stderr || 'Erasing failed.');
+	busy('Erasing the settings', 'Takes about two minutes. Then open 192.168.1.1.');
 }
 
 /* pick a file with a hidden input; resolves with the File or null */
@@ -70,7 +80,10 @@ export default {
 					h('div', { class: 'card-actions justify-end mt-3' }, h('button', { class: 'btn btn-ghost btn-sm', onclick: download }, 'Download report')))),
 				card('system', 'Restart', null, h('div', {},
 					h('p', { class: 'text-sm opacity-80' }, 'Internet and Wi-Fi go away for about a minute.'),
-					h('div', { class: 'card-actions justify-end mt-3' }, h('button', { class: 'btn btn-warning btn-sm', onclick: () => restart() }, 'Restart'))))));
+					h('div', { class: 'card-actions justify-end mt-3' }, h('button', { class: 'btn btn-warning btn-sm', onclick: () => restart() }, 'Restart')))),
+				card('trash', 'Start over', null, h('div', {},
+					h('p', { class: 'text-sm opacity-80' }, 'Erases every setting, as on a new box. Holding the reset button for 5 seconds does the same.'),
+					h('div', { class: 'card-actions justify-end mt-3' }, h('button', { class: 'btn btn-error btn-outline btn-sm', onclick: reset }, 'Erase all settings'))))));
 
 		const tick = u.tick;
 		await tick();
@@ -226,9 +239,9 @@ export default {
 			}
 			catch (e) { b.close(); return toast('bad', e.message); }
 			b.close();
-			if (list.code != 0) {
+			if (list.code != 0 || !/^(\.\/)?etc\/config\/network$/m.test(list.stdout)) {
 				await call('file', 'remove', { path: BACKUP }).catch(() => {});
-				return toast('bad', 'That file isn’t a readable backup.');
+				return toast('bad', 'That file isn’t a backup of this box’s settings.');
 			}
 			const ok = await modal('Restore this backup?', h('div', { class: 'space-y-2 text-sm' },
 				h('p', {}, 'The box takes these settings and restarts. If they give it a different address, open that address afterwards.'),

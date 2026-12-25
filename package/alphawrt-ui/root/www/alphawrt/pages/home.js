@@ -119,9 +119,10 @@ export default {
 				return;
 			}
 			/* the devices that are on, those on access points too: what the Devices page counts */
-			let devs = [];
+			let devs = [], asks = [];
 			if (mode != 'bridge') {
 				const mesh = await maybe('alphawrt.mesh', 'status', {}, {});
+				asks = mesh.pending || [];
 				for (const a of mesh.aps || []) if (a.online) for (const c of a.clients || []) wifiMacs.add(c.mac.toLowerCase());
 				const on = online(now, mesh, wifiMacs, hb);
 				/* a device can hold two leases: one row per MAC */
@@ -130,7 +131,7 @@ export default {
 			/* one notice at most: a moved LAN first, then an open box, then the serial number (Fibre shows it too) */
 			const sn = line.serialWarning(pon, mode);
 			banner.replaceChildren(this.connection(v, mode, port, dev, ifaces, wan, wanUp, st, ln, isp, pon, phone, hb),
-				this.lanMoved() || this.unsafe(open, wifiIfaces) || (v.level == 'ok' && sn ? alert('warn', sn.title, 'The ISP can block a box it doesn’t recognise.', setupLink()) : ''));
+				this.lanMoved() || this.unsafe(open, wifiIfaces) || (asks.length ? alert('warn', `${asks[0].name || 'An AlphaWRT box'} wants to join`, 'Is it yours? Let it in on the Mesh page.', h('a', { href: '#/mesh', class: 'btn btn-sm btn-warning' }, 'Open Mesh')) : v.level == 'ok' && sn ? alert('warn', sn.title, 'The ISP can block a box it doesn’t recognise.', setupLink()) : ''));
 			cards.replaceChildren(...[
 				wifiIfaces.length > 0 && this.wifi(mode, wifiIfaces, assoc),
 				this.devices(mode, port, devs, wifiMacs)
@@ -204,7 +205,7 @@ export default {
 		const main = ap.main ? `${ap.main} (${ap.gw})` : ap.gw;
 		switch (ap.state) {
 		case 'ok': return alert('ok', 'Working as a mesh access point', `Wi-Fi and devices here reach the internet through ${main}, on ${portName(ap.port)}. Wi-Fi name and password come from that box.`);
-		case 'pending': return alert('warn', 'Waiting to join', `On a cable this box joins by itself within a minute. If it doesn’t, open the Mesh page on ${ap.gw} and approve it there. Until then it keeps its own Wi-Fi settings.`, h('a', { href: `http://${ap.gw}/#/mesh`, class: 'btn btn-sm btn-warning mt-2' }, 'Open the main box'));
+		case 'pending': return alert('warn', 'Waiting to join', `On a cable this box joins by itself in a few seconds. If it doesn’t, open the Mesh page on ${ap.gw} and approve it there. Until then it keeps its own Wi-Fi settings.`, h('a', { href: `http://${ap.gw}/#/mesh`, class: 'btn btn-sm btn-warning mt-2' }, 'Open the main box'));
 		case 'denied': return alert('bad', 'The main box doesn’t know this box any more', 'Forget it on the main box’s Mesh page, then approve it again.');
 		case 'none': return alert('warn', 'No main AlphaWRT box above this one', `This box gets its internet from ${ap.gw}, which isn’t an AlphaWRT box running as the router. Wi-Fi still works, with this box’s own settings.`);
 		case 'nogw': return alert('warn', 'Not connected to a router', 'Plug one of this box’s ports into your main router or another AlphaWRT box. This page stays at 192.168.254.1 for a computer on this box.');

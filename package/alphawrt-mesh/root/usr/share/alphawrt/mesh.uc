@@ -178,13 +178,13 @@ export function on_air(mac) {
 	return false;
 }
 /* has every access point said who is on its Wi-Fi since this time? Then on_air
- * can be trusted. A report is up to 6 s old when it gets here. At once without
+ * can be trusted. Not the one that asks (id: its entry from before a reset). A report is up to 6 s old when it gets here. At once without
  * access points; after 30 s in any case (one can be switched off) */
-export function settled(c, since) {
+export function settled(c, since, id) {
 	let now = time(), all = true;
 	if (now - since >= 30) return true;
 	c.foreach('alphawrt', 'meshpeer', s => {
-		if (s.token && !(jread(`${DIR}/${replace(s.id || '', /:/g, '')}.json`)?.seen >= since + 6)) all = false;
+		if (s.token && s.id != id && !(jread(`${DIR}/${replace(s.id || '', /:/g, '')}.json`)?.seen >= since + 6)) all = false;
 	});
 	return all;
 }
