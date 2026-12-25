@@ -6,6 +6,8 @@ Also for ucode: a pattern that must match a whole string, /^...$/ or
 regexp('^...$'), needs the s flag. Without it ^ and $ match at every line break, so "ok\\n; rm -rf /" passes.
 And an rpcd plugin connects to ubus once, in a top-level const: a connection
 opened inside a call stays open, and rpcd runs out of files after some hours.
+And ^ isn't used to find a line in a /proc file: on the box it only matches the
+start of the file. Use \\n, or split into lines.
 
 Run: python3 tests/test_syntax.py   (no dependencies; JS is skipped without node)
 """
@@ -23,6 +25,7 @@ WHOLE = re.compile(r"/\^(?:[^/\\\n\[]|\\.|\[(?:[^\]\\\n]|\\.)*\])*\$/(?!\w*s)\w*
                    r"|regexp\('\^[^']*\$'\)")
 
 CONNECT = re.compile(r"^(?!const |\s*(?:\*|/[*/])).*(?<![\w.])connect\(")
+PROC = re.compile(r"match\(readfile\('/proc/.*/\^")
 
 
 def ucode(path):
@@ -91,5 +94,9 @@ if __name__ == "__main__":
         if leak:
             failed += 1
             print(f"FAIL {f}: a ubus connection per call is never closed, use one top-level const: line " + ", line ".join(leak))
+        proc = [str(n) for n, line in enumerate(lines, 1) if PROC.search(line)]
+        if proc:
+            failed += 1
+            print(f"FAIL {f}: ^ only matches the first line of a /proc file: line " + ", line ".join(proc))
     print(f"{checked - failed}/{checked} files OK" + ("" if NODE else " (node not found: JS skipped)"))
     sys.exit(1 if failed else 0)

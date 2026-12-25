@@ -35,6 +35,7 @@ How this file is kept:
 - **Half-bridge: on a line with a /60 or /62 IPv6 prefix, your router and this box's own LAN and Wi-Fi both get IPv6.** Before, only the router did. A /64 can't be shared, so it still goes to the router. In this mode the box's own LAN has a single /64, so another router on the LAN side gets no prefix of its own.
 
 ### Fixed
+- **The Speed test works again.** It always said it couldn’t reach Speedtest.net, even with a working line. This was new in 0.7.1.
 - **Quick Setup: a VLAN you typed is no longer lost** when you look at another way of using the box, or come back from "Router only".
 - Quick Setup: with another provider, the box no longer keeps the last provider's ONT model, which could register without giving service.
 - Quick Setup, "Router only" behind Unifi's fibre box: VLAN 500 stays set, as that box expects it.

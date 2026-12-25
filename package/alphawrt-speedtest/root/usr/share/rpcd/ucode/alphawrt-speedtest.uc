@@ -33,8 +33,9 @@ function servers() {
 	const st = stat(LIST);
 	if (!st || time() - st.mtime > 3600) {
 		/* rpcd serves one call at a time: every page waits for this fetch, so
-		 * don't start it without a default route, and keep it short */
-		if (!match(readfile('/proc/net/route') ?? '', /^[^\t]+\t00000000\t/)) return null;
+		 * don't start it without a default route, and keep it short. \n, not ^,
+		 * which only matches the header line at the start of the file */
+		if (!match(readfile('/proc/net/route') ?? '', /\n[^\t]+\t00000000\t/)) return null;
 		const raw = sh(`uclient-fetch -q -T 5 -O - '${URL}' 2>/dev/null`);
 		let list = null;
 		try { list = json(raw); } catch (e) {}	// a login page (hotel, captive portal) isn't JSON
