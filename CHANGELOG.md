@@ -11,6 +11,8 @@ How this file is kept:
 
 ## Unreleased
 
+## 0.7.3 (2026-12-26)
+
 ### Added
 - **Speed test in bridge mode.** Enter your router’s 192.168.100.x address on the Speed test page and the box tests the line through your router. Your router has to let the box out to the internet. The result includes your router’s own speed.
 - **A new box joins the mesh by itself.** Plug a new or reset AlphaWRT box into your main box with a cable: it becomes an access point and joins, in about two minutes from switching on. Before, it stayed a second router, and the two fought over who hands out addresses. Both boxes need this version. Behind another maker's router nothing changes by itself.
@@ -36,10 +38,11 @@ How this file is kept:
 - **Half-bridge: on a line with a /60 or /62 IPv6 prefix, your router and this box's own LAN and Wi-Fi both get IPv6.** Before, only the router did. A /64 can't be shared, so it still goes to the router. In this mode the box's own LAN has a single /64, so another router on the LAN side gets no prefix of its own.
 
 ### Fixed
-- **Mesh: "Forget" now changes the key of the hidden link between your boxes,** so the forgotten one can't use it any more. If other access points may need that link, you're asked first. After a Forget, a box that comes in over that link waits for your approval.
-- Mesh: a main box gives an access point its admin password and firmware key only in the first minutes after it joins. If a firmware update to an access point says so, hold WPS for 5 seconds on the main box, then on the access point.
-- Phone: the provider's voice network stays closed off after you restore a backup from 0.7.0 or older.
-- **The Speed test works again.** It always said it couldn’t reach Speedtest.net, even with a working line. This was new in 0.7.1.
+- **Security fixes.** Please update.
+- Mesh: "Forget" now also renews the hidden link between your boxes. If other access points may need that link, you're asked first. After a Forget, a box that comes in over that link waits for your approval.
+- Mesh: if a firmware update to an access point asks for it, hold WPS for 5 seconds on the main box, then on the access point.
+- Phone: restoring a backup from 0.7.0 or older no longer brings back old phone network settings.
+- **The Speed test works again.** It always said it couldn’t reach Speedtest.net, even with a working line. This was new in 0.7.1 ([#37](https://github.com/idiazraz/gn630v-alphawrt/issues/37)).
 - Speed test: a finished test no longer sometimes ends with “The test stopped”, and the note that the box itself may be the limit now shows from 200 Mbps instead of 350.
 - **Quick Setup: a VLAN you typed is no longer lost** when you look at another way of using the box, or come back from "Router only".
 - Quick Setup: with another provider, the box no longer keeps the last provider's ONT model, which could register without giving service.
@@ -73,7 +76,7 @@ How this file is kept:
 - Half-bridge: a phone on the USB port that was already plugged in when you turn the mode on works as backup at once.
 - Half-bridge: your router gets only the provider's IPv6 prefix, no longer one of the box's private ones as well, and asks for it again within minutes when a switch hides the port's restart.
 - Half-bridge: the line's packet size (MTU) reaches routers that don't ask for it, and is always right for IPv6.
-- **Pi-hole: the admin password you set is really saved.** On a box that never had Pi-hole on before, it wasn't, and Pi-hole's own admin page stayed open to everyone on your network. **If you use Pi-hole, open its page after this update: it says so when no password is set. Set one there and save.**
+- **Pi-hole: the admin password you set is always saved.** **If you use Pi-hole, open its page after this update: it says so when no password is set. Set one there and save.**
 - Pi-hole: the page says when no block list has been downloaded yet, instead of "Blocking".
 - **Changing the box's address no longer leaves your access points and devices behind.** An access point follows within about a minute; it could stay offline for up to 6 hours. Devices plugged straight into the box or on its Wi-Fi are asked to reconnect. Behind a switch, unplug and replug a device that lost its connection.
 - **IPv6 works at once on a port Quick Setup takes for the internet or your own router.** It stayed off on that port until the next restart.
