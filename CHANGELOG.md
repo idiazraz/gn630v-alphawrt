@@ -11,7 +11,7 @@ How this file is kept:
 
 ## Unreleased
 
-## 0.7.4 (unreleased)
+## 0.7.4 (2026-12-27)
 
 ### Fixed
 - **Security: two Linux 6.18.69 fixes for how the firewall reads IPv6 packets that are split in an unusual way.** None of our test packets got past the firewall without them on Linux 6.18.68 (AlphaWRT 0.7.1 to 0.7.3), but please update if your line has public IPv6. 0.7.0 also lacks an earlier fix, so update it soon.
