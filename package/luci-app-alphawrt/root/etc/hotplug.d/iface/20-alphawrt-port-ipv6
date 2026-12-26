@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Razman Zaidi
+# netifd switches IPv6 off on the ports of a bridge, and doesn't switch it back
+# on when a port leaves. A LAN port that Quick Setup turned into the internet
+# port or the port of your own router then had no IPv6 until the next restart.
+[ "$ACTION" = ifup ] || exit 0
+case "$DEVICE" in lan[0-9]*|wan) ;; *) exit 0 ;; esac
+[ -d "/sys/class/net/$DEVICE" ] && [ ! -d "/sys/class/net/$DEVICE/brport" ] || exit 0
+f=/proc/sys/net/ipv6/conf/$DEVICE/disable_ipv6
+[ "$(cat "$f" 2>/dev/null)" = 1 ] || exit 0
+[ "$(uci -q get "network.$INTERFACE.ipv6")" = 0 ] && exit 0
+echo 0 > "$f"

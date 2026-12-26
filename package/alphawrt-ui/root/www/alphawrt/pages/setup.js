@@ -733,12 +733,15 @@ function allOps() {
 /* the address to open afterwards, when the computer's connection moves with the mode */
 const newAddress = () => d.mode == 'ap' ? `the address your main box gives ${d.ap_host || 'it'} (its Mesh page links to it), or 192.168.254.1 from a computer plugged into this box` : d.mode == 'bridge' ? (LAN_PORTS.length == 1 ? '192.168.100.1 (from your router)' : '192.168.100.1 (from your router) or 192.168.1.1 (from LAN 2–4)') : String(uci.get('network', 'lan', 'ipaddr') || '192.168.1.1').split('/')[0];
 
+/* leaving AP mode: in Router only the cable to the main box becomes the internet's */
+const cable = () => d.mode == 'router' ? `Leave one cable to your main box, in ${wanPort() ? 'the 2.5G WAN port' : PORT_LABEL(d.port)[1]}, and unplug any other` : 'Unplug the cable to your main box';
+
 async function finish() {
 	clearInterval(fibre.timer);
 	if (d.mode == 'ap') return finishAp();
 	const leaving = was.mode == 'ap', id0 = !first && fibre.saved;
 	if (leaving && !await modal('Stop being an access point?', h('div', { class: 'space-y-2 text-sm' },
-		h('p', {}, h('b', {}, 'Unplug the cable to your main box as soon as this has saved. '), 'This box becomes a router of its own, and two routers on one network cut each other’s devices off.'),
+		h('p', {}, h('b', {}, `${cable()} as soon as this has saved. `), 'This box becomes a router of its own, and two routers on one network cut each other’s devices off.'),
 		h('p', {}, 'Then open ', h('b', {}, newAddress()), ' from a device on this box. The change can’t undo itself.')),
 		[ [ 'Cancel', 'btn-ghost', false ], [ 'Change it', 'btn-warning', true ] ])) return;
 	/* once registered, the VLAN the OLT provisioned beats the preset */
@@ -834,7 +837,7 @@ function drawPage() {
 				err && cur == id && h('div', { role: 'alert', class: 'alert alert-soft alert-error text-sm mt-2' }, icon('bad', 'size-5'), err)));
 		}),
 		tzShown() && sw(tzLabel(), 'tz'),
-		d.mode == 'ap' ? apNote() : note('alert-info', 'info', `Saving applies everything with a safety net: if this page can’t reach the box afterwards, the old settings come back by themselves within ${SETUP_TIMEOUT} seconds.`),
+		d.mode == 'ap' ? apNote() : was.mode != 'ap' && note('alert-info', 'info', `Saving applies everything with a safety net: if this page can’t reach the box afterwards, the old settings come back by themselves within ${SETUP_TIMEOUT} seconds.`),
 		h('div', { class: 'sticky bottom-16 lg:bottom-0 lg:static -mx-4 px-4 py-3 bg-base-200 lg:bg-transparent lg:mx-0 lg:px-0 flex lg:justify-end' },
 			h('button', { type: 'button', class: 'btn btn-primary flex-1 lg:flex-none lg:px-8', onclick: savePage }, 'Save and apply'))));
 }
@@ -867,7 +870,7 @@ function draw() {
 		return root.replaceChildren(h('div', { class: 'text-center py-12' },
 			h('span', { class: 'inline-grid place-items-center size-20 rounded-full bg-base-100 text-success' }, icon('ok', 'size-10')),
 			h('h1', { class: 'text-2xl font-bold mt-6' }, 'All set'),
-			h('p', { class: 'opacity-70 mt-2' }, d.mode == 'ap' ? `Now plug this box into your main box. It joins by itself within a minute; if it doesn’t, approve ${d.ap_host} on the main box’s Mesh page. Its address there: ${newAddress()}.` : d.mode == 'bridge' ? `Plug your router into ${d.port.replace(/^lan/, 'LAN ')}. This box stays reachable at ${newAddress()}.` : was.mode == 'ap' ? `Unplug the cable to your main box now, then open ${newAddress()}.` : 'Home shows whether the fibre and the Internet are up.'),
+			h('p', { class: 'opacity-70 mt-2' }, d.mode == 'ap' ? `Now plug this box into your main box. It joins by itself within a minute; if it doesn’t, approve ${d.ap_host} on the main box’s Mesh page. Its address there: ${newAddress()}.` : d.mode == 'bridge' ? `Plug your router into ${d.port.replace(/^lan/, 'LAN ')}. This box stays reachable at ${newAddress()}.` : was.mode == 'ap' ? `${cable()} now, then open ${newAddress()}.` : 'Home shows whether the fibre and the Internet are up.'),
 			h('a', { href: '#/home', class: 'btn btn-primary mt-8' }, 'Go to Home', icon('chevron', 'size-4'))));
 
 	const steps = visible(), i = steps.indexOf(cur), s = STEPS[cur], n = steps.length - 1;

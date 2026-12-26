@@ -41,7 +41,7 @@ export default {
 			if (await save([ [ 'remove', 'alphawrt', 'lanmove' ] ], { rollback: false, what: 'Saving' }).catch(() => false)) { this.lanSeen = m; ok.closest('[role]')?.remove(); }
 		} }, 'OK');
 		return alert('warn', `This box moved to ${m}`,
-			`Your internet router uses ${old.replace(/\.\d+$/, '.x')} too (it gave this box ${wan}). Devices pick up new addresses by themselves.`, ok);
+			`Your internet router uses ${old.replace(/\.\d+$/, '.x')} too (it gave this box ${wan}). Devices pick up new addresses by themselves; unplug and replug one that doesn’t.`, ok);
 	},
 
 	/* skipping Quick Setup leaves the box open to anyone near it */

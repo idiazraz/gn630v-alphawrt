@@ -75,6 +75,8 @@ How this file is kept:
 - **Pi-hole: the admin password you set is really saved.** On a box that never had Pi-hole on before, it wasn't, and Pi-hole's own admin page stayed open to everyone on your network. **If you use Pi-hole, open its page after this update: it says so when no password is set. Set one there and save.**
 - Pi-hole: the page says when no block list has been downloaded yet, instead of "Blocking".
 - **Changing the box's address no longer leaves your access points and devices behind.** An access point follows within about a minute; it could stay offline for up to 6 hours. Devices plugged straight into the box or on its Wi-Fi are asked to reconnect. Behind a switch, unplug and replug a device that lost its connection.
+- **IPv6 works at once on a port Quick Setup takes for the internet or your own router.** It stayed off on that port until the next restart.
+- Quick Setup, from access point to "Router only": it says which cable to leave in. It told you to unplug the one that brings the internet.
 - **Quick Setup can't cut you off any more.** If you give your router or your provider's box the port that your own computer is on, the page says so and asks for another one. Before, the computer lost the box and the change wasn't undone.
 - Port forwards: the page refuses a device outside your network, the box itself, and an outside port that another forward already uses.
 - Devices: a fixed address has to be in your network, and can't be the box's own.
