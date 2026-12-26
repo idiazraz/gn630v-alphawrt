@@ -40,6 +40,7 @@ How this file is kept:
 - Mesh: a main box gives an access point its admin password and firmware key only in the first minutes after it joins. If a firmware update to an access point says so, hold WPS for 5 seconds on the main box, then on the access point.
 - Phone: the provider's voice network stays closed off after you restore a backup from 0.7.0 or older.
 - **The Speed test works again.** It always said it couldn’t reach Speedtest.net, even with a working line. This was new in 0.7.1.
+- Speed test: a finished test no longer sometimes ends with “The test stopped”, and the note that the box itself may be the limit now shows from 200 Mbps instead of 350.
 - **Quick Setup: a VLAN you typed is no longer lost** when you look at another way of using the box, or come back from "Router only".
 - Quick Setup: with another provider, the box no longer keeps the last provider's ONT model, which could register without giving service.
 - Quick Setup, "Router only" behind Unifi's fibre box: VLAN 500 stays set, as that box expects it.

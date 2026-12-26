@@ -71,9 +71,10 @@ const methods = {
 	},
 	status: {
 		call: function() {
-			const st = json(readfile(OUT) ?? 'null');
-			if (!st) return { state: running() ? 'select' : 'idle' };
+			/* before the file: a test that ends in between has written its result by then */
 			const on = running();
+			const st = json(readfile(OUT) ?? 'null');
+			if (!st) return { state: on ? 'select' : 'idle' };
 			if (!on && index([ 'done', 'error' ], st.state) < 0) { st.state = 'error'; st.error = 'The test stopped.'; }
 			const s = filter(json(readfile(LIST) ?? '[]'), s => s.host == st.server)[0];
 			if (s) { st.sponsor = s.sponsor; st.name = s.name; }

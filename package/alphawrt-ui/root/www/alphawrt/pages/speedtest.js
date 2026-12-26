@@ -17,8 +17,9 @@ const fmt = (v, d = 0) => v == null || v < 0 ? '–' : v >= 100 ? Math.round(v) 
 /* same check as Quick Setup's and the Pi-hole page's */
 const gwError = v => /^192\.168\.100\.(\d{1,3})$/.test(v) && +v.split('.')[3] > 1 && +v.split('.')[3] < 255 ? null
 	: 'Enter your router’s address on the 192.168.100.x network (2 to 254), for example 192.168.100.2.';
-/* what the box's CPU can do by itself was about 460 Mbps on the GN630V (its own traffic isn't offloaded) */
-const CPU_LIMIT = 350;
+/* what the box's CPU can do by itself (its own traffic isn't offloaded): about 460 Mbps on
+ * the GN630V, 220 to 300 on a GN630E in bridge mode */
+const CPU_LIMIT = 200;
 
 export default {
 	title: 'Speed test',
