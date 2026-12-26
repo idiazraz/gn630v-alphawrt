@@ -14,7 +14,7 @@ How this file is kept:
 ## 0.7.4 (unreleased)
 
 ### Fixed
-- **Security: IPv6 packets split in an unusual way could get past the box's own firewall** and reach services on the box itself. It matters when your line has public IPv6. The fix is the one from Linux 6.18.69.
+- **Security: two Linux 6.18.69 fixes for how the firewall reads IPv6 packets that are split in an unusual way.** None of our test packets got past the firewall without them on Linux 6.18.68 (AlphaWRT 0.7.1 to 0.7.3), but please update if your line has public IPv6. 0.7.0 also lacks an earlier fix, so update it soon.
 
 ## 0.7.3 (2026-12-26)
 
