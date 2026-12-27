@@ -9,6 +9,8 @@
  * - Lift the handset: dial tone. Digits are detected in software from
  *   the line audio (the SLIC has no DTMF receiver), then dialled 4 s
  *   after the last digit or on '#'. During a call they go out as RFC 2833.
+ * - Digits from the other side that come as RFC 2833 events are played on
+ *   the line as real keypad tones, for alarm panels and answering machines.
  * - Incoming call: the phone rings (Malaysian double ring); lifting it answers. Hanging up ends
  *   the call. A call that ends while the handset is up gives busy tone.
  *   One line, one call: a second caller gets "busy".
@@ -71,11 +73,18 @@ static struct {
 	struct ausrc_st *src;
 	struct dtmf_dec *dtmf;
 	struct mqueue *mq;
-	struct tmr tmr_dial, tmr_rel, tmr_ring, tmr_test;
+	struct tmr tmr_dial, tmr_rel, tmr_ring, tmr_test, tmr_key;
 	double nz1, nz2;          /* 425 Hz notch state, I/O thread only */
 	bool offhook;
 	char digits[32];
 	size_t ndigits;
+	char keys[32];            /* received digits waiting to be played */
+	size_t nkeys;
+	char key;                 /* the one on the line now, or 0 */
+	char key_last;            /* the one played last, and when */
+	bool key_held;            /* the sender still holds it */
+	uint64_t key_start, key_stop;
+	RE_ATOMIC bool key_on;    /* the player sends silence meanwhile */
 	struct ausrc *ausrc;
 	struct auplay *auplay;
 } fxs = { .fd = -1 };
@@ -130,6 +139,98 @@ static void ring(bool on)
 	ring_set(false);
 }
 
+/*
+ * Digits received as RFC 2833 events. baresip takes them out of the audio,
+ * so they are played here with the SLIC's oscillators. Each one lasts as
+ * long as the sender holds the key, within KEY_MIN and KEY_MAX (a lost end
+ * event), then a pause; digits that come faster wait in a queue.
+ */
+enum { KEY_MIN = 100, KEY_MAX = 4000, KEY_GAP = 80, KEY_ECHO = 250, KEY_LEVEL = -8 };
+
+static bool key_tone(char d, struct en75xx_voice_tone *t)
+{
+	static const char keypad[] = "123A456B789C*0#D";
+	static const uint16_t low[] = { 697, 770, 852, 941 };
+	static const uint16_t high[] = { 1209, 1336, 1477, 1633 };
+	const char *p = d ? strchr(keypad, d) : NULL;
+
+	if (!p)
+		return false;
+	*t = (struct en75xx_voice_tone){ low[(p - keypad) / 4], high[(p - keypad) % 4],
+					 KEY_LEVEL, 0, 0, 0 };
+	return true;
+}
+
+static void key_next(void *arg);
+
+static void key_end(void *arg)
+{
+	(void)arg;
+	tone(&TONE_OFF);
+	re_atomic_rlx_set(&fxs.key_on, false);
+	fxs.key_last = fxs.key;
+	fxs.key_stop = tmr_jiffies();
+	fxs.key = 0;
+	tmr_start(&fxs.tmr_key, KEY_GAP, key_next, NULL);
+}
+
+static void key_next(void *arg)
+{
+	struct en75xx_voice_tone t;
+	(void)arg;
+
+	if (!fxs.nkeys || !key_tone(fxs.keys[0], &t))
+		return;
+	fxs.key = fxs.keys[0];
+	memmove(fxs.keys, fxs.keys + 1, --fxs.nkeys);
+	re_atomic_rlx_set(&fxs.key_on, true);
+	fxs.key_start = tmr_jiffies();
+	tone(&t);
+	/* only the newest digit can still be held */
+	tmr_start(&fxs.tmr_key, fxs.key_held && !fxs.nkeys ? KEY_MAX : KEY_MIN, key_end, NULL);
+}
+
+/* the sender let go: end the tone now, or once it has lasted KEY_MIN */
+static void key_release(void)
+{
+	uint64_t t = tmr_jiffies() - fxs.key_start;
+
+	if (fxs.key_held && fxs.key && !fxs.nkeys)
+		tmr_start(&fxs.tmr_key, t < KEY_MIN ? KEY_MIN - t : 0, key_end, NULL);
+	fxs.key_held = false;
+}
+
+static void key_press(char d)
+{
+	struct en75xx_voice_tone t;
+
+	key_release();   /* a new digit also ends the one before */
+	if (!key_tone(d, &t) || fxs.nkeys == sizeof(fxs.keys))
+		return;
+	fxs.keys[fxs.nkeys++] = d;
+	fxs.key_held = true;
+	if (!fxs.key && !tmr_isrunning(&fxs.tmr_key))
+		key_next(NULL);
+}
+
+static void key_flush(void)
+{
+	tmr_cancel(&fxs.tmr_key);
+	fxs.nkeys = 0;
+	fxs.key_held = false;
+	fxs.key_last = 0;
+	if (fxs.key)
+		tone(&TONE_OFF);
+	fxs.key = 0;
+	re_atomic_rlx_set(&fxs.key_on, false);
+}
+
+/* our own tone, heard back from the line: not a key on this phone */
+static bool key_echo(char d)
+{
+	return d == fxs.key || (d == fxs.key_last && tmr_jiffies() - fxs.key_stop < KEY_ECHO);
+}
+
 /* --- audio source and player --- */
 
 static void src_destructor(void *arg)
@@ -181,6 +282,8 @@ static int play_thread(void *arg)
 	auframe_init(&af, AUFMT_S16LE, st->buf, st->sampc, SRATE, 1);
 	while (re_atomic_rlx(&st->run)) {
 		st->wh(&af, st->arg);
+		if (re_atomic_rlx(&fxs.key_on))   /* a clean tone, without the call audio */
+			memset(st->buf, 0, st->sampc * sizeof(int16_t));
 		for (size_t off = 0; off < st->sampc && re_atomic_rlx(&st->run); off += FRAME) {
 			struct pollfd p = { fxs.fd, POLLOUT, 0 };
 			if (poll(&p, 1, 100) <= 0)
@@ -347,6 +450,7 @@ static void line_changed(void)
 	fxs.ndigits = 0;
 
 	if (!fxs.offhook) {
+		key_flush();
 		tmr_cancel(&fxs.tmr_rel);   /* holds the call ua_hangup() frees */
 		tone(&TONE_OFF);
 		if (ua && ua_call(ua))
@@ -371,6 +475,8 @@ static void got_digit(char d)
 	if (!fxs.offhook)
 		return;
 	if (call) {
+		if (key_echo(d))
+			return;
 		call_send_digit(call, d);
 		tmr_start(&fxs.tmr_rel, 100, digit_release, call);
 		return;
@@ -435,7 +541,15 @@ static void event_handler(enum bevent_ev ev, struct bevent *event, void *arg)
 	case BEVENT_CALL_ESTABLISHED:
 		tone(&TONE_OFF);
 		break;
+	case BEVENT_CALL_DTMF_START:
+		if (fxs.offhook)
+			key_press(bevent_get_text(event)[0]);
+		break;
+	case BEVENT_CALL_DTMF_END:
+		key_release();
+		break;
 	case BEVENT_CALL_CLOSED:
+		key_flush();
 		tmr_cancel(&fxs.tmr_rel);   /* the call is freed after this event */
 		info("fxs: call ended: %s\n", bevent_get_text(event));
 		ring(false);
@@ -498,6 +612,7 @@ static int module_init(void)
 	tmr_init(&fxs.tmr_rel);
 	tmr_init(&fxs.tmr_ring);
 	tmr_init(&fxs.tmr_test);
+	tmr_init(&fxs.tmr_key);
 	err = mutex_alloc(&fxs.lock);
 	err |= mqueue_alloc(&fxs.mq, mq_handler, NULL);
 	err |= dtmf_dec_alloc(&fxs.dtmf, SRATE, 1, on_digit, NULL);
@@ -530,6 +645,7 @@ static int module_close(void)
 	tmr_cancel(&fxs.tmr_test);
 	tmr_cancel(&fxs.tmr_dial);
 	tmr_cancel(&fxs.tmr_rel);
+	tmr_cancel(&fxs.tmr_key);
 	fxs.ausrc = mem_deref(fxs.ausrc);
 	fxs.auplay = mem_deref(fxs.auplay);
 	fxs.dtmf = mem_deref(fxs.dtmf);
