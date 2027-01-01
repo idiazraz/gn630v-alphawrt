@@ -364,12 +364,34 @@ export function bh_creds(c) {
 	return { ssid: c.get('alphawrt', 'mesh', 'bh_ssid'), key: c.get('alphawrt', 'mesh', 'bh_key') };
 }
 
+/* the backhaul interfaces' addresses of their own: the factory Wi-Fi address is the same on
+ * every box and on both bands, so a bh0 without a macaddr takes the parent's BSSID as well,
+ * and with bh0 in br-lan that address becomes the bridge's own: its frames to the gateway end
+ * in bh0, and every frame from the other side is logged as the bridge's own. A macaddr set by
+ * hand stays; otherwise one locally administered address per interface, made once and kept. */
+export function bh_mac(c, sta) {
+	let sec = sta ? 'alphawrt_bhsta' : 'alphawrt_bh';
+	let opt = sta ? 'bh_mac_sta' : 'bh_mac';
+	let m = lc(trim(c.get('wireless', sec, 'macaddr') || ''));
+	if (match(m, MAC)) return m;
+	m = lc(trim(c.get('alphawrt', 'mesh', opt) || ''));
+	if (match(m, MAC)) return m;
+	let f = open('/dev/urandom'), b = f.read(6);
+	f.close();
+	m = sprintf('%02x', (ord(b, 0) & 0xfc) | 2);
+	for (let i = 1; i < 6; i++) m += sprintf(':%02x', ord(b, i));
+	c.get('alphawrt', 'mesh') || c.set('alphawrt', 'mesh', 'mesh');
+	c.set('alphawrt', 'mesh', opt, m);
+	c.commit('alphawrt');
+	return m;
+}
+
 /* the hidden backhaul BSS other boxes join over 5 GHz (main box, and APs that are online) */
 export function bh_bss(c, cr, on) {
 	let radio = radio5(c);
 	if (!radio || !cr?.ssid) return false;
 	return ensure(c, 'wireless', 'alphawrt_bh', 'wifi-iface', { device: radio, mode: 'ap', network: 'lan', ifname: 'bh0',
-		ssid: cr.ssid, key: cr.key, encryption: 'psk2+ccmp', hidden: '1', multi_ap: '1', wds: '1', disabled: on ? '0' : '1' });
+		macaddr: bh_mac(c), ssid: cr.ssid, key: cr.key, encryption: 'psk2+ccmp', hidden: '1', multi_ap: '1', wds: '1', disabled: on ? '0' : '1' });
 }
 
 /* an AP's wireless link to the backhaul; encryption 'wps' while it pairs */
@@ -377,7 +399,7 @@ export function bh_sta(c, cr, on) {
 	let radio = radio5(c);
 	if (!radio || !cr?.ssid) return false;
 	return ensure(c, 'wireless', 'alphawrt_bhsta', 'wifi-iface', { device: radio, mode: 'sta', network: 'lan', ifname: 'bhsta',
-		ssid: cr.ssid, key: cr.key, encryption: cr.encryption || 'psk2+ccmp', multi_ap: '1', wds: '1', disabled: on ? '0' : '1' });
+		macaddr: bh_mac(c, true), ssid: cr.ssid, key: cr.key, encryption: cr.encryption || 'psk2+ccmp', multi_ap: '1', wds: '1', disabled: on ? '0' : '1' });
 }
 
 /* hostapd objects of this box's LAN Wi-Fi (not the backhaul) */
