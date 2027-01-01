@@ -209,6 +209,23 @@ BH=$($D mesh-main uci get alphawrt.mesh.bh_key)
 	&& ok "AP keeps the backhaul key, wireless link off while cabled" || bad "AP bhsta: $($D mesh-ap uci show wireless.alphawrt_bhsta)"
 [ "$($D mesh-ap uci -q get wireless.alphawrt_bh.key)" = "$BH" ] && [ "$($D mesh-ap uci -q get wireless.alphawrt_bh.disabled)" = 0 ] \
 	&& [ "$($D mesh-ap uci get wireless.default_radio1.ssid)" = "Rumah Sewa 5G" ] && ok "AP offers the backhaul to the next box" || bad "AP bh: $($D mesh-ap uci show wireless.alphawrt_bh)"
+# bh0 and bhsta each get an address of their own: an mt7915 PHY without a macaddr clones the
+# parent BSSID, and with bh0 in br-lan that becomes the bridge's own address
+_bh0=$($D mesh-main uci -q get wireless.alphawrt_bh.macaddr)
+_bh0a=$($D mesh-ap uci -q get wireless.alphawrt_bh.macaddr)
+_bhsa=$($D mesh-ap uci -q get wireless.alphawrt_bhsta.macaddr)
+[ -n "$_bh0" ] && [ -n "$_bh0a" ] && [ -n "$_bhsa" ] && [ "$_bh0" != "$_bh0a" ] && [ "$_bh0a" != "$_bhsa" ] \
+	&& [ "$_bh0" != "$($D mesh-main cat /sys/class/net/eth0/address)" ] && [ "$_bhsa" != "$($D mesh-ap cat /sys/class/net/eth0/address)" ] \
+	&& ok "bh0 and bhsta each get their own macaddr" || bad "main bh0=$_bh0 ap bh0=$_bh0a ap bhsta=$_bhsa"
+# made once, kept in the mesh config; a macaddr set by hand is left alone
+[ "$_bh0" = "$($D mesh-main uci -q get alphawrt.mesh.bh_mac)" ] && [ "$_bh0a" = "$($D mesh-ap uci -q get alphawrt.mesh.bh_mac)" ] \
+	&& [ "$_bhsa" = "$($D mesh-ap uci -q get alphawrt.mesh.bh_mac_sta)" ] \
+	&& ok "backhaul macaddr made once" || bad "saved: main=$($D mesh-main uci -q get alphawrt.mesh.bh_mac) ap=$($D mesh-ap uci -q get alphawrt.mesh.bh_mac)$($D mesh-ap uci -q get alphawrt.mesh.bh_mac_sta)"
+if [ -n "$_bhsa" ]; then
+	$D mesh-ap sh -c 'uci set wireless.alphawrt_bhsta.macaddr=02:aa:bb:cc:dd:ee; uci commit wireless'; run_ap >/dev/null
+	[ "$($D mesh-ap uci -q get wireless.alphawrt_bhsta.macaddr)" = "02:aa:bb:cc:dd:ee" ] && ok "AP: a macaddr set by hand is kept" || bad "hand-set bhsta macaddr was overwritten"
+	$D mesh-ap sh -c "uci set wireless.alphawrt_bhsta.macaddr=$_bhsa; uci commit wireless"
+fi
 # 802.11r: on once an AP is approved, copied to the AP; off on both with the toggle
 $D mesh-main /usr/libexec/alphawrt/mesh-ap >/dev/null; run_ap >/dev/null
 r1="$($D mesh-main uci -q get wireless.default_radio0.ieee80211r)$($D mesh-main uci -q get wireless.default_radio1.ieee80211r)$($D mesh-ap uci -q get wireless.default_radio0.ieee80211r)$($D mesh-ap uci -q get wireless.default_radio1.ieee80211r)"
